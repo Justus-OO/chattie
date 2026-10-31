@@ -309,14 +309,17 @@ export default function DirectMessage() {
           <div className="flex items-center gap-3 md:gap-4">
             <button 
               onClick={() => navigate(-1)}
-              className="p-2 -ml-2 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors md:hidden"
+              aria-label={t('backToInbox')}
+              className="max-md:min-h-11 max-md:min-w-11 p-2 -ml-2 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors md:hidden"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
             
-            <div 
+            <button
+              type="button"
               onClick={() => setShowDrawer(true)}
-              className="flex items-center gap-3 cursor-pointer group"
+              aria-label={t('viewProfile')}
+              className="flex min-w-0 items-center gap-3 text-left group"
             >
               <div className="relative">
                 <img 
@@ -340,19 +343,21 @@ export default function DirectMessage() {
                   </p>
                 )}
               </div>
-            </div>
+            </button>
           </div>
 
           <div className="flex items-center gap-1 md:gap-2 text-zinc-500">
             <button 
               onClick={() => startCall('audio')}
-              className="p-2.5 hover:text-white hover:bg-zinc-900 rounded-none border-2 border-transparent hover:border-zinc-700 transition-colors"
+              aria-label={t('audio')}
+              className="max-md:min-h-11 max-md:min-w-11 p-2.5 hover:text-white hover:bg-zinc-900 rounded-none border-2 border-transparent hover:border-zinc-700 transition-colors"
             >
               <Phone className="w-4 h-4" />
             </button>
             <button 
               onClick={() => startCall('video')}
-              className="p-2.5 hover:text-white hover:bg-zinc-900 rounded-none border-2 border-transparent hover:border-zinc-700 transition-colors"
+              aria-label={t('video')}
+              className="max-md:min-h-11 max-md:min-w-11 p-2.5 hover:text-white hover:bg-zinc-900 rounded-none border-2 border-transparent hover:border-zinc-700 transition-colors"
             >
               <Video className="w-4 h-4" />
             </button>
@@ -360,7 +365,9 @@ export default function DirectMessage() {
             <div className="relative" ref={optionsRef}>
               <button 
                 onClick={() => setShowOptions(!showOptions)}
-                className={`p-2.5 rounded-none transition-colors border-2 ${showOptions ? 'bg-zinc-900 text-white border-zinc-700' : 'hover:text-white hover:bg-zinc-900 border-transparent hover:border-zinc-700'}`}
+                aria-label={t('openMenu')}
+                aria-expanded={showOptions}
+                className={`max-md:min-h-11 max-md:min-w-11 p-2.5 rounded-none transition-colors border-2 ${showOptions ? 'bg-zinc-900 text-white border-zinc-700' : 'hover:text-white hover:bg-zinc-900 border-transparent hover:border-zinc-700'}`}
               >
                 <MoreVertical className="w-4 h-4" />
               </button>
@@ -461,13 +468,13 @@ export default function DirectMessage() {
         </div>
 
         {/* INPUT AREA */}
-        <div className="p-3 md:p-4 bg-zinc-950 border-t-2 border-zinc-800 shrink-0">
+        <div className="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:p-4 bg-zinc-950 border-t-2 border-zinc-800 shrink-0">
           <form 
             onSubmit={handleSend}
             className="flex items-end gap-2 bg-black border-2 border-zinc-800 focus-within:border-white rounded-none p-1.5 transition-colors shadow-lg"
           >
             <div className="flex items-center gap-1 pb-1 px-1 shrink-0 bg-black">
-              <button type="button" className="p-2.5 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
+              <button type="button" aria-label={t('attachMedia')} className="max-md:min-h-11 max-md:min-w-11 p-2.5 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
                 <Paperclip className="w-4 h-4" />
               </button>
               <button type="button" className="hidden sm:block p-2.5 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
@@ -486,7 +493,7 @@ export default function DirectMessage() {
               }}
               placeholder={t('typeMessage')}
               rows={1}
-              className="flex-1 bg-black border-2 border-zinc-800 focus:border-white outline-none text-white text-[10px] md:text-xs uppercase tracking-widest py-3 px-4 placeholders:text-zinc-700 resize-none max-h-[35dvh] custom-scrollbar rounded-none leading-relaxed"
+              className="flex-1 bg-black border-2 border-zinc-800 focus:border-white outline-none text-white text-base md:text-xs uppercase tracking-widest py-3 px-4 placeholders:text-zinc-700 resize-none max-h-[35dvh] custom-scrollbar rounded-none leading-relaxed"
               style={{ minHeight: '44px' }}
             />
 
@@ -499,7 +506,7 @@ export default function DirectMessage() {
                   <Send className="w-4 h-4" />
                 </button>
               ) : (
-                <button type="button" className="p-2.5 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
+                <button type="button" aria-label={t('audio')} className="max-md:min-h-11 max-md:min-w-11 p-2.5 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
                   <Mic className="w-4 h-4" />
                 </button>
               )}
@@ -527,7 +534,8 @@ export default function DirectMessage() {
               
               <button 
                 onClick={() => setShowDrawer(false)}
-                className="absolute top-4 right-4 w-8 h-8 bg-zinc-900 border-2 border-zinc-700 hover:border-white transition-colors rounded-none flex items-center justify-center text-zinc-300"
+                aria-label={t('close')}
+                className="max-md:min-h-11 max-md:min-w-11 absolute top-4 right-4 w-8 h-8 bg-zinc-900 border-2 border-zinc-700 hover:border-white transition-colors rounded-none flex items-center justify-center text-zinc-300"
               >
                 <X className="w-4 h-4" />
               </button>

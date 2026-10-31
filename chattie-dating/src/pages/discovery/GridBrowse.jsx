@@ -195,6 +195,12 @@ export default function GridBrowse() {
     if (idx === 3) return v !== 50; // maxAge
     return v !== 'All';
   }).length;
+  const sortOptions = [
+    { id: 'match', label: t('topMatches') },
+    { id: 'distance', label: t('nearestFirst') },
+    { id: 'newest', label: t('recentlyActive') },
+  ];
+  const selectedSortLabel = sortOptions.find(option => option.id === sortMethod)?.label ?? t('topMatches');
 
   // ============================================================================
   // RENDER
@@ -234,7 +240,7 @@ export default function GridBrowse() {
               placeholder={t('searchNamesBios')}
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              className="discovery-control w-full border-2 rounded-none pl-9 pr-4 py-2.5 text-xs tracking-normal focus:outline-none transition-colors placeholder:text-zinc-700"
+              className="discovery-control max-md:min-h-11 w-full border-2 rounded-none pl-9 pr-4 py-2.5 text-base md:text-xs tracking-normal focus:outline-none transition-colors placeholder:text-zinc-700"
             />
           </div>
 
@@ -250,15 +256,11 @@ export default function GridBrowse() {
 
             {showSort && (
               <div className="absolute right-0 top-full z-30 mt-2 w-[clamp(12rem,24vw,16rem)] border-2 border-zinc-600 bg-black shadow-[8px_8px_0px_rgba(var(--highlight-rgb), 0.1)] animate-in fade-in duration-200">
-                {[
-                  { id: 'match', label: t('topMatches') },
-                  { id: 'distance', label: t('nearestFirst') },
-                  { id: 'newest', label: t('recentlyActive') }
-                ].map(opt => (
+                {sortOptions.map(opt => (
                   <button
                     key={opt.id}
                     onClick={() => { setSortMethod(opt.id); setShowSort(false); }}
-                    className={`w-full text-left px-4 py-3 text-[10px] font-normal tracking-normal uppercase transition-colors flex items-center justify-between border-b-2 border-zinc-800 last:border-b-0
+                    className={`max-md:min-h-11 w-full text-left px-4 py-3 text-[10px] font-normal tracking-normal uppercase transition-colors flex items-center justify-between border-b-2 border-zinc-800 last:border-b-0
                       ${sortMethod === opt.id ? 'bg-zinc-800 text-white' : 'bg-black text-zinc-400 hover:bg-zinc-900'}
                     `}
                   >
@@ -273,7 +275,7 @@ export default function GridBrowse() {
           {/* Filter Button */}
           <button
             onClick={() => setShowFilters(true)}
-            className={`w-full md:w-auto px-4 py-2.5 border-2 rounded-none text-[10px] font-normal tracking-normal flex items-center justify-center gap-2 transition-colors uppercase
+            className={`hidden md:flex md:w-auto px-4 py-2.5 border-2 rounded-none text-[10px] font-normal tracking-normal items-center justify-center gap-2 transition-colors uppercase
               ${activeFiltersCount > 0
                 ? 'bg-white text-black border-white font-bold'
                 : 'bg-black border-zinc-800 text-zinc-300 hover:bg-zinc-900'}
@@ -287,6 +289,54 @@ export default function GridBrowse() {
               </span>
             )}
           </button>
+
+          <div className="flex w-full gap-2 md:hidden">
+            <div className="relative min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={() => setShowSort(!showSort)}
+                aria-expanded={showSort}
+                className="discovery-control flex min-h-11 w-full items-center justify-between gap-2 border-2 px-3 text-[10px] uppercase"
+              >
+                <span className="truncate">{selectedSortLabel}</span>
+                <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${showSort ? 'rotate-180' : ''}`} />
+              </button>
+              {showSort && (
+                <div className="absolute left-0 right-0 top-full z-30 mt-2 border-2 border-zinc-600 bg-black shadow-[8px_8px_0px_rgba(var(--highlight-rgb), 0.1)]">
+                  {sortOptions.map(option => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => { setSortMethod(option.id); setShowSort(false); }}
+                      className={`flex min-h-11 w-full items-center justify-between border-b-2 border-zinc-800 px-3 py-2 text-left text-[10px] uppercase last:border-b-0 ${
+                        sortMethod === option.id ? 'bg-zinc-800 text-white' : 'bg-black text-zinc-400'
+                      }`}
+                    >
+                      {option.label}
+                      {sortMethod === option.id && <Check className="h-4 w-4" />}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowFilters(true)}
+              className={`flex min-h-11 flex-1 items-center justify-center gap-2 border-2 px-3 text-[10px] uppercase ${
+                activeFiltersCount > 0
+                  ? 'border-white bg-white font-bold text-black'
+                  : 'border-zinc-800 bg-black text-zinc-300'
+              }`}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+              {t('filters')}
+              {activeFiltersCount > 0 && (
+                <span className="flex h-4 w-4 items-center justify-center bg-black text-[9px] font-bold text-white">
+                  {activeFiltersCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
@@ -375,7 +425,7 @@ export default function GridBrowse() {
                     </p>
 
                     {/* Hover Quick Action */}
-                    <div className="mt-auto opacity-0 group-hover:opacity-100 transition-opacity">
+                    <div className="mt-auto opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100">
                       <button
                         onClick={(e) => handleQuickFlirt(e, user)}
                         className="w-full py-2.5 bg-white text-black border-2 border-white text-[10px] font-bold tracking-normal uppercase hover:bg-zinc-200 transition-colors flex items-center justify-center gap-1.5"
@@ -418,12 +468,12 @@ export default function GridBrowse() {
               <h2 className="font-bold text-sm tracking-normal text-white flex items-center gap-2 uppercase">
                 <SlidersHorizontal className="w-5 h-5 text-zinc-400" /> {t('filterGrid')}
               </h2>
-              <button onClick={() => setShowFilters(false)} className="p-1 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
+              <button onClick={() => setShowFilters(false)} aria-label={t('close')} className="max-md:min-h-11 max-md:min-w-11 p-1 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-8 flex-1 custom-scrollbar">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-8 custom-scrollbar">
 
               {/* Intent Filter */}
               <section>
@@ -436,7 +486,7 @@ export default function GridBrowse() {
                     <button
                       key={intent}
                       onClick={() => setFilters(prev => ({ ...prev, intent }))}
-                      className={`p-3 border-2 text-[10px] font-normal tracking-normal uppercase transition-colors
+                      className={`max-md:min-h-11 p-3 border-2 text-[10px] font-normal tracking-normal uppercase transition-colors
                         ${filters.intent === intent
                           ? 'bg-white border-white text-black font-bold'
                           : 'bg-black border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:bg-zinc-950'
@@ -459,7 +509,7 @@ export default function GridBrowse() {
                     <button
                       key={status}
                       onClick={() => setFilters(prev => ({ ...prev, status }))}
-                      className={`flex-1 py-3 border-2 text-[10px] font-normal tracking-normal uppercase transition-colors
+                      className={`max-md:min-h-11 flex-1 py-3 border-2 text-[10px] font-normal tracking-normal uppercase transition-colors
                         ${filters.status === status
                           ? 'bg-white border-white text-black font-bold'
                           : 'bg-black border-zinc-800 text-zinc-400 hover:border-zinc-600 hover:bg-zinc-950'
@@ -484,7 +534,7 @@ export default function GridBrowse() {
                       type="number" min="18" max="99"
                       value={filters.minAge}
                       onChange={(e) => setFilters(prev => ({ ...prev, minAge: Math.max(18, parseInt(e.target.value) || 18) }))}
-                      className="w-full bg-black border-2 border-zinc-800 py-3 pl-12 pr-4 text-[10px] font-bold text-white tracking-normal focus:border-white outline-none rounded-none"
+                      className="max-md:min-h-11 w-full bg-black border-2 border-zinc-800 py-3 pl-12 pr-4 text-base md:text-[10px] font-bold text-white tracking-normal focus:border-white outline-none rounded-none"
                     />
                   </div>
                   <span className="text-zinc-600 font-bold">-</span>
@@ -494,7 +544,7 @@ export default function GridBrowse() {
                       type="number" min={filters.minAge} max="99"
                       value={filters.maxAge}
                       onChange={(e) => setFilters(prev => ({ ...prev, maxAge: Math.min(99, parseInt(e.target.value) || 99) }))}
-                      className="w-full bg-black border-2 border-zinc-800 py-3 pl-12 pr-4 text-[10px] font-bold text-white tracking-normal focus:border-white outline-none rounded-none"
+                      className="max-md:min-h-11 w-full bg-black border-2 border-zinc-800 py-3 pl-12 pr-4 text-base md:text-[10px] font-bold text-white tracking-normal focus:border-white outline-none rounded-none"
                     />
                   </div>
                 </div>
@@ -505,13 +555,13 @@ export default function GridBrowse() {
             <div className="p-4 border-t-2 border-zinc-800 bg-zinc-950 shrink-0 flex gap-3">
               <button
                 onClick={() => setFilters({ intent: 'All', status: 'All', minAge: 18, maxAge: 50 })}
-                className="flex-1 py-3 bg-black border-2 border-zinc-700 text-zinc-300 text-[10px] font-bold uppercase tracking-wider hover:bg-zinc-900 hover:text-white transition-colors"
+                className="max-md:min-h-11 flex-1 py-3 bg-black border-2 border-zinc-700 text-zinc-300 text-[10px] font-bold uppercase tracking-wider hover:bg-zinc-900 hover:text-white transition-colors"
               >
                 {t('clear')}
               </button>
               <button
                 onClick={() => setShowFilters(false)}
-                className="flex-[2] py-3 bg-white text-black border-2 border-white text-[10px] font-bold uppercase tracking-wider hover:bg-zinc-200 transition-colors"
+                className="max-md:min-h-11 flex-[2] py-3 bg-white text-black border-2 border-white text-[10px] font-bold uppercase tracking-wider hover:bg-zinc-200 transition-colors"
               >
                 {t('applyFilters')}
               </button>
@@ -533,7 +583,8 @@ export default function GridBrowse() {
             {/* Mobile Close Button */}
             <button
               onClick={() => setSelectedProfile(null)}
-              className="md:hidden absolute top-4 right-4 z-20 p-2 bg-black border-2 border-zinc-800 flex items-center justify-center text-white"
+              aria-label={t('close')}
+              className="max-md:min-h-11 max-md:min-w-11 md:hidden absolute top-4 right-4 z-20 p-2 bg-black border-2 border-zinc-800 flex items-center justify-center text-white"
             >
               <X className="w-5 h-5" />
             </button>

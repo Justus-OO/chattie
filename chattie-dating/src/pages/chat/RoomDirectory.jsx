@@ -347,7 +347,7 @@ export default function RoomDirectory() {
 
             <button 
               onClick={() => setShowCreateModal(true)}
-              className="px-4 py-2 md:px-6 md:py-2 border-2 border-white bg-white text-black font-black uppercase tracking-widest text-[10px] hover:bg-zinc-200 transition-colors flex items-center justify-center gap-2"
+              className="max-md:min-h-11 px-4 py-2 md:px-6 md:py-2 border-2 border-white bg-white text-black font-black uppercase tracking-widest text-[10px] hover:bg-zinc-200 transition-colors flex items-center justify-center gap-2"
             >
                 <Plus className="w-4 h-4" /> <span className="hidden md:inline">{t('startLounge')}</span>
             </button>
@@ -363,7 +363,7 @@ export default function RoomDirectory() {
               placeholder={t('roomSearchPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-zinc-950 border-2 border-zinc-800 rounded-none pl-9 pr-4 py-2.5 text-xs font-bold text-white uppercase tracking-widest focus:outline-none focus:border-zinc-500 transition-colors placeholder:text-zinc-700"
+              className="max-md:min-h-11 w-full bg-zinc-950 border-2 border-zinc-800 rounded-none pl-9 pr-4 py-2.5 text-base md:text-xs font-bold text-white uppercase tracking-widest focus:outline-none focus:border-zinc-500 transition-colors placeholder:text-zinc-700"
             />
           </div>
           <form onSubmit={handleJoinByCode} className="flex gap-2 shrink-0">
@@ -372,18 +372,18 @@ export default function RoomDirectory() {
               onChange={(event) => setRoomCode(event.target.value.toUpperCase())}
               placeholder={t('coreUiRoomCode')}
               maxLength={20}
-              className="w-[clamp(7rem,16vw,9rem)] border-2 border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-black tracking-widest text-white outline-none focus:border-zinc-500"
+              className="max-md:min-h-11 w-[clamp(7rem,16vw,9rem)] border-2 border-zinc-800 bg-zinc-950 px-3 py-2 text-base md:text-xs font-black tracking-widest text-white outline-none focus:border-zinc-500"
               aria-label={t('coreUiRoomInviteCode')}
             />
-            <button disabled={isJoiningByCode || !roomCode.trim()} className="px-3 py-2 border-2 border-zinc-700 text-[9px] font-black uppercase tracking-widest text-white disabled:opacity-50">
+            <button disabled={isJoiningByCode || !roomCode.trim()} className="max-md:min-h-11 px-3 py-2 border-2 border-zinc-700 text-[9px] font-black uppercase tracking-widest text-white disabled:opacity-50">
               {isJoiningByCode ? 'Joining…' : 'Join code'}
             </button>
           </form>
           
-          <div className="flex-1 overflow-x-auto custom-scrollbar flex items-center gap-2">
+          <div className="max-md:min-w-0 flex-1 overflow-x-auto custom-scrollbar flex items-center gap-2">
             <button
               onClick={() => setDirectoryTab('discover')}
-              className={`px-4 py-2 border-2 text-[10px] font-black uppercase tracking-widest whitespace-nowrap ${directoryTab === 'discover' ? 'bg-white text-black border-white' : 'bg-black text-zinc-500 border-zinc-800 hover:text-white'}`}
+              className={`max-md:min-h-11 px-4 py-2 border-2 text-[10px] font-black uppercase tracking-widest whitespace-nowrap ${directoryTab === 'discover' ? 'bg-white text-black border-white' : 'bg-black text-zinc-500 border-zinc-800 hover:text-white'}`}
             >
               Discover
             </button>
@@ -392,7 +392,7 @@ export default function RoomDirectory() {
                 setDirectoryTab('joined');
                 setActiveCategory('All');
               }}
-              className={`px-4 py-2 border-2 text-[10px] font-black uppercase tracking-widest whitespace-nowrap ${directoryTab === 'joined' ? 'bg-white text-black border-white' : 'bg-black text-zinc-500 border-zinc-800 hover:text-white'}`}
+              className={`max-md:min-h-11 px-4 py-2 border-2 text-[10px] font-black uppercase tracking-widest whitespace-nowrap ${directoryTab === 'joined' ? 'bg-white text-black border-white' : 'bg-black text-zinc-500 border-zinc-800 hover:text-white'}`}
             >
               My rooms
             </button>
@@ -410,7 +410,7 @@ export default function RoomDirectory() {
                     }
                     setActiveCategory(cat);
                   }}
-                  className={`px-4 py-2 border-2 text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-colors flex items-center gap-2
+                  className={`max-md:min-h-11 px-4 py-2 border-2 text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-colors flex items-center gap-2
                     ${activeCategory === cat 
                       ? 'bg-zinc-800 text-white border-zinc-600' 
                       : isLocked 
@@ -549,7 +549,7 @@ export default function RoomDirectory() {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/80 backdrop-blur-sm" onClick={() => setPreviewRoom(null)} />
           
-          <div className="relative w-full max-w-sm bg-black border-2 border-zinc-600 shadow-[8px_8px_0px_rgba(var(--highlight-rgb), 0.1)] flex flex-col animate-in zoom-in-95 duration-200">
+          <div className="relative max-md:max-h-[calc(100dvh-2rem)] max-md:overflow-y-auto w-full max-w-sm bg-black border-2 border-zinc-600 shadow-[8px_8px_0px_rgba(var(--highlight-rgb), 0.1)] flex flex-col animate-in zoom-in-95 duration-200">
             
             <div className="p-4 border-b-2 border-zinc-800 bg-zinc-950 flex justify-between items-start">
               <div className="flex items-center gap-3">
@@ -646,13 +646,13 @@ export default function RoomDirectory() {
               <h2 className="font-black text-sm uppercase tracking-widest text-white flex items-center gap-2">
                 <Plus className="w-4 h-4 text-zinc-400" /> {t('startLounge')}
               </h2>
-              <button onClick={() => setShowCreateModal(false)} className="p-1 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
+              <button onClick={() => setShowCreateModal(false)} aria-label={t('close')} className="max-md:min-h-11 max-md:min-w-11 p-1 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <form onSubmit={handleCreateRoom} className="flex-1 overflow-y-auto custom-scrollbar flex flex-col">
-              <div className="p-6 space-y-5 flex-1">
+              <div className="p-4 sm:p-6 space-y-5 flex-1">
                 
                 <div className="flex gap-4">
                   <div className="w-20 shrink-0">
@@ -661,7 +661,7 @@ export default function RoomDirectory() {
                       type="text" 
                       name="roomIcon"
                       defaultValue="🐾"
-                      className="w-full h-10 bg-zinc-950 border-2 border-zinc-800 text-center text-xl focus:border-zinc-500 outline-none"
+                      className="max-md:min-h-11 w-full h-10 bg-zinc-950 border-2 border-zinc-800 text-center text-xl focus:border-zinc-500 outline-none"
                     />
                   </div>
                   <div className="flex-1">
@@ -671,7 +671,7 @@ export default function RoomDirectory() {
                       name="roomName"
                       required
                       placeholder={t('loungeSearchExample')}
-                      className="w-full h-10 bg-zinc-950 border-2 border-zinc-800 px-3 text-xs font-bold text-white uppercase tracking-widest focus:border-zinc-500 outline-none placeholder:text-zinc-700"
+                      className="max-md:min-h-11 w-full h-10 bg-zinc-950 border-2 border-zinc-800 px-3 text-base md:text-xs font-bold text-white uppercase tracking-widest focus:border-zinc-500 outline-none placeholder:text-zinc-700"
                     />
                   </div>
                 </div>
@@ -680,7 +680,7 @@ export default function RoomDirectory() {
                   <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">{t('category')}</label>
                   <select 
                     name="category" 
-                    className="w-full h-10 bg-zinc-950 border-2 border-zinc-800 px-3 text-xs font-bold text-white uppercase tracking-widest focus:border-zinc-500 outline-none appearance-none cursor-pointer"
+                    className="max-md:min-h-11 w-full h-10 bg-zinc-950 border-2 border-zinc-800 px-3 text-base md:text-xs font-bold text-white uppercase tracking-widest focus:border-zinc-500 outline-none appearance-none cursor-pointer"
                   >
                     {CATEGORIES.filter(c => c !== 'All' && c !== 'Trending').map(cat => (
                       <option key={cat} value={cat} disabled={cat === 'Exclusive' && !canAccessExclusive}>
@@ -697,7 +697,7 @@ export default function RoomDirectory() {
                     required
                     rows="3"
                     placeholder={t('loungeDescriptionPlaceholder')}
-                    className="w-full bg-zinc-950 border-2 border-zinc-800 p-3 text-xs font-bold text-white uppercase tracking-widest focus:border-zinc-500 outline-none resize-none custom-scrollbar placeholder:text-zinc-700"
+                    className="w-full bg-zinc-950 border-2 border-zinc-800 p-3 text-base md:text-xs font-bold text-white uppercase tracking-widest focus:border-zinc-500 outline-none resize-none custom-scrollbar placeholder:text-zinc-700"
                   ></textarea>
                 </div>
 
@@ -707,7 +707,7 @@ export default function RoomDirectory() {
                     type="text" 
                     name="tags"
                     placeholder={t('loungeTagsExample')}
-                    className="w-full h-10 bg-zinc-950 border-2 border-zinc-800 px-3 text-xs font-bold text-white uppercase tracking-widest focus:border-zinc-500 outline-none placeholder:text-zinc-700"
+                    className="max-md:min-h-11 w-full h-10 bg-zinc-950 border-2 border-zinc-800 px-3 text-base md:text-xs font-bold text-white uppercase tracking-widest focus:border-zinc-500 outline-none placeholder:text-zinc-700"
                   />
                 </div>
 

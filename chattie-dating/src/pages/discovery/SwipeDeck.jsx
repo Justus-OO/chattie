@@ -796,7 +796,7 @@ export default function SwipeDeck() {
 
         {/* DRAGGABLE CARD CONTAINER */}
         <div 
-          className="relative z-20 aspect-[2/3] max-h-[78dvh] w-full max-w-[min(94vw,30rem)] cursor-grab touch-none active:cursor-grabbing"
+          className="relative z-20 aspect-[2/3] max-h-[78dvh] max-md:max-h-[min(78dvh,100%)] w-full max-w-[min(94vw,30rem)] cursor-grab touch-none active:cursor-grabbing"
           style={cardStyle}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}

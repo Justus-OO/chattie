@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useState, useEffect, useRef, useMemo } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useOutletContext } from 'react-router-dom';
 import { 
   MessageSquare, Search, MoreVertical, BellOff, 
   Trash2, CheckCircle2, Flame,
@@ -46,6 +46,7 @@ const getUserTier = (spend, flagged, t) => {
 export default function PrivateInbox() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { setIsInboxConversationOpen } = useOutletContext();
   const { t, formatCurrency } = useI18n();
   const theme = useAppStore((state) => state.userPreferences.theme);
 
@@ -83,6 +84,11 @@ export default function PrivateInbox() {
   // Incoming call / ringing state
   const [incomingCallData, setIncomingCallData] = useState(null); 
   const notificationSocketRef = useRef(null);
+
+  useEffect(() => {
+    setIsInboxConversationOpen(Boolean(activeChat));
+    return () => setIsInboxConversationOpen(false);
+  }, [activeChat, setIsInboxConversationOpen]);
   const callTimeoutRef = useRef(null);
   const outgoingCallRef = useRef(null);
   const incomingCallRef = useRef(null);
@@ -1377,7 +1383,7 @@ export default function PrivateInbox() {
     <div className="private-inbox flex h-full min-h-0 min-w-0 flex-1 flex-col w-full relative overflow-hidden bg-black text-zinc-300" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
       
       {/* HEADER */}
-      <header className="p-4 md:p-6 shrink-0 flex flex-col gap-4 z-10 bg-zinc-950 border-b-2 border-zinc-800">
+      <header className="p-3 md:p-6 shrink-0 flex flex-col gap-4 z-10 bg-zinc-950 border-b-2 border-zinc-800">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-4">
             <div className="hidden h-10 w-10 items-center justify-center border-2 border-zinc-700 bg-black md:flex">
@@ -1390,7 +1396,7 @@ export default function PrivateInbox() {
               </p>
             </div>
           </div>
-          <button onClick={fetchInboxData} aria-label={t('refreshInbox')} className="p-2.5 border-2 border-zinc-800 bg-black text-zinc-400 hover:border-white hover:text-white transition-colors">
+          <button onClick={fetchInboxData} aria-label={t('refreshInbox')} className="max-md:min-h-11 max-md:min-w-11 p-2.5 border-2 border-zinc-800 bg-black text-zinc-400 hover:border-white hover:text-white transition-colors">
             <RefreshCw className="w-4 h-4" />
           </button>
         </div>
@@ -1402,26 +1408,26 @@ export default function PrivateInbox() {
             placeholder={t('searchMessages')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full border border-zinc-700 bg-black pl-11 pr-4 py-3 text-sm text-white focus:outline-none focus:border-yellow-400 transition-colors placeholder:text-zinc-600"
+            className="max-md:min-h-11 w-full border border-zinc-700 bg-black pl-11 pr-4 py-3 text-base md:text-sm text-white focus:outline-none focus:border-yellow-400 transition-colors placeholder:text-zinc-600"
           />
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto flex flex-col bg-black">
+      <div className="min-h-0 flex-1 overflow-y-auto flex flex-col bg-black">
         
         {/* NEW MATCHES BAR */}
         {!searchQuery && (
           <div className="shrink-0 pb-2 border-b border-zinc-800 bg-zinc-950">
-            <h2 className="text-[10px] font-black px-6 pt-5 pb-3 flex items-center gap-2 tracking-widest uppercase text-zinc-400">
+            <h2 className="text-[10px] font-black px-4 md:px-6 pt-5 pb-3 flex items-center gap-2 tracking-widest uppercase text-zinc-400">
               <Flame className="w-4 h-4 text-yellow-400" /> {t('newMatches')}
             </h2>
-            <div className="flex gap-5 overflow-x-auto px-6 pb-2 custom-scrollbar">
-              <div onClick={() => navigate('/likes')} className="flex min-w-[clamp(4rem,9vw,5rem)] shrink-0 cursor-pointer flex-col items-center gap-2 group">
+            <div className="flex gap-4 overflow-x-auto px-4 pb-2 custom-scrollbar md:gap-5 md:px-6">
+              <button type="button" onClick={() => navigate('/likes')} className="flex min-w-[clamp(4rem,9vw,5rem)] shrink-0 cursor-pointer flex-col items-center gap-2 border-0 bg-transparent p-0 text-inherit group">
                 <div className="flex size-[clamp(3.5rem,9vw,4rem)] items-center justify-center border-2 border-zinc-700 bg-black transition-colors group-hover:border-yellow-400">
                   <Heart className="w-6 h-6 text-yellow-400" />
                 </div>
                 <span className="text-xs font-bold uppercase tracking-wider group-hover:text-white transition-colors text-zinc-400">{t('likes')}</span>
-              </div>
+              </button>
 
               {newMatches.length === 0 ? (
                 <div className="flex min-h-[clamp(3.5rem,8vw,4rem)] w-full items-center justify-center">
@@ -1431,10 +1437,11 @@ export default function PrivateInbox() {
                 newMatches.map(match => {
                   const matchId = match.targetId || match.target_id || match.recipient_id || match.partner_id || match.user_id || match.id;
                   return (
-                    <div 
+                    <button
+                      type="button"
                       key={match.id || match.user_id}
                       onClick={() => handleOpenChatModal(matchId, match.name || match.display_name, match.avatar || match.avatar_url, 'dm', match)}
-                      className="flex min-w-[clamp(4rem,9vw,5rem)] max-w-[clamp(4.5rem,10vw,5.25rem)] shrink-0 cursor-pointer flex-col items-center gap-2 group"
+                      className="flex min-w-[clamp(4rem,9vw,5rem)] max-w-[clamp(4.5rem,10vw,5.25rem)] shrink-0 cursor-pointer flex-col items-center gap-2 border-0 bg-transparent p-0 text-inherit group"
                     >
                       <div className="relative">
                         {match.avatar || match.avatar_url ? (
@@ -1447,7 +1454,7 @@ export default function PrivateInbox() {
                         {match.status === 'online' && <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-green-500 border-2 border-black"></span>}
                       </div>
                       <span className="text-[10px] font-bold uppercase tracking-wider group-hover:text-white truncate w-full text-center px-1 transition-colors text-zinc-500">{match.name || match.display_name}</span>
-                    </div>
+                    </button>
                   );
                 })
               )}
@@ -1489,7 +1496,7 @@ export default function PrivateInbox() {
                   <div key={chat.id} className="relative group">
                     <button 
                       onClick={() => handleOpenChatModal(chat.id, chat.name, chat.avatar, chat.type, chat)}
-                      className={`w-full flex items-center justify-between p-3.5 transition-colors text-left border
+                      className={`max-md:pr-14 w-full flex items-center justify-between p-3.5 transition-colors text-left border
                         ${isFocused ? 'bg-zinc-900 border-zinc-600' : 'bg-transparent border-transparent hover:bg-zinc-950 hover:border-zinc-800'}`}
                     >
                       <div className="flex items-center gap-4 overflow-hidden">
@@ -1535,7 +1542,8 @@ export default function PrivateInbox() {
                         e.stopPropagation();
                         setContextMenuTarget(contextMenuTarget?.id === chat.id ? null : chat);
                       }}
-                      className={`absolute right-4 top-1/2 -translate-y-1/2 p-2 border border-zinc-700 bg-black text-zinc-400 hover:text-white transition-all shadow-md
+                      aria-label={t('openMenu')}
+                      className={`max-md:min-h-11 max-md:min-w-11 max-md:right-1 absolute right-4 top-1/2 -translate-y-1/2 p-2 border border-zinc-700 bg-black text-zinc-400 hover:text-white transition-all shadow-md
                         md:opacity-0 md:group-hover:opacity-100 ${contextMenuTarget?.id === chat.id ? 'opacity-100 z-20' : ''}`}
                     >
                       <MoreVertical className="w-4 h-4" />
@@ -1563,7 +1571,7 @@ export default function PrivateInbox() {
                   onClick={() => setActiveChat(null)}
                   disabled={isInCall || Boolean(outgoingCallData)}
                   aria-label={t('backToInbox')}
-                  className="p-2 border-2 border-zinc-800 bg-black text-zinc-300 hover:border-white hover:text-white disabled:opacity-40 transition-colors"
+                  className="max-md:min-h-11 max-md:min-w-11 p-2 border-2 border-zinc-800 bg-black text-zinc-300 hover:border-white hover:text-white disabled:opacity-40 transition-colors"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
@@ -1596,14 +1604,14 @@ export default function PrivateInbox() {
                 <button 
                   onClick={() => startCall('audio')}
                   disabled={isConnectingCall || isInCall || Boolean(outgoingCallData)}
-                  className="px-2.5 md:px-4 py-2 border-2 border-zinc-700 bg-black text-zinc-200 font-black uppercase tracking-wider text-[9px] md:text-[10px] flex items-center gap-2 hover:border-white hover:text-white disabled:opacity-50 transition-colors"
+                  className="max-md:min-h-11 max-md:min-w-11 px-2.5 md:px-4 py-2 border-2 border-zinc-700 bg-black text-zinc-200 font-black uppercase tracking-wider text-[9px] md:text-[10px] flex items-center gap-2 hover:border-white hover:text-white disabled:opacity-50 transition-colors"
                 >
                   <Phone className="w-4 h-4 text-green-400" /> <span className="hidden md:inline">{isConnectingCall && callMode === 'audio' ? t('connecting') : outgoingCallData?.mode === 'audio' ? t('calling') : t('audio')}</span>
                 </button>
                 <button 
                   onClick={() => startCall('video')}
                   disabled={isConnectingCall || isInCall || Boolean(outgoingCallData)}
-                  className="px-2.5 md:px-4 py-2 border-2 border-zinc-700 bg-black text-zinc-200 font-black uppercase tracking-wider text-[9px] md:text-[10px] flex items-center gap-2 hover:border-white hover:text-white disabled:opacity-50 transition-colors"
+                  className="max-md:min-h-11 max-md:min-w-11 px-2.5 md:px-4 py-2 border-2 border-zinc-700 bg-black text-zinc-200 font-black uppercase tracking-wider text-[9px] md:text-[10px] flex items-center gap-2 hover:border-white hover:text-white disabled:opacity-50 transition-colors"
                 >
                   <Video className="w-4 h-4 text-yellow-400" /> <span className="hidden md:inline">{isConnectingCall && callMode === 'video' ? t('connecting') : outgoingCallData?.mode === 'video' ? t('calling') : t('video')}</span>
                 </button>
@@ -1907,7 +1915,7 @@ export default function PrivateInbox() {
                 )}
 
                 {/* Chat Input Area */}
-                <div className="p-4 md:px-6 md:pb-6 shrink-0 relative z-30 bg-black border-t border-zinc-800">
+                <div className="p-4 md:px-6 md:pb-6 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] shrink-0 relative z-30 bg-black border-t border-zinc-800">
                   
                   {/* Emoji Picker Modal */}
                   {showEmojiPicker && (
@@ -1969,7 +1977,7 @@ export default function PrivateInbox() {
                         onChange={(e) => handleTyping(e)}
                         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); } }}
                         placeholder={t('typeMessage')}
-                        className="flex-1 bg-transparent py-3.5 px-2 font-normal text-sm resize-none outline-none custom-scrollbar disabled:opacity-50 placeholder:text-zinc-500"
+                        className="flex-1 bg-transparent py-3.5 px-2 font-normal text-base md:text-sm resize-none outline-none custom-scrollbar disabled:opacity-50 placeholder:text-zinc-500"
                         rows="1"
                         style={{ color: 'var(--text-primary)', minHeight: '48px', maxHeight: '120px' }}
                       />

@@ -1114,7 +1114,8 @@ export default function LiveRoom() {
             <div className="flex items-center gap-4">
               <button 
                 onClick={() => navigate('/rooms')}
-                className="md:hidden p-2 border-2 border-zinc-800 hover:border-white hover:text-white transition-colors bg-zinc-950"
+                aria-label={t('lounge')}
+                className="max-md:min-h-11 max-md:min-w-11 md:hidden p-2 border-2 border-zinc-800 hover:border-white hover:text-white transition-colors bg-zinc-950"
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
@@ -1146,7 +1147,7 @@ export default function LiveRoom() {
               {isUserAdmin && (
                 <button 
                   onClick={openAdminPanel}
-                  className="flex items-center gap-1.5 px-3 py-2 border-2 border-yellow-500/50 bg-yellow-500/10 text-yellow-400 hover:bg-yellow-500 hover:text-black transition-colors text-[10px] font-black uppercase tracking-widest"
+                  className="max-md:min-h-11 max-md:px-2 flex items-center gap-1.5 px-3 py-2 border-2 border-yellow-500/50 bg-yellow-500/10 text-yellow-400 hover:bg-yellow-500 hover:text-black transition-colors text-[10px] font-black uppercase tracking-widest"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" /> Admin Panel {roomAdminData?.pendingCount > 0 && `(${roomAdminData.pendingCount})`}
                 </button>
@@ -1165,14 +1166,14 @@ export default function LiveRoom() {
               <button
                 onClick={() => setIsMessageSearchOpen((open) => !open)}
                 aria-label={t(isMessageSearchOpen ? 'coreUiCloseMessageSearch' : 'coreUiSearchMessages')}
-                className={`p-2 border-2 transition-colors ${isMessageSearchOpen ? 'border-white bg-white text-black' : 'border-transparent text-zinc-400 hover:border-zinc-700 hover:bg-zinc-900 hover:text-white'}`}
+                className={`max-md:min-h-11 max-md:min-w-11 p-2 border-2 transition-colors ${isMessageSearchOpen ? 'border-white bg-white text-black' : 'border-transparent text-zinc-400 hover:border-zinc-700 hover:bg-zinc-900 hover:text-white'}`}
               >
                 <Search className="w-5 h-5" />
               </button>
               
               <button 
                 onClick={handleLeaveRoom}
-                className="flex items-center gap-1.5 p-2 border-2 border-transparent text-red-500 hover:border-red-900 hover:bg-zinc-950 transition-colors text-[10px] font-black uppercase tracking-widest"
+                className="max-md:min-h-11 max-md:min-w-11 flex items-center gap-1.5 p-2 border-2 border-transparent text-red-500 hover:border-red-900 hover:bg-zinc-950 transition-colors text-[10px] font-black uppercase tracking-widest"
                 title={t('coreUiLeaveRoom')}
                 aria-label={t('coreUiLeaveRoom')}
               >
@@ -1181,7 +1182,9 @@ export default function LiveRoom() {
 
               <button 
                 onClick={() => setShowSidebar(!showSidebar)}
-                className={`p-2 border-2 transition-colors flex items-center gap-2 ${showSidebar ? 'bg-white text-black border-white' : 'text-zinc-400 border-transparent hover:border-zinc-700 hover:bg-zinc-900 hover:text-white'} lg:border-white lg:bg-white lg:text-black`}
+                aria-label="Show participants"
+                aria-expanded={showSidebar}
+                className={`max-md:min-h-11 max-md:min-w-11 p-2 border-2 transition-colors flex items-center gap-2 ${showSidebar ? 'bg-white text-black border-white' : 'text-zinc-400 border-transparent hover:border-zinc-700 hover:bg-zinc-900 hover:text-white'} lg:border-white lg:bg-white lg:text-black`}
               >
                 <Users className="w-5 h-5" />
                 <span className="hidden lg:inline text-[10px] font-black uppercase tracking-widest">PARTICIPANTS ({onlineCount})</span>
@@ -1206,13 +1209,13 @@ export default function LiveRoom() {
                 {voiceSession.active && canUseVoiceChannel && activeMode !== 'voice' && (
                   <button
                     onClick={handleJoinVoice}
-                    className="flex items-center gap-2 border-2 border-white bg-white px-4 py-2 text-[10px] font-black uppercase tracking-widest text-black transition-colors hover:bg-zinc-200"
+                    className="max-md:min-h-11 flex items-center gap-2 border-2 border-white bg-white px-4 py-2 text-[10px] font-black uppercase tracking-widest text-black transition-colors hover:bg-zinc-200"
                   >
                     <Headphones className="h-4 w-4" /> Join voice
                   </button>
                 )}
                 {activeMode === 'voice' && (
-                  <button onClick={disconnectVoice} className="border-2 border-zinc-700 px-3 py-2 text-[9px] font-black uppercase tracking-widest text-zinc-300 hover:border-white hover:text-white">
+                  <button onClick={disconnectVoice} className="max-md:min-h-11 border-2 border-zinc-700 px-3 py-2 text-[9px] font-black uppercase tracking-widest text-zinc-300 hover:border-white hover:text-white">
                     Back to chat
                   </button>
                 )}
@@ -1220,7 +1223,7 @@ export default function LiveRoom() {
                   <button
                     onClick={handleEndVoiceSession}
                     disabled={isUpdatingVoiceSession}
-                    className="border-2 border-red-500/60 px-3 py-2 text-[9px] font-black uppercase tracking-widest text-red-400 hover:bg-red-500 hover:text-black disabled:opacity-50"
+                    className="max-md:min-h-11 border-2 border-red-500/60 px-3 py-2 text-[9px] font-black uppercase tracking-widest text-red-400 hover:bg-red-500 hover:text-black disabled:opacity-50"
                   >
                     {isUpdatingVoiceSession ? t('coreUiPleaseWait') : t('coreUiEndVoice')}
                   </button>
@@ -1228,7 +1231,7 @@ export default function LiveRoom() {
                   <button
                     onClick={handleStartVoiceSession}
                     disabled={isUpdatingVoiceSession}
-                    className="border-2 border-zinc-700 px-3 py-2 text-[9px] font-black uppercase tracking-widest text-zinc-300 hover:border-yellow-400 hover:text-yellow-400 disabled:opacity-50"
+                    className="max-md:min-h-11 border-2 border-zinc-700 px-3 py-2 text-[9px] font-black uppercase tracking-widest text-zinc-300 hover:border-yellow-400 hover:text-yellow-400 disabled:opacity-50"
                   >
                     {isUpdatingVoiceSession ? t('coreUiPleaseWait') : t('coreUiStartVoice')}
                   </button>
@@ -1249,7 +1252,7 @@ export default function LiveRoom() {
                   onChange={(event) => setMessageSearch(event.target.value)}
                   placeholder={t('coreUiSearchRecentMessages')}
                   aria-label={t('coreUiSearchRecentMessages')}
-                  className="min-w-0 flex-1 bg-transparent py-2 text-sm text-white outline-none placeholder:text-zinc-600"
+                  className="max-md:min-h-11 min-w-0 flex-1 bg-transparent py-2 text-base md:text-sm text-white outline-none placeholder:text-zinc-600"
                   autoFocus
                 />
                 <span className="shrink-0 text-[9px] font-bold uppercase tracking-widest text-zinc-500">
@@ -1446,7 +1449,7 @@ export default function LiveRoom() {
               <div ref={messagesEndRef} className="h-4" />
             </div>
 
-            <div className="p-4 bg-zinc-950 border-t border-zinc-800 shrink-0 relative z-30">
+            <div className="p-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] bg-zinc-950 border-t border-zinc-800 shrink-0 relative z-30">
               
               {showEmojiPicker && (
                 <div className="absolute bottom-[calc(100%+10px)] left-16 bg-black border-2 border-zinc-700 p-2 shadow-[8px_8px_0px_rgba(var(--highlight-rgb), 0.1)] z-50">
@@ -1483,11 +1486,11 @@ export default function LiveRoom() {
 
                 <div className="flex gap-3">
                   <div className="flex items-center gap-0.5 md:gap-1 shrink-0 rounded-2xl bg-white/[0.04] border border-white/10 p-0.5 md:p-1">
-                    <button onClick={handleMediaClick} aria-label={t('coreUiAttachMedia')} className={`p-1.5 md:p-2 transition-colors border-2 relative ${canSendMedia ? 'text-zinc-500 hover:text-white border-transparent hover:border-zinc-700 hover:bg-zinc-900' : 'text-zinc-800 border-transparent cursor-not-allowed'}`}>
+                    <button onClick={handleMediaClick} aria-label={t('coreUiAttachMedia')} className={`max-md:min-h-11 max-md:min-w-11 p-1.5 md:p-2 transition-colors border-2 relative ${canSendMedia ? 'text-zinc-500 hover:text-white border-transparent hover:border-zinc-700 hover:bg-zinc-900' : 'text-zinc-800 border-transparent cursor-not-allowed'}`}>
                       <ImageIcon className="w-4 h-4" />
                       {!canSendMedia && <Lock className="w-2.5 h-2.5 absolute top-1 right-1 text-zinc-600" />}
                     </button>
-                    <button onClick={() => setShowEmojiPicker(!showEmojiPicker)} aria-label={t('coreUiChooseEmoji')} className="p-1.5 md:p-2 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
+                    <button onClick={() => setShowEmojiPicker(!showEmojiPicker)} aria-label={t('coreUiChooseEmoji')} className="max-md:min-h-11 max-md:min-w-11 p-1.5 md:p-2 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
                       <Smile className="w-4 h-4" />
                     </button>
                   </div>
@@ -1497,17 +1500,17 @@ export default function LiveRoom() {
                     onChange={handleTyping}
                     onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSendMessage(); } }}
                     placeholder={t('coreUiTypeMessage')}
-                    className="flex-1 rounded-2xl bg-zinc-950 border border-zinc-800 p-3 text-white text-sm resize-none outline-none focus:border-zinc-500 transition-colors custom-scrollbar"
+                    className="flex-1 rounded-2xl bg-zinc-950 border border-zinc-800 p-3 text-white text-base md:text-sm resize-none outline-none focus:border-zinc-500 transition-colors custom-scrollbar"
                     rows="2"
                   />
 
                   <button 
                     onClick={handleSendMessage}
                     disabled={(!messageInput.trim() && !attachedMedia)}
-                    className="w-16 md:w-24 rounded-2xl bg-white border border-white text-black flex flex-col items-center justify-center gap-1 font-black uppercase tracking-widest hover:bg-zinc-200 disabled:opacity-50 transition-colors"
+                    className="max-md:min-h-11 w-11 shrink-0 md:w-24 rounded-2xl bg-white border border-white text-black flex flex-col items-center justify-center gap-1 font-black uppercase tracking-widest hover:bg-zinc-200 disabled:opacity-50 transition-colors"
                   >
                     <Send className="w-5 h-5" />
-                    <span className="text-[10px]">{t('send')}</span>
+                    <span className="hidden text-[10px] md:inline">{t('send')}</span>
                   </button>
                 </div>
               </div>
@@ -1753,7 +1756,7 @@ export default function LiveRoom() {
             </h3>
             <p className="mt-1 pl-6 text-[9px] font-bold uppercase tracking-widest text-zinc-500">{onlineCount} online in this room</p>
           </div>
-          <button onClick={() => setShowSidebar(false)} className="lg:hidden text-zinc-500 hover:text-white p-1">
+          <button onClick={() => setShowSidebar(false)} aria-label={t('close')} className="max-md:min-h-11 max-md:min-w-11 lg:hidden text-zinc-500 hover:text-white p-1">
             <X className="w-5 h-5" />
           </button>
         </div>
