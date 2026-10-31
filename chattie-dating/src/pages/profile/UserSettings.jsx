@@ -399,7 +399,7 @@ export default function UserSettings() {
   // RENDER - MAIN UI
   // ============================================================================
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden text-zinc-300 rounded-none font-mono">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden max-md:overflow-y-auto max-md:overscroll-y-contain text-zinc-300 rounded-none font-mono">
       
       <header className="p-4 md:p-6 border-b-2 border-zinc-800 bg-zinc-950 flex items-center justify-between shrink-0 z-20">
         <div className="flex items-center gap-3">
@@ -416,7 +416,7 @@ export default function UserSettings() {
         </button>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar bg-black">
+      <div className="min-h-0 flex-1 max-md:flex-none overflow-y-auto max-md:overflow-visible custom-scrollbar bg-black">
         <div className="flex min-h-full w-full flex-col space-y-4 p-2 pb-4 sm:p-3 lg:p-4">
           
           {/* VIP BANNER */}

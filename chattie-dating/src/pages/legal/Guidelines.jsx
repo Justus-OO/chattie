@@ -102,7 +102,7 @@ export default function Guidelines() {
   // RENDER
   // ============================================================================
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden font-mono text-zinc-300 rounded-none">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden max-md:overflow-y-auto max-md:overscroll-y-contain font-mono text-zinc-300 rounded-none">
       
       {/* =====================================================================
           HEADER (Brutalist)
@@ -139,12 +139,12 @@ export default function Guidelines() {
       {/* =====================================================================
           MAIN CONTENT AREA
           ===================================================================== */}
-      <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar p-2 sm:p-3 lg:p-4 relative bg-black">
+      <div className="min-h-0 flex-1 max-md:flex-none overflow-y-auto max-md:overflow-visible custom-scrollbar p-2 sm:p-3 lg:p-4 relative bg-black">
         <div className="flex min-h-full w-full flex-col gap-4 pb-24 lg:flex-row lg:gap-6">
           
           {/* LEFT: Quick Links & Actions (Sticky on Desktop) */}
           <aside className="shrink-0 order-2 lg:order-1 lg:w-[clamp(13rem,20vw,17rem)]">
-            <div className="sticky top-0 space-y-6">
+            <div className="sticky top-0 max-md:static space-y-6">
               
               <div className="bg-zinc-950 border-2 border-zinc-800 p-4">
                 <h3 className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-4">{t('quickLinks')}</h3>

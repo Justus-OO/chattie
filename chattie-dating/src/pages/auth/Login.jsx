@@ -214,7 +214,7 @@ export default function Login() {
                   value={verificationCode}
                   onChange={(event) => setVerificationCode(event.target.value)}
                   disabled={isLoading}
-                  className="mt-2 w-full border-2 border-zinc-800 bg-black px-4 py-3 text-sm font-bold tracking-[0.4em] text-white outline-none focus:border-white"
+                  className="mt-2 w-full border-2 border-zinc-800 bg-black px-4 py-3 text-base font-bold tracking-[0.4em] text-white outline-none focus:border-white md:text-sm"
                   required
                 />
               </label>
@@ -236,7 +236,7 @@ export default function Login() {
                   placeholder="NAME@EXAMPLE.COM"
                   disabled={isLoading}
                   className={`
-                    w-full bg-black border-2 rounded-none pl-11 pr-4 py-3 text-[10px] font-bold text-white uppercase tracking-widest placeholder:text-zinc-700 transition-colors outline-none
+                    w-full bg-black border-2 rounded-none pl-11 pr-4 py-3 text-base font-bold text-white uppercase tracking-widest placeholder:text-zinc-700 transition-colors outline-none md:text-[10px]
                     ${errors.email ? 'border-red-500 focus:border-red-400' : 'border-zinc-800 focus:border-white'} 
                     disabled:opacity-50 disabled:cursor-not-allowed
                   `}
@@ -259,7 +259,7 @@ export default function Login() {
                   placeholder="••••••••"
                   disabled={isLoading}
                   className={`
-                    w-full bg-black border-2 rounded-none pl-11 pr-12 py-3 text-[10px] font-bold text-white uppercase tracking-widest placeholder:text-zinc-700 transition-colors outline-none
+                    w-full bg-black border-2 rounded-none pl-11 pr-12 py-3 text-base font-bold text-white uppercase tracking-widest placeholder:text-zinc-700 transition-colors outline-none md:text-[10px]
                     ${errors.password ? 'border-red-500 focus:border-red-400' : 'border-zinc-800 focus:border-white'} 
                     disabled:opacity-50 disabled:cursor-not-allowed
                   `}

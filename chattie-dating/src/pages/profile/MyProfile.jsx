@@ -256,12 +256,12 @@ export default function MyProfile() {
   // RENDER
   // ============================================================================
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden text-zinc-300 rounded-none" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif', fontWeight: 400 }}>
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden max-md:overflow-y-auto max-md:overscroll-y-contain text-zinc-300 rounded-none" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif', fontWeight: 400 }}>
       
       {/* =====================================================================
           HEADER
           ===================================================================== */}
-      <header className="p-4 md:p-6 border-b-2 border-zinc-800 bg-zinc-950 flex justify-between items-center shrink-0 z-10 sticky top-0">
+      <header className="p-4 md:p-6 border-b-2 border-zinc-800 bg-zinc-950 flex justify-between items-center shrink-0 z-10 sticky top-0 max-md:static">
         <h1 className="text-xl md:text-2xl text-white">{t('myProfile')}</h1>
         <button 
           onClick={() => setShowSettings(true)}
@@ -281,7 +281,7 @@ export default function MyProfile() {
         className="hidden"
         onChange={handlePhotoSelected}
       />
-      <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar bg-black">
+      <div className="min-h-0 flex-1 max-md:flex-none overflow-y-auto max-md:overflow-visible custom-scrollbar bg-black">
         <div className="min-h-full w-full pb-4">
           
           {/* COVER & AVATAR SECTION */}

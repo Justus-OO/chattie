@@ -780,7 +780,7 @@ export default function SwipeDeck() {
       </div>
 
       {/* SWIPE DECK AREA */}
-      <div className="discovery-content min-h-0 flex-1 w-full flex flex-col items-center justify-center px-0.5 pb-0.5 pt-0 sm:px-1 sm:pb-1 lg:px-2 lg:pb-2 relative overflow-hidden">
+      <div className="discovery-content min-h-0 flex-1 w-full flex flex-col items-center justify-center px-0.5 pb-0.5 pt-0 max-md:p-1 sm:px-1 sm:pb-1 lg:px-2 lg:pb-2 relative overflow-hidden">
         {isLoadingMoreProfiles && (
           <div className="absolute top-2 z-30 flex items-center gap-2 bg-black/80 px-3 py-2 text-[10px] uppercase tracking-widest text-zinc-300" role="status">
             <Loader2 className="h-3 w-3 animate-spin" /> {t('coreUiLoadingMoreProfiles')}
@@ -796,7 +796,7 @@ export default function SwipeDeck() {
 
         {/* DRAGGABLE CARD CONTAINER */}
         <div 
-          className="relative z-20 aspect-[2/3] max-h-[78dvh] max-md:max-h-[min(78dvh,100%)] w-full max-w-[min(94vw,30rem)] cursor-grab touch-none active:cursor-grabbing"
+          className="relative z-20 aspect-[2/3] max-h-[78dvh] max-md:aspect-auto max-md:h-full max-md:max-h-none w-full max-w-[min(94vw,30rem)] cursor-grab touch-none active:cursor-grabbing"
           style={cardStyle}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}

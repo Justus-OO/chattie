@@ -284,10 +284,10 @@ export default function PremiumUpgrade() {
   // RENDER - MAIN UI
   // ============================================================================
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden text-zinc-300 rounded-none font-mono">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden max-md:overflow-y-auto max-md:overscroll-y-contain text-zinc-300 rounded-none font-mono">
       
       {/* Main Scrollable Content */}
-      <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar bg-black">
+      <div className="min-h-0 flex-1 max-md:flex-none overflow-y-auto max-md:overflow-visible custom-scrollbar bg-black">
         <div className="flex min-h-full w-full flex-col items-center px-2 py-4 sm:px-3 lg:px-4">
           
           {/* Hero Section */}

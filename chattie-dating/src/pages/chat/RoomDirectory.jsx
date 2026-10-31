@@ -314,7 +314,7 @@ export default function RoomDirectory() {
   // RENDER
   // ============================================================================
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden font-mono text-zinc-300 rounded-none" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden max-md:overflow-y-auto max-md:overscroll-y-contain font-mono text-zinc-300 rounded-none" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
       
       {/* HEADER SECTION */}
       <header className="flex flex-col border-b-2 border-zinc-800 bg-black shrink-0 shadow-[0_4px_20px_rgba(var(--shadow-rgb), 0.5)] z-20">
@@ -429,7 +429,7 @@ export default function RoomDirectory() {
       </header>
 
       {/* ROOM GRID */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-2 sm:p-3 lg:p-4 custom-scrollbar relative bg-black">
+      <div className="min-h-0 flex-1 max-md:flex-none overflow-y-auto max-md:overflow-visible p-2 sm:p-3 lg:p-4 custom-scrollbar relative bg-black">
         <div className="w-full">
           <div className="flex items-center justify-between mb-4 border-b-2 border-zinc-800 pb-2">
             <h2 className="text-[10px] font-black uppercase tracking-widest text-zinc-500 flex items-center gap-2">

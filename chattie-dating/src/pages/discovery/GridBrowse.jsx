@@ -206,12 +206,12 @@ export default function GridBrowse() {
   // RENDER
   // ============================================================================
   return (
-    <div className="discovery-shell flex h-full min-h-0 min-w-0 flex-1 flex-col w-full relative overflow-hidden text-zinc-300 rounded-none" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
+    <div className="discovery-shell flex h-full min-h-0 min-w-0 flex-1 flex-col w-full relative overflow-hidden max-md:overflow-y-auto max-md:overscroll-y-contain text-zinc-300 rounded-none" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
 
       {/* =====================================================================
           STICKY HEADER & CONTROLS
           ===================================================================== */}
-      <header className="discovery-header sticky top-0 z-20 shrink-0 border-b-2 p-2 sm:p-3 lg:p-4 flex flex-col md:flex-row md:items-start justify-between gap-3">
+      <header className="discovery-header sticky top-0 max-md:static z-20 shrink-0 border-b-2 p-2 sm:p-3 lg:p-4 flex flex-col md:flex-row md:items-start justify-between gap-3">
 
         {/* Title */}
         <div className="flex items-center gap-3">
@@ -343,7 +343,7 @@ export default function GridBrowse() {
       {/* =====================================================================
           MAIN GRID AREA
           ===================================================================== */}
-      <div className="discovery-content min-h-0 flex-1 overflow-y-auto p-2 sm:p-3 lg:p-4 custom-scrollbar relative">
+      <div className="discovery-content min-h-0 flex-1 max-md:flex-none overflow-y-auto max-md:overflow-visible p-2 sm:p-3 lg:p-4 custom-scrollbar relative">
 
         {loading ? (
           <div className="flex h-full items-center justify-center"><ChattieLoader size={64} label={t('scanningNetwork')} /></div>

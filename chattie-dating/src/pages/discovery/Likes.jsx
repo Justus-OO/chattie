@@ -123,12 +123,12 @@ export default function Likes() {
   // RENDER
   // ============================================================================
   return (
-    <div className="discovery-shell flex h-full min-h-0 min-w-0 flex-1 flex-col w-full relative overflow-hidden font-mono text-zinc-300 rounded-none">
+    <div className="discovery-shell flex h-full min-h-0 min-w-0 flex-1 flex-col w-full relative overflow-hidden max-md:overflow-y-auto max-md:overscroll-y-contain font-mono text-zinc-300 rounded-none">
       
       {/* =====================================================================
           HEADER
           ===================================================================== */}
-      <header className="discovery-header shrink-0 border-b-2 p-2 sm:p-3 lg:p-4 z-10 sticky top-0 flex flex-col md:flex-row md:items-center justify-between gap-3">
+      <header className="discovery-header shrink-0 border-b-2 p-2 sm:p-3 lg:p-4 z-10 sticky top-0 max-md:static flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div className="p-1.5 bg-zinc-100 border-2 border-zinc-100">
             <Heart className="w-5 h-5 text-black fill-black" />
@@ -197,7 +197,7 @@ export default function Likes() {
       {/* =====================================================================
           GRID CONTENT
           ===================================================================== */}
-      <div className="discovery-content min-h-0 flex-1 overflow-y-auto p-2 sm:p-3 lg:p-4 custom-scrollbar relative">
+      <div className="discovery-content min-h-0 flex-1 max-md:flex-none overflow-y-auto max-md:overflow-visible p-2 sm:p-3 lg:p-4 custom-scrollbar relative">
         {loading ? (
           <div className="flex h-full items-center justify-center"><ChattieLoader size={64} label={t('loadingAdmirers')} /></div>
         ) : loadError ? (

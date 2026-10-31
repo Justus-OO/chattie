@@ -27,14 +27,14 @@ export default function PublicHome() {
         <Link to="/" className="flex items-center gap-3" aria-label="Chattie home">
           <ChattieBrand showName />
         </Link>
-        <nav aria-label="Main navigation" className="flex items-center gap-3">
+        <nav aria-label="Main navigation" className="flex items-center gap-1 sm:gap-3">
           <Link to="/guides/starting-conversations-online" className="public-home__text-link hidden px-3 py-2 text-sm font-semibold sm:inline-flex">
             Conversation guide
           </Link>
-          <Link to="/login" className="public-home__text-link px-4 py-2 text-sm font-semibold">
+          <Link to="/login" className="public-home__text-link whitespace-nowrap px-2 py-3 text-sm font-semibold sm:px-4">
             Sign in
           </Link>
-          <Link to="/register" className="public-home__button public-home__button--primary px-5 py-2.5 text-sm">
+          <Link to="/register" className="public-home__button public-home__button--primary whitespace-nowrap px-3 py-3.5 text-xs sm:px-5 sm:py-2.5 sm:text-sm">
             Join Chattie
           </Link>
         </nav>
@@ -42,11 +42,11 @@ export default function PublicHome() {
 
       <section className="relative isolate mx-auto flex min-h-[560px] max-w-7xl items-center px-5 py-20 sm:px-8 lg:min-h-[650px]">
         <div aria-hidden="true" className="pointer-events-none absolute -right-32 top-12 -z-10 h-[440px] w-[440px] border border-[color:var(--border)] bg-[color:var(--accent-soft)]" />
-        <div className="max-w-3xl">
+        <div className="w-full min-w-0 max-w-3xl">
           <p className="public-home__eyebrow mb-6 inline-flex items-center border border-[color:var(--border)] bg-[color:var(--surface)] px-4 py-2">
             Discover. Connect. Chat.
           </p>
-          <h1 className="max-w-3xl text-5xl font-extrabold leading-[1.06] tracking-tight sm:text-6xl lg:text-7xl">
+          <h1 className="max-w-3xl text-4xl font-extrabold leading-[1.06] tracking-tight sm:text-6xl lg:text-7xl">
             Meet people online.
             <span className="public-home__title-accent block">Start a conversation.</span>
           </h1>
