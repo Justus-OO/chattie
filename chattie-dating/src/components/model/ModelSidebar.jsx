@@ -12,6 +12,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { getUserRole } from '../../utils/roles';
 import { useI18n } from '../../i18n';
 import ChattieBrand from '../ChattieBrand';
+import ChattieLoader from '../ChattieLoader';
 
 export default function ModelSidebar({
   profiles: propProfiles,
@@ -119,7 +120,7 @@ export default function ModelSidebar({
   if (isLoading) {
     return (
       <aside className="flex h-full w-[clamp(12rem,23vw,20rem)] shrink-0 items-center justify-center" style={{ backgroundColor: 'var(--surface)', borderRight: '1px solid var(--border)', color: 'var(--text-muted)' }}>
-        <Loader2 className="w-6 h-6 animate-spin" />
+        <ChattieLoader size={64} />
       </aside>
     );
   }

@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore } from '../../store/useAppStore';
+import ChattieLoader from '../../components/ChattieLoader';
 
 // Services
 import { chatService } from '../../api/chat.service'; 
@@ -1367,8 +1368,7 @@ export default function PrivateInbox() {
   if (isLoading) {
     return (
       <div className="flex h-full min-h-0 min-w-0 w-full flex-1 flex-col items-center justify-center p-6 text-center bg-black text-zinc-300" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif' }}>
-        <Loader2 className="w-8 h-8 animate-spin mb-4 text-yellow-400" />
-        <h2 className="text-sm font-bold uppercase tracking-widest">{t('loadingConversations')}</h2>
+        <ChattieLoader size={76} label={t('loadingConversations')} />
       </div>
     );
   }

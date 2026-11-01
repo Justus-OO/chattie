@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Bot, CheckCircle2, ClipboardCheck, Loader2, RefreshCw, ShieldAlert, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 import { adminService } from '../../api/admin.service';
 import { useI18n } from '../../i18n';
 
@@ -80,7 +81,7 @@ export default function AdminCreatorApplications() {
 
       <main className="min-h-0 flex-1 overflow-y-auto">
         {isLoading ? (
-          <div className="flex justify-center p-10"><Loader2 className="h-6 w-6 animate-spin text-yellow-400" /></div>
+          <div className="p-6"><ChattieLoader size={56} label={t('loading')} /></div>
         ) : applications.length === 0 ? (
           <div className="border border-zinc-800 bg-zinc-950 p-8 text-center text-sm text-zinc-500">{t('adminUiNoPendingCreatorApplications')}</div>
         ) : (

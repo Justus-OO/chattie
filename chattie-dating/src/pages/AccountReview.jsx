@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { accountReviewService } from '../api/accountReview.service';
 import { useAppStore } from '../store/useAppStore';
 import { useI18n } from '../i18n';
+import ChattieLoader from '../components/ChattieLoader';
 
 export default function AccountReview() {
   const { t, locale } = useI18n();
@@ -69,7 +70,7 @@ export default function AccountReview() {
         </p>
 
         {loading ? (
-          <p className="mt-8 text-sm text-slate-400">{t('accountReviewLoading')}</p>
+          <div className="mt-8"><ChattieLoader size={56} label={t('accountReviewLoading')} /></div>
         ) : review?.status === 'pending' ? (
           <div className="mt-8 border border-amber-700/70 bg-amber-950/30 p-5">
             <p className="flex items-center gap-2 font-bold text-amber-300">

@@ -4,8 +4,9 @@ import {
   Activity, DollarSign, Clock, MessageSquare, 
   ChevronRight, AlertTriangle, X, Lock, Unlock,
   Crown, CreditCard, ShieldAlert, Shield, Ban,
-  RefreshCcw, ArrowUpRight, ArrowDownRight, UserCheck, KeyRound, Terminal, Loader2, Flag
+  RefreshCcw, ArrowUpRight, ArrowDownRight, UserCheck, KeyRound, Terminal, Flag
 } from 'lucide-react';
+import ChattieLoader from '../../components/ChattieLoader';
 import { toast } from 'sonner';
 import { adminService } from '../../api/admin.service';
 import { useI18n } from '../../i18n';
@@ -226,7 +227,7 @@ export default function AdminUsers() {
         
         {isLoading ? (
           <div className="flex items-center justify-center h-full w-full p-20">
-            <Loader2 className="w-10 h-10 text-zinc-600 animate-spin" />
+            <ChattieLoader size={72} label={t('loading')} />
           </div>
         ) : (
           <>

@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { 
   Download, ArrowRight, DollarSign, Calendar, Search, 
   Filter, CheckCircle2, Clock, Wallet,
-  TrendingUp, X, History, Loader2, Coins, Save
+  TrendingUp, X, History, Coins, Save
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 
 // Services
 import { creatorService } from '../../api/creator.service';
@@ -180,7 +181,7 @@ export default function ModelEarnings() {
   if (isLoading) {
     return (
       <div className="flex h-full min-h-0 min-w-0 flex-1 items-center justify-center bg-black text-zinc-300">
-        <Loader2 className="w-8 h-8 text-white animate-spin" />
+        <ChattieLoader size={76} />
       </div>
     );
   }

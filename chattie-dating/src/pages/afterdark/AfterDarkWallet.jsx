@@ -11,6 +11,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { afterDarkService } from '../../api/afterdark.service';
 import MpesaPaystackModal from '../../components/afterdark/MpesaPaystackModal';
 import { useI18n } from '../../i18n';
+import ChattieLoader from '../../components/ChattieLoader';
 
 const normalizeTransaction = tx => ({
   ...tx,
@@ -347,7 +348,7 @@ export default function AfterDarkWallet() {
 
             <div className="flex min-h-0 flex-1 flex-col gap-3">
               {isLoading ? (
-                <p role="status" className="flex min-h-32 flex-1 items-center justify-center text-center text-xs text-zinc-500">{t('afterDarkUiLoadingTransactions')}</p>
+                <div className="flex min-h-32 flex-1 items-center justify-center"><ChattieLoader size={56} label={t('afterDarkUiLoadingTransactions')} /></div>
               ) : filteredTransactions.length === 0 ? (
                 <div className="flex min-h-[clamp(8rem,20vh,14rem)] flex-1 flex-col items-center justify-center border-2 border-dashed border-zinc-800 bg-black p-4 text-center">
                   <Filter className="w-8 h-8 text-zinc-600 mb-3" />

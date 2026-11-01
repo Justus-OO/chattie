@@ -7,6 +7,7 @@ import {
   Volume2, VolumeX, Eye, Loader2
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 import { adminService } from '../../api/admin.service';
 import { useI18n } from '../../i18n';
 
@@ -222,7 +223,7 @@ export default function AdminRoomManager() {
         
         {isLoading ? (
           <div className="flex items-center justify-center h-full w-full p-20">
-            <Loader2 className="w-10 h-10 text-zinc-600 animate-spin" />
+            <ChattieLoader size={72} label={t('loading')} />
           </div>
         ) : (
           <>

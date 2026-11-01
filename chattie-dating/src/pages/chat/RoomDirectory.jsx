@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { 
   Users, Search, Flame, Plus, Shield, Hash, 
   Lock, Globe, X, MessageSquare, Mic,
-  Loader2, Crown, Star
+  Crown, Star
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 
 // Services & Store
 import { chatService } from '../../api/chat.service';
@@ -439,8 +440,7 @@ export default function RoomDirectory() {
           
           {isInitialLoading ? (
             <div className="w-full py-20 flex flex-col items-center justify-center text-center border-2 border-dashed border-zinc-800 bg-zinc-950/50">
-              <Loader2 className="w-8 h-8 text-zinc-400 animate-spin mb-4" />
-              <h3 className="text-[10px] font-black text-zinc-400 uppercase tracking-widest">{t('loading')} {t('lounges').toUpperCase()}...</h3>
+              <ChattieLoader size={72} label={`${t('loading')} ${t('lounges')}...`} />
             </div>
           ) : processedRooms.length === 0 ? (
             <div className="w-full py-20 flex flex-col items-center justify-center text-center border-2 border-dashed border-zinc-800 bg-zinc-950/50">

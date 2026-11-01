@@ -10,6 +10,7 @@ import {
   FileImage, Star, Upload, Database
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 import { adminService } from '../../api/admin.service';
 import { useI18n } from '../../i18n';
 
@@ -618,7 +619,7 @@ export default function AdminCreators() {
         
         {isLoading ? (
           <div className="flex items-center justify-center h-full w-full p-20">
-            <Loader2 className="w-10 h-10 text-zinc-600 animate-spin" />
+            <ChattieLoader size={72} label={t('loading')} />
           </div>
         ) : (
           <>
@@ -1643,9 +1644,7 @@ export default function AdminCreators() {
                   </h4>
                   
                   {isLoadingGallery ? (
-                    <div className="flex justify-center p-12">
-                      <Loader2 className="w-8 h-8 text-zinc-600 animate-spin" />
-                    </div>
+                    <div className="p-8"><ChattieLoader size={64} label={t('loading')} /></div>
                   ) : vaultMedia.length === 0 ? (
                     <div className="p-12 border-2 border-zinc-800 bg-zinc-950 text-center text-zinc-500 font-mono text-xs uppercase font-black">
                       VAULT IS EMPTY

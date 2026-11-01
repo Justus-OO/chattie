@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCcw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 import { adminService } from '../../api/admin.service';
 import { useI18n } from '../../i18n';
 
@@ -125,7 +126,7 @@ export default function AdminPayouts() {
         {loadError && <p role="alert" className="border-2 border-red-900 p-4 text-xs text-red-400">{loadError}</p>}
 
         {isLoading ? (
-          <p role="status" className="border-2 border-zinc-800 p-6 text-center text-xs text-zinc-500">{t('adminUiLoadingCreatorEarnings')}</p>
+          <div className="border-2 border-zinc-800 p-6"><ChattieLoader size={56} label={t('adminUiLoadingCreatorEarnings')} /></div>
         ) : creators.length === 0 ? (
           <p className="border-2 border-dashed border-zinc-800 p-8 text-center text-[10px] font-black uppercase tracking-widest text-zinc-500">
             {t('adminUiNoCreatorEarningsToClear')}

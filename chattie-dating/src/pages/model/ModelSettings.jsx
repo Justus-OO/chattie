@@ -12,6 +12,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 import AIDraftAssistant from '../../components/AIDraftAssistant';
 import { creatorService } from '../../api/creator.service';
 import { settingsService } from '../../api/settings.service';
@@ -415,7 +416,7 @@ export default function ModelSettings() {
           description={t('coreUiAssignedProfilesDescription')}
         >
           {profilesLoading ? (
-            <div className="flex justify-center py-8"><Loader2 className="h-6 w-6 animate-spin text-amber-300" /></div>
+            <div className="py-4"><ChattieLoader size={56} label={t('loading')} /></div>
           ) : profilesLoadError ? (
             <p role="alert" className="border border-red-500/40 bg-red-500/5 p-4 text-xs text-red-200">{profilesLoadError}</p>
           ) : profiles.length === 0 ? (
@@ -441,7 +442,7 @@ export default function ModelSettings() {
           description={t('coreUiNotificationPreferencesDescription')}
         >
           {isLoadingSettings ? (
-            <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-amber-300" /></div>
+            <div className="py-4"><ChattieLoader size={52} label={t('loading')} /></div>
           ) : !areNotificationsLoaded ? (
             <p role="alert" className="border border-red-500/40 bg-red-500/5 p-4 text-xs text-red-200">{t('coreUiNotificationPreferencesLoadNotice')}</p>
           ) : (
@@ -504,7 +505,7 @@ export default function ModelSettings() {
           description={t('coreUiPayoutWalletDescription')}
         >
           {isLoadingSettings ? (
-            <div className="flex justify-center py-6"><Loader2 className="h-5 w-5 animate-spin text-amber-300" /></div>
+            <div className="py-4"><ChattieLoader size={52} label={t('loading')} /></div>
           ) : !arePayoutMethodsLoaded ? (
             <p role="alert" className="border border-red-500/40 bg-red-500/5 p-4 text-xs text-red-200">{t('coreUiPayoutMethodsLoadNotice')}</p>
           ) : (

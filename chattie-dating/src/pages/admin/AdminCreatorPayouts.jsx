@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, CheckCircle2, Clock3, Copy, Loader2, RefreshCw, Wallet, X } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 import { adminService } from '../../api/admin.service';
 import { useI18n } from '../../i18n';
 
@@ -155,7 +156,7 @@ export default function AdminCreatorPayouts() {
           </thead>
           <tbody>
             {isLoading ? (
-              <tr><td colSpan="6" className="p-12 text-center"><Loader2 className="mx-auto h-6 w-6 animate-spin" /></td></tr>
+              <tr><td colSpan="6" className="p-8"><ChattieLoader size={56} label={t('loading')} /></td></tr>
             ) : visibleRequests.length === 0 ? (
               <tr><td colSpan="6" className="p-12 text-center text-[10px] font-bold uppercase tracking-widest text-zinc-500">{t('adminUiNoPayoutRequests')}</td></tr>
             ) : visibleRequests.map((request) => (

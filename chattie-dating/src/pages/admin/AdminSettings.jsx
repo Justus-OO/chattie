@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Check, Globe2, Loader2, Plus, RefreshCcw, Shield, Trash2 } from 'lucide-react';
+import ChattieLoader from '../../components/ChattieLoader';
 import { toast } from 'sonner';
 import { adminService } from '../../api/admin.service';
 import { authService } from '../../api/auth.service';
@@ -436,7 +437,7 @@ export default function AdminSettings() {
             </button>
           </form>
           {isLoading ? (
-            <p role="status" className="p-6 text-center text-xs text-zinc-500">{t('adminUiLoadingRegionalSettings')}</p>
+            <div className="p-5"><ChattieLoader size={52} label={t('adminUiLoadingRegionalSettings')} /></div>
           ) : countries.length === 0 ? (
             <p className="p-6 text-center text-[10px] uppercase tracking-widest text-zinc-600">
               {t('adminUiNoDetectedCountries')}
@@ -542,7 +543,7 @@ export default function AdminSettings() {
               <span className="text-[9px] font-black uppercase text-zinc-500">{t('adminUiTotalCount', { count: terms.length })}</span>
             </header>
             {isLoading ? (
-              <p role="status" className="p-8 text-center text-xs text-zinc-500">{t('adminUiLoadingModerationSettings')}</p>
+              <div className="p-5"><ChattieLoader size={52} label={t('adminUiLoadingModerationSettings')} /></div>
             ) : terms.length === 0 ? (
               <p className="p-8 text-center text-[10px] uppercase tracking-widest text-zinc-600">{t('adminUiNoModerationTerms')}</p>
             ) : (
@@ -577,7 +578,7 @@ export default function AdminSettings() {
             <p className="mt-1 text-[9px] uppercase tracking-widest text-zinc-600">{t('adminUiFirewallRulesDescription')}</p>
           </header>
           {isLoading ? (
-            <p role="status" className="p-6 text-center text-xs text-zinc-500">{t('adminUiLoadingFirewallRules')}</p>
+            <div className="p-5"><ChattieLoader size={52} label={t('adminUiLoadingFirewallRules')} /></div>
           ) : firewallRules.length === 0 ? (
             <p className="p-6 text-center text-[10px] uppercase tracking-widest text-zinc-600">{t('adminUiNoFirewallRules')}</p>
           ) : (

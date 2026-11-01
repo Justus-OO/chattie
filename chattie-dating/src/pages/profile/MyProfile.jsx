@@ -6,6 +6,7 @@ import {
   CreditCard, LogOut, ChevronRight, Loader2
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 
 // Services
 import { ChattieService } from '../../api/chattie.service';
@@ -246,8 +247,7 @@ export default function MyProfile() {
   if (isLoading) {
     return (
       <div className="flex h-full min-h-0 min-w-0 w-full flex-1 flex-col items-center justify-center bg-black p-6 text-center text-zinc-300" style={{ fontFamily: 'Plus Jakarta Sans, sans-serif', fontWeight: 400 }}>
-        <Loader2 className="w-10 h-10 text-white animate-spin mb-4" />
-        <h2 className="text-sm text-white">{t('loadingProfile')}</h2>
+        <ChattieLoader size={84} label={t('loadingProfile')} />
       </div>
     );
   }

@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore } from '../../store/useAppStore';
+import ChattieLoader from '../../components/ChattieLoader';
 
 import { 
   LiveKitRoom, 
@@ -151,7 +152,7 @@ export default function ModelChatQueue() {
   if (isLoading) {
     return (
       <div className="chat-theme-sharp flex h-full min-h-0 min-w-0 flex-1 items-center justify-center bg-black text-zinc-300">
-        <Loader2 className="w-8 h-8 text-white animate-spin" />
+        <ChattieLoader size={76} />
       </div>
     );
   }

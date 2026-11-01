@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, CreditCard, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import ChattieLoader from '../../components/ChattieLoader';
 import { toast } from 'sonner';
 import { billingService } from '../../api/billing.service';
 import { useAppDialogs } from '../../components/modals/useAppDialogs';
@@ -82,9 +83,7 @@ export default function PaymentMethods() {
         </header>
 
         {isLoading ? (
-          <div className="flex items-center gap-3 border-2 border-zinc-800 p-5 text-xs font-bold uppercase tracking-widest text-zinc-400">
-            <Loader2 className="h-4 w-4 animate-spin" /> {t('paymentMethodsLoading')}
-          </div>
+          <div className="border-2 border-zinc-800 p-5"><ChattieLoader size={64} label={t('paymentMethodsLoading')} /></div>
         ) : methods.length > 0 ? (
           <section aria-label={t('paymentMethodsSavedCards')} className="space-y-3">
             {methods.map(method => (

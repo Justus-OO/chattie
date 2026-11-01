@@ -5,6 +5,7 @@ import {
   X, Filter, ChevronDown, CheckCircle2, MessageCircle, Loader2
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 import { discoveryService } from '../../api/discovery.service';
 import './discovery.css';
 import { useI18n } from '../../i18n';
@@ -198,11 +199,7 @@ export default function Likes() {
           ===================================================================== */}
       <div className="discovery-content min-h-0 flex-1 overflow-y-auto p-2 sm:p-3 lg:p-4 custom-scrollbar relative">
         {loading ? (
-          <div className="h-full flex items-center justify-center">
-            <p className="text-zinc-500 text-xs uppercase tracking-widest animate-pulse flex items-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin" /> {t('loadingAdmirers')}
-            </p>
-          </div>
+          <div className="flex h-full items-center justify-center"><ChattieLoader size={64} label={t('loadingAdmirers')} /></div>
         ) : loadError ? (
           <div className="h-full flex flex-col items-center justify-center text-center max-w-sm mx-auto space-y-4 border-2 border-dashed border-zinc-800 p-8">
             <h2 className="text-sm font-bold text-white uppercase tracking-widest">{t('failedLoadAdmirers')}</h2>

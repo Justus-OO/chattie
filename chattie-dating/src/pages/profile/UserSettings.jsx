@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { 
   Sliders, Globe, Mail, Smartphone, Crown, EyeOff, Camera,
   ChevronRight, Trash2, X, BadgeCheck, Download, MonitorSmartphone,
-  Loader2, Shield, AlertTriangle, MapPin,
+  Shield, AlertTriangle, MapPin,
   LogOut
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 import { MediaVaultModal } from '../../components/chat/ChatModals';
 import PlaidIdentityVerificationModal from '../../components/modals/PlaidIdentityVerificationModal';
 
@@ -389,8 +390,7 @@ export default function UserSettings() {
   if (isLoading) {
     return (
       <div className="flex h-full min-h-0 min-w-0 w-full flex-1 flex-col items-center justify-center bg-black p-6 text-center text-zinc-300 font-mono">
-        <Loader2 className="w-10 h-10 text-white animate-spin mb-4" />
-        <h2 className="text-sm text-white uppercase tracking-widest">{t('loading')}</h2>
+        <ChattieLoader size={84} label={t('loading')} />
       </div>
     );
   }

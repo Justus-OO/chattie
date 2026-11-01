@@ -5,6 +5,7 @@ import {
   SlidersHorizontal, Check, Flame, MapPin, Heart, Loader2, Lock, BadgeCheck
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 
 // Services
 import { discoveryService } from '../../api/discovery.service';
@@ -295,11 +296,7 @@ export default function GridBrowse() {
       <div className="discovery-content min-h-0 flex-1 overflow-y-auto p-2 sm:p-3 lg:p-4 custom-scrollbar relative">
 
         {loading ? (
-          <div className="h-full flex items-center justify-center">
-            <p className="text-zinc-500 text-xs tracking-normal uppercase animate-pulse flex items-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin" /> {t('scanningNetwork')}
-            </p>
-          </div>
+          <div className="flex h-full items-center justify-center"><ChattieLoader size={64} label={t('scanningNetwork')} /></div>
         ) : users.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center max-w-sm mx-auto space-y-4 border-2 border-dashed border-zinc-800 p-8">
             <div className="w-16 h-16 bg-zinc-950 flex items-center justify-center border-2 border-zinc-800 mb-2">

@@ -9,6 +9,7 @@ import {
   Copy, Check, KeyRound, DoorOpen, CheckCheck, Settings, Edit3
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 
 // ============================================================================
 // LIVEKIT WEBRTC IMPORTS
@@ -1063,8 +1064,7 @@ export default function LiveRoom() {
   if (membershipStatus === 'checking') {
     return (
       <div className="flex h-full min-h-0 min-w-0 w-full flex-1 flex-col items-center justify-center bg-black p-2 text-center font-mono text-zinc-300 sm:p-3 lg:p-4">
-        <Loader2 className="w-10 h-10 text-white animate-spin mb-4" />
-        <h2 className="text-sm font-black text-white uppercase tracking-widest">{t('coreUiVerifyingLoungeAccess')}</h2>
+        <ChattieLoader size={76} label={t('coreUiVerifyingLoungeAccess')} />
       </div>
     );
   }

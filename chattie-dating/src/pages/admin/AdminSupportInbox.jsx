@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, LifeBuoy, Loader2, RefreshCw, Send, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 import { supportService } from '../../api/support.service';
 import { useI18n } from '../../i18n';
 
@@ -115,7 +116,7 @@ export default function AdminSupportInbox() {
       <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[minmax(15rem,22rem)_1fr]">
         <aside className="min-h-0 overflow-y-auto border-b border-zinc-800 md:border-b-0 md:border-r">
           {isLoading ? (
-            <div className="flex justify-center p-8"><Loader2 className="h-5 w-5 animate-spin text-yellow-400" /></div>
+            <div className="p-5"><ChattieLoader size={56} label={t('loading')} /></div>
           ) : tickets.length === 0 ? (
             <p className="p-4 text-sm text-zinc-500">{t('adminUiNoWaitingSupportTickets')}</p>
           ) : tickets.map((ticket) => (
@@ -158,7 +159,7 @@ export default function AdminSupportInbox() {
               )}
               <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
                 {isLoadingMessages ? (
-                  <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin text-yellow-400" /></div>
+                  <div className="p-4"><ChattieLoader size={48} label={t('loading')} /></div>
                 ) : messages.map((message) => (
                   <article key={message.id} className={`chat-bubble ${message.sender_type === 'system' ? 'chat-bubble--system' : message.sender_type === 'admin' ? 'chat-bubble--mine' : 'chat-bubble--other'} max-w-3xl border p-3 ${message.sender_type === 'admin' ? 'ml-auto border-yellow-900 bg-yellow-950/20' : 'border-zinc-800 bg-zinc-950'}`}>
                     <div className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-zinc-500">

@@ -7,6 +7,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { afterDarkService } from '../../api/afterdark.service';
 import { useI18n } from '../../i18n';
+import ChattieLoader from '../../components/ChattieLoader';
 
 const normalizeCreator = creator => ({
   ...creator,
@@ -654,7 +655,7 @@ export default function AfterDarkDirectory() {
               Check the subscription price range in filters and try again.
             </div>
           ) : isLoading ? (
-            <div role="status" className="py-20 text-center text-xs font-bold uppercase tracking-widest text-zinc-500">{t('afterDarkUiLoadingCreators')}</div>
+            <div className="py-12"><ChattieLoader size={68} label={t('afterDarkUiLoadingCreators')} /></div>
           ) : loadError ? (
             <div role="alert" className="border-2 border-red-900 bg-black py-20 text-center text-xs font-bold uppercase tracking-widest text-red-500">
               {loadError}

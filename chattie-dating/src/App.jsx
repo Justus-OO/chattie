@@ -7,6 +7,7 @@ import { useI18n } from './i18n';
 import { settingsService } from './api/settings.service';
 import { DialogProvider } from './components/modals/DialogProvider';
 import SeoMetadata from './components/SeoMetadata';
+import ChattieLoader from './components/ChattieLoader';
 
 // Layout & Security
 import ProtectedRoute from './components/ProtectedRoute';
@@ -66,7 +67,7 @@ const AfterDarkLayout = lazy(() => import('./components/afterdark/AfterDarkLayou
 const RoutePage = ({ component: Component }) => {
   const { t } = useI18n();
   return (
-    <Suspense fallback={<div className="flex min-h-full items-center justify-center bg-black p-6 text-xs font-bold uppercase tracking-widest text-zinc-400" role="status">{t('loadingPage')}</div>}>
+    <Suspense fallback={<ChattieLoader fullScreen label={t('loadingPage')} />}>
       <Component />
     </Suspense>
   );

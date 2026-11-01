@@ -5,7 +5,7 @@ import {
   DollarSign, Settings, Lock, Unlock, Edit3, Trash2, 
   Eye, Heart, MessageSquare, CheckCircle2,
   AlertTriangle, Clock, Check, X, Smartphone,
-  Download, Search, Send, Share2, Loader2
+  Download, Search, Send, Share2
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore } from '../../store/useAppStore';
@@ -14,6 +14,7 @@ import { useAppDialogs } from '../../components/modals/useAppDialogs';
 import AIDraftAssistant from '../../components/AIDraftAssistant';
 import { normalizeMediaType } from '../../utils/mediaType';
 import { useI18n } from '../../i18n';
+import ChattieLoader from '../../components/ChattieLoader';
 
 // ============================================================================
 // DATA NORMALIZATION
@@ -319,7 +320,7 @@ const SubscriberMessageModal = ({ subscriber, onClose }) => {
         <div className="flex-1 space-y-3 overflow-y-auto p-4 custom-scrollbar bg-black">
           {isLoading ? (
             <div className="flex h-full items-center justify-center">
-              <Loader2 className="w-6 h-6 text-white animate-spin" />
+              <ChattieLoader size={56} label={t('afterDarkUiLoadingMessages')} />
             </div>
           ) : messages.length === 0 ? (
             <div className="flex h-full flex-col items-center justify-center text-center border-2 border-dashed border-zinc-800 p-8 rounded-none">
@@ -1250,9 +1251,7 @@ export default function AfterDarkMyChannel() {
             </div>
           )}
           {isLoadingChannel && (
-            <div role="status" className="mb-6 flex items-center gap-3 text-xs font-bold uppercase tracking-widest text-zinc-400">
-              <Loader2 className="w-4 h-4 animate-spin text-white" /> {t('afterDarkUiLoadingCreatorChannel')}
-            </div>
+            <div className="mb-6"><ChattieLoader size={56} label={t('afterDarkUiLoadingCreatorChannel')} /></div>
           )}
           {activeTab === 'vault' && renderVaultTab()}
           {activeTab === 'subscribers' && renderSubscribersTab()}

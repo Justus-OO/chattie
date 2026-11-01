@@ -4,6 +4,7 @@ import {
   Flame, Zap, Users, ShieldCheck, 
   Grid, MessageSquare, Settings, Loader2, Radio, Bell, LifeBuoy
 } from 'lucide-react';
+import ChattieLoader from './ChattieLoader';
 
 // Services
 import { ChattieService } from '../api/chattie.service';
@@ -186,10 +187,7 @@ export default function Sidebar() {
         {/* Dynamic List (Scrollable) */}
         <div className="p-2 space-y-1 overflow-y-auto flex-1 custom-scrollbar" style={{ backgroundColor: 'var(--surface)' }}>
           {isLoadingList ? (
-              <div className="p-6 text-center flex flex-col items-center justify-center gap-2" style={{ color: 'var(--text-muted)' }}>
-              <Loader2 className="w-5 h-5 animate-spin text-zinc-400" />
-              <span className="text-xs uppercase">{t('loading')}</span>
-            </div>
+            <div className="p-4"><ChattieLoader size={48} label={t('loading')} /></div>
           ) : activeTab === 'rooms' ? (
             roomsLoadError && rooms.length === 0 ? (
               <button

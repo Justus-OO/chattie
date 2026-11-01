@@ -1,0 +1,90 @@
+.chattie-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  color: var(--text-secondary);
+  user-select: none;
+}
+
+.chattie-loader--fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--app-bg);
+}
+
+.chattie-loader svg {
+  display: block;
+  flex: none;
+}
+
+.chattie-loader__mark {
+  transform-origin: 96px 96px;
+  animation: chattie-loader-breathe 2s ease-in-out infinite;
+}
+
+.chattie-loader__reply {
+  transform-origin: 124px 124px;
+  animation: chattie-loader-reply 2s ease-in-out infinite;
+}
+
+.chattie-loader__ring {
+  transform-origin: 100px 100px;
+  animation: chattie-loader-ring 2.2s linear infinite;
+}
+
+.chattie-loader__sparkle--first {
+  transform-origin: 145px 55px;
+  animation: chattie-loader-sparkle 1.5s ease-in-out infinite;
+}
+
+.chattie-loader__sparkle--second {
+  transform-origin: 85px 159px;
+  animation: chattie-loader-sparkle 1.5s ease-in-out 0.75s infinite;
+}
+
+.chattie-loader__label {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.025em;
+  animation: chattie-loader-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes chattie-loader-breathe {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.06) rotate(-6deg); }
+}
+
+@keyframes chattie-loader-reply {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(6px, 6px) scale(0.92); }
+}
+
+@keyframes chattie-loader-ring {
+  0% { transform: rotate(0deg); stroke-dashoffset: 180; }
+  50% { stroke-dashoffset: 60; }
+  100% { transform: rotate(360deg); stroke-dashoffset: 180; }
+}
+
+@keyframes chattie-loader-sparkle {
+  0%, 100% { transform: scale(0.4) rotate(0deg); opacity: 0.3; }
+  50% { transform: scale(1.25) rotate(45deg); opacity: 1; }
+}
+
+@keyframes chattie-loader-pulse {
+  0%, 100% { opacity: 0.68; }
+  50% { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chattie-loader__mark,
+  .chattie-loader__reply,
+  .chattie-loader__ring,
+  .chattie-loader__sparkle,
+  .chattie-loader__label {
+    animation: none;
+  }
+}

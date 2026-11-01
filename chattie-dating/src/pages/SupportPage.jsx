@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bot, LifeBuoy, Loader2, MessageSquare, RefreshCw, Send, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../components/ChattieLoader';
 import { supportService } from '../api/support.service';
 import { useI18n } from '../i18n';
 
@@ -195,7 +196,7 @@ export default function SupportPage() {
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             {isLoading ? (
-              <div className="flex justify-center p-8"><Loader2 className="h-5 w-5 animate-spin text-yellow-400" /></div>
+              <div className="flex justify-center p-8"><ChattieLoader size={56} label={t('loading')} /></div>
             ) : tickets.length === 0 ? (
               <p className="p-4 text-sm text-zinc-500">{t('supportEmptyTickets')}</p>
             ) : tickets.map((ticket) => (
@@ -237,7 +238,7 @@ export default function SupportPage() {
               </div>
               <div ref={messagesContainerRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
                 {isLoadingMessages && messages.length === 0 ? (
-                  <div className="flex justify-center p-6"><Loader2 className="h-5 w-5 animate-spin text-yellow-400" /></div>
+                  <div className="flex justify-center p-6"><ChattieLoader size={48} label={t('loading')} /></div>
                 ) : messages.map((message) => {
                   const isUser = message.sender_type === 'user';
                   const isAssistant = message.sender_type === 'assistant';

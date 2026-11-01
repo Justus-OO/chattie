@@ -5,6 +5,7 @@ import {
   Flag, MessageCircle, ShieldAlert, ChevronDown, Flame, Loader2, Ban, Sliders, BadgeCheck
 } from 'lucide-react';
 import { toast } from 'sonner';
+import ChattieLoader from '../../components/ChattieLoader';
 
 // Services
 import { discoveryService } from '../../api/discovery.service';
@@ -483,8 +484,7 @@ export default function SwipeDeck() {
   if (loading) {
     return (
       <div className="discovery-shell flex h-full min-h-0 min-w-0 w-full flex-1 flex-col items-center justify-center p-2 text-center font-mono text-zinc-300 border-l-2 md:border-zinc-800 rounded-none sm:p-3 lg:p-4">
-        <Loader2 className="w-8 h-8 text-white animate-spin mb-4" />
-        <p className="text-zinc-500 text-xs uppercase tracking-widest animate-pulse">{t('scanningNetwork')}</p>
+        <ChattieLoader size={76} label={t('scanningNetwork')} />
       </div>
     );
   }

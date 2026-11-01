@@ -4,8 +4,9 @@ import {
   Search, Filter, CheckCircle2, XCircle, Trash2, Star, 
   Eye, Lock, Camera, Activity, RefreshCcw, FileImage, 
   AlertTriangle, Terminal, X, ChevronRight, Upload,
-  Zap, Database, Link2, Loader2
+  Zap, Database, Link2
 } from 'lucide-react';
+import ChattieLoader from '../../components/ChattieLoader';
 import { toast } from 'sonner';
 import { adminService } from '../../api/admin.service';
 import { useI18n } from '../../i18n';
@@ -271,7 +272,7 @@ const handleSetPrimary = async (imageId) => {
         
         {isLoading ? (
           <div className="flex items-center justify-center h-full w-full p-20">
-            <Loader2 className="w-10 h-10 text-zinc-600 animate-spin" />
+            <ChattieLoader size={72} label={t('loading')} />
           </div>
         ) : (
           <>
@@ -567,7 +568,7 @@ const handleSetPrimary = async (imageId) => {
 
                     {isLoadingGallery ? (
                       <div className="flex items-center justify-center p-20">
-                        <Loader2 className="w-8 h-8 text-zinc-600 animate-spin" />
+                        <ChattieLoader size={64} label={t('loading')} />
                       </div>
                     ) : vaultMedia.length === 0 ? (
                       <div className="p-12 border-2 border-dashed border-zinc-800 text-center text-zinc-500">

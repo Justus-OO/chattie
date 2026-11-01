@@ -4,8 +4,9 @@ import {
   Search, Flag, AlertTriangle, MessageSquare, 
   RefreshCcw, Filter, CheckCircle2, X, MapPin,
   Terminal, Shield, EyeOff, Gavel, FileText,
-  Settings, Lock, Activity, Smartphone, Globe, Loader2, Bot
+  Settings, Lock, Activity, Smartphone, Globe, Bot
 } from 'lucide-react';
+import ChattieLoader from '../../components/ChattieLoader';
 import { toast } from 'sonner';
 import { adminService } from '../../api/admin.service';
 import { useI18n } from '../../i18n';
@@ -209,7 +210,7 @@ export default function AdminModerationQueue() {
         
         {isLoading ? (
           <div className="flex items-center justify-center h-full w-full p-20">
-            <Loader2 className="w-10 h-10 text-zinc-600 animate-spin" />
+            <ChattieLoader size={72} label={t('loading')} />
           </div>
         ) : (
           <>

@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
+import ChattieLoader from '../../components/ChattieLoader';
 
 // Stripe Elements
 import { loadStripe } from '@stripe/stripe-js';
@@ -274,8 +275,7 @@ export default function PremiumUpgrade() {
   if (isLoadingPlans) {
     return (
       <div className="relative flex h-full min-h-0 min-w-0 w-full flex-1 flex-col items-center justify-center bg-black">
-        <Loader2 className="w-10 h-10 text-yellow-400 animate-spin mb-4" />
-        <p className="text-zinc-500 text-xs font-mono tracking-widest font-bold uppercase">{t('coreUiLoadingSecurePricing')}</p>
+        <ChattieLoader size={84} label={t('coreUiLoadingSecurePricing')} />
       </div>
     );
   }
