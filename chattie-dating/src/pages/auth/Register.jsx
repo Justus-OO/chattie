@@ -16,6 +16,7 @@ import { authService } from '../../api/auth.service';
 import { profileService } from '../../api/profile.service';
 import { apiClient } from '../../api/client';
 import { useI18n } from '../../i18n';
+import ChattieBrand from '../../components/ChattieBrand';
 
 // ============================================================================
 // FORTIFIED VALIDATION SCHEMA
@@ -184,8 +185,8 @@ export default function Register() {
           <div className="w-full max-w-md mx-auto relative z-20 my-auto">
             
             <div className="flex flex-col items-start mb-8">
-              <div className="w-12 h-12 bg-black border-2 border-white flex items-center justify-center mb-6 lg:hidden">
-                <Flame className="w-6 h-6 text-white" />
+              <div className="mb-6 lg:hidden">
+                <ChattieBrand showName iconClassName="h-12 w-12" />
               </div>
               <h2 className="text-2xl md:text-3xl font-bold text-white mb-2 uppercase tracking-widest">{t('registrationHeading')}</h2>
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">{t('registrationIntro')}</p>

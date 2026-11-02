@@ -12,6 +12,7 @@ import { chatService } from '../api/chat.service';
 import { useAppStore } from '../store/useAppStore';
 import { getUserRole } from '../utils/roles';
 import { useI18n } from '../i18n';
+import ChattieBrand from './ChattieBrand';
 
 export default function Sidebar() {
   const [activeTab, setActiveTab] = useState('rooms');
@@ -116,13 +117,9 @@ export default function Sidebar() {
         {/* Branding Header */}
         <div className="p-4 flex items-center justify-between shrink-0" style={{ backgroundColor: 'var(--surface-strong)', borderBottom: '1px solid var(--border)' }}>
           <Link to="/rooms" className="flex items-center gap-3">
-            <div className="p-1.5 border-2" style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border)' }}>
-              <Flame className="w-5 h-5 text-black" />
-            </div>
+            <ChattieBrand iconClassName="h-9 w-9" />
             <div>
-              <h1 className="font-bold text-xl leading-none text-white tracking-widest uppercase">
-                Chattie
-              </h1>
+              <h1 className="font-bold text-xl leading-none text-white tracking-widest uppercase">Chattie</h1>
               <span className="text-[10px] tracking-widest text-zinc-500 uppercase">{role} {t('workspace')}</span>
             </div>
           </Link>

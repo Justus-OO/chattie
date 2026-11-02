@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, Flame, Loader2, Mail, Smartphone } from 'lucide-react';
+import { ArrowLeft, Loader2, Mail, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
 import { authService } from '../../api/auth.service';
 import { useI18n } from '../../i18n';
+import ChattieBrand from '../../components/ChattieBrand';
 
 export default function ForgotPassword() {
   const { t } = useI18n();
@@ -58,7 +59,7 @@ export default function ForgotPassword() {
         <div className="absolute inset-0 bg-black/40" />
         <div className="relative z-10 max-w-lg p-8 text-left xl:p-12">
           <div className="mb-8 inline-flex items-center gap-2 border-2 border-white bg-black px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest text-white">
-            <Flame className="h-4 w-4" /> Chattie Premium
+            <ChattieBrand iconClassName="h-5 w-5" /> Chattie Premium
           </div>
           <h2 className="mb-6 text-4xl font-black uppercase leading-tight tracking-widest text-white xl:text-5xl">
             {t('forgotSecureAccount')}
@@ -71,8 +72,8 @@ export default function ForgotPassword() {
 
       <div className="flex min-h-dvh w-full flex-col justify-center bg-black px-4 py-8 sm:px-8 md:px-12 lg:w-1/2 lg:px-16">
       <section className="mx-auto w-full max-w-md">
-        <div className="mb-8 flex h-12 w-12 items-center justify-center border-2 border-white">
-          <Flame className="h-6 w-6 text-white" />
+        <div className="mb-8">
+          <ChattieBrand showName iconClassName="h-12 w-12" />
         </div>
         <h1 className="text-2xl font-black uppercase tracking-widest text-white">{t('forgotTitle')}</h1>
         <p className="mt-2 text-[10px] font-bold uppercase tracking-widest text-zinc-500">

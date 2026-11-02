@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import ChattieBrand from '../components/ChattieBrand';
 
 const guideUrl = 'https://chattie.app/guides/starting-conversations-online';
 const headline = 'How to Start a Conversation Online: 7 Practical Tips';
@@ -59,8 +60,7 @@ export default function ConversationGuide() {
       <script type="application/ld+json">{JSON.stringify(articleSchema)}</script>
       <header className="mx-auto flex w-full max-w-5xl items-center justify-between px-5 py-5 sm:px-8">
         <Link to="/" className="flex items-center gap-3" aria-label="Chattie home">
-          <img src="/favicon.svg" alt="" className="h-9 w-9" />
-          <span className="text-xl font-extrabold tracking-tight">Chattie</span>
+          <ChattieBrand showName />
         </Link>
         <Link to="/register" className="rounded-full bg-[#ad2856] px-5 py-2.5 text-sm font-bold text-white transition hover:bg-[#c43b6a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
           Join Chattie

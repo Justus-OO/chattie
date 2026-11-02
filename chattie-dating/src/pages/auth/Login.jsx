@@ -16,6 +16,7 @@ import { authService } from '../../api/auth.service';
 import { apiClient } from '../../api/client';
 import { getRoleHome } from '../../utils/roles';
 import { useI18n } from '../../i18n';
+import ChattieBrand from '../../components/ChattieBrand';
 
 const createLoginSchema = (t) => z.object({
   email: z.string().min(1, t('emailRequired')).email(t('invalidEmail')),
@@ -126,7 +127,7 @@ export default function Login() {
         <div className="absolute inset-0 bg-black/40" />
         <div className="relative z-10 p-12 max-w-lg text-left mt-20">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 border-2 border-white text-white text-[10px] font-bold uppercase tracking-widest mb-8 bg-black">
-            <Flame className="w-4 h-4" /> Chattie Premium
+            <ChattieBrand iconClassName="h-5 w-5" /> Chattie Premium
           </div>
           <h1 className="text-4xl xl:text-5xl font-black text-white mb-6 uppercase tracking-widest leading-tight">
             {t('stopSwiping')}<br />
@@ -142,8 +143,8 @@ export default function Login() {
         <div className="w-full max-w-md mx-auto relative z-20">
           
           <div className="flex flex-col items-start mb-10">
-            <div className="w-12 h-12 bg-black border-2 border-white flex items-center justify-center mb-6 lg:hidden">
-              <Flame className="w-6 h-6 text-white" />
+            <div className="mb-6 lg:hidden">
+              <ChattieBrand showName iconClassName="h-12 w-12" />
             </div>
             <h2 className="text-2xl md:text-3xl font-bold text-white mb-2 uppercase tracking-widest">{t('loginHeading')}</h2>
             <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">{t('loginIntro')}</p>

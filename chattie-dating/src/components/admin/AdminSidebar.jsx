@@ -1,13 +1,14 @@
 import React from 'react';
 import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { 
-  ShieldCheck, Activity, Users, UserCheck, 
+  Activity, Users, UserCheck,
   MessageSquare, Image, DollarSign, Flag, 
   CreditCard, Settings, Lock, Bell, Wallet, Flame, LifeBuoy, ClipboardCheck, FileText, LogOut
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { getUserRole } from '../../utils/roles';
 import { useI18n } from '../../i18n';
+import ChattieBrand from '../ChattieBrand';
 
 export default function AdminSidebar() {
   const sessionUser = useAppStore((state) => state.user);
@@ -25,9 +26,7 @@ export default function AdminSidebar() {
         {/* Branding Header */}
         <div className="p-4 flex items-center justify-between shrink-0" style={{ backgroundColor: 'var(--surface-strong)', borderBottom: '1px solid var(--border)' }}>
           <Link to="/admin/dashboard" className="flex items-center gap-3">
-            <div className="p-2" style={{ backgroundColor: 'rgba(var(--accent-rgb), 0.12)', border: '1px solid rgba(var(--accent-rgb), 0.3)' }}>
-              <ShieldCheck className="w-5 h-5" style={{ color: 'var(--accent)' }} />
-            </div>
+            <ChattieBrand iconClassName="h-9 w-9" />
             <div>
               <h1 className="font-bold text-base leading-none text-white tracking-widest uppercase">
                 {t('platformAdmin')}

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import { 
-  Video, ListOrdered, Wallet, Settings, Power, 
+  ListOrdered, Wallet, Settings, Power,
   ShieldCheck, Activity, Users, ChevronDown, ChevronUp, Bell, Loader2, LogOut
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -11,6 +11,7 @@ import { creatorService } from '../../api/creator.service';
 import { useAppStore } from '../../store/useAppStore';
 import { getUserRole } from '../../utils/roles';
 import { useI18n } from '../../i18n';
+import ChattieBrand from '../ChattieBrand';
 
 export default function ModelSidebar({
   profiles: propProfiles,
@@ -136,9 +137,7 @@ export default function ModelSidebar({
         <div className="p-4 shrink-0" style={{ background: 'linear-gradient(180deg, rgba(var(--highlight-rgb), 0.04), rgba(var(--highlight-rgb), 0.01))', borderBottom: '1px solid var(--border)' }}>
           <div className="flex items-center justify-between">
             <Link to="/model/dashboard" className="flex items-center gap-3 group">
-              <div className="p-2 rounded-xl shadow-sm" style={{ background: 'linear-gradient(135deg, var(--accent), var(--accent-strong))', color: 'var(--text-on-accent)' }}>
-                <Video className="w-4 h-4" />
-              </div>
+              <ChattieBrand iconClassName="h-10 w-10" />
               <div>
                 <h1 className="font-black text-xl leading-none uppercase tracking-[0.22em]" style={{ color: 'var(--text-primary)' }}>
                   {t('creator')}

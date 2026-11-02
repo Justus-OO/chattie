@@ -11,6 +11,7 @@ import UploadExplicitModal from './UploadExplicitModal';
 import { toast } from 'sonner';
 import { afterDarkService } from '../../api/afterdark.service';
 import { useI18n } from '../../i18n';
+import ChattieBrand from '../ChattieBrand';
 
 export default function AfterDarkSidebar({ onClose }) {
   const navigate = useNavigate();
@@ -146,11 +147,9 @@ export default function AfterDarkSidebar({ onClose }) {
 
       <div className="flex md:hidden items-center justify-between gap-3 border-b border-zinc-800 bg-black px-4 py-3 shrink-0">
         <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-zinc-700 bg-zinc-950 text-white">
-            <Flame className="h-5 w-5" />
-          </div>
+          <ChattieBrand showName iconClassName="h-10 w-10" nameClassName="truncate text-sm font-black uppercase tracking-widest text-white" />
           <div className="min-w-0">
-            <h2 className="truncate text-sm font-black uppercase tracking-widest text-white">AFTER DARK</h2>
+          <h2 className="truncate text-sm font-black uppercase tracking-widest text-white">After Dark</h2>
             <span className="mt-1 flex items-center gap-1 text-[9px] font-bold uppercase tracking-widest text-zinc-500">
               <ShieldAlert className="h-3 w-3 shrink-0" /> {t('adAdultsOnly')}
             </span>
@@ -169,13 +168,9 @@ export default function AfterDarkSidebar({ onClose }) {
       {/* DESKTOP HEADER */}
       <div className="hidden md:flex items-center justify-between p-4 border-b border-zinc-800 bg-black shrink-0">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-zinc-950 border border-zinc-700 flex items-center justify-center text-white">
-            <Flame className="w-5 h-5" />
-          </div>
+          <ChattieBrand showName iconClassName="h-10 w-10" nameClassName="text-lg font-black uppercase tracking-widest text-white" />
           <div>
-            <h1 className="font-black text-lg text-white uppercase tracking-widest leading-none">
-              AFTER DARK
-            </h1>
+            <h1 className="font-black text-sm text-white uppercase tracking-widest leading-none">After Dark</h1>
             <span className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest flex items-center gap-1 mt-1">
               <ShieldAlert className="w-3 h-3" /> {t('adAdultsOnly')}
             </span>

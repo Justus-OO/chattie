@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+
+    <linearGradient id="c-grad" x1="15%" y1="15%" x2="85%" y2="85%">
+      <stop offset="0%" stop-color="#14D484" />
+      <stop offset="55%" stop-color="#0BA59E" />
+      <stop offset="100%" stop-color="#1E6FD9" />
+    </linearGradient>
+
+
+    <linearGradient id="sub-grad" x1="10%" y1="10%" x2="90%" y2="90%">
+      <stop offset="0%" stop-color="#0FB996" />
+      <stop offset="50%" stop-color="#1D75D8" />
+      <stop offset="100%" stop-color="#3E47B8" />
+    </linearGradient>
+
+
+    <linearGradient id="sparkle-top" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="100%" stop-color="#10B981" />
+    </linearGradient>
+    <linearGradient id="sparkle-bottom" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D9488" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </linearGradient>
+  </defs>
+
+
+  <path d="M 118 88
+           A 36 36 0 0 1 153 124
+           A 36 36 0 0 1 144 148
+           L 148 161
+           L 135 156
+           A 36 36 0 0 1 92 146
+           A 48 48 0 0 0 118 88 Z" fill="url(#sub-grad)" />
+
+
+  <path d="M 128 63
+           A 12 12 0 0 1 107 75
+           A 22 22 0 1 0 107 105
+           A 12 12 0 0 1 128 117
+           A 46 46 0 0 1 65 130
+           L 47 136
+           L 53 118
+           A 46 46 0 1 1 128 63 Z" fill="url(#c-grad)" />
+
+
+  <path d="M 145 45 Q 145 55 155 55 Q 145 55 145 65 Q 145 55 135 55 Q 145 55 145 45 Z" fill="url(#sparkle-top)" />
+
+
+  <circle cx="131" cy="39" r="3" fill="#22D3EE" />
+  <circle cx="155" cy="70" r="2.2" fill="#10B981" />
+
+
+  <path d="M 85 151 Q 85 159 93 159 Q 85 159 85 167 Q 85 159 77 159 Q 85 159 85 151 Z" fill="url(#sparkle-bottom)" />
+
+
+  <circle cx="71" cy="148" r="2.5" fill="#0D9488" />
+</svg>

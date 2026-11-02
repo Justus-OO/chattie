@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, NavLink } from 'react-router-dom';
 import { Toaster } from 'sonner';
-import { Globe, SunMedium, Moon, Flame, MoreHorizontal, X } from 'lucide-react';
+import { Globe, SunMedium, Moon, MoreHorizontal, X } from 'lucide-react';
 import { useAppStore } from './store/useAppStore';
 import { useI18n } from './i18n';
 import { settingsService } from './api/settings.service';
@@ -167,7 +167,7 @@ export default function App() {
                     : 'border-zinc-300 bg-white/90 text-zinc-700 hover:border-amber-500 hover:text-amber-600'
                 }`}
               >
-                <Flame className="h-5 w-5" />
+                <img src="/chattie.svg" alt="" aria-hidden="true" className="h-7 w-7 object-contain" />
                 <span className="absolute -right-1 -top-1 border border-white bg-red-600 px-1 text-[8px] font-black leading-3 text-white">18+</span>
               </NavLink>
             </>
