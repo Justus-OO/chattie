@@ -49,6 +49,13 @@ export default function MainLayout() {
     }
   }, [isMobileMenuOpen]);
 
+  useEffect(() => {
+    document.body.dataset.chatActive = String(isMobileConversationRoute || isInboxConversationOpen);
+    return () => {
+      delete document.body.dataset.chatActive;
+    };
+  }, [isInboxConversationOpen, isMobileConversationRoute]);
+
   const mobileNavigation = [
     { to: '/discover', label: t('swipe'), Icon: Flame, end: true },
     { to: '/browse', label: t('browse'), Icon: Grid, end: true },

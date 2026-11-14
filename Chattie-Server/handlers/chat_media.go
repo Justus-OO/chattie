@@ -8,11 +8,11 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 
 	"chattie-backend/middlewares"
 	"chattie-backend/models"
+	"chattie-backend/services"
 )
 
 // NSFWCheckResponse represents the JSON response from Sightengine
@@ -83,8 +83,16 @@ func CheckNSFW(fileBytes []byte, filename string) (bool, error) {
 	return false, nil
 }
 
-// UploadChatMedia handles the HTTP upload, checks for NSFW, and saves to disk
-func UploadChatMedia(w http.ResponseWriter, r *http.Request) {
+type ChatMediaHandler struct {
+	Storage *services.UploadService
+}
+
+func NewChatMediaHandler(storage *services.UploadService) *ChatMediaHandler {
+	return &ChatMediaHandler{Storage: storage}
+}
+
+// UploadChatMedia moderates and stores chat media in durable object storage.
+func (h *ChatMediaHandler) UploadChatMedia(w http.ResponseWriter, r *http.Request) {
 	// 1. Get the user ID from the JWT context
 	userID, ok := r.Context().Value(middlewares.UserIDKey).(string)
 	if !ok || userID == "" {
@@ -93,11 +101,18 @@ func UploadChatMedia(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Parse the incoming form data (limit to 10MB)
-	r.ParseMultipartForm(10 << 20)
-	file, handler, err := r.FormFile("image")
-	if err != nil {
+	r.Body = http.MaxBytesReader(w, r.Body, 11<<20)
+	if err := r.ParseMultipartForm(10 << 20); err != nil {
 		http.Error(w, localized(r.Context(), "ErrCouldNotReadImage", "Could not read image file"), http.StatusBadRequest)
 		return
+	}
+	file, handler, err := r.FormFile("image")
+	if err != nil {
+		file, handler, err = r.FormFile("file")
+		if err != nil {
+			http.Error(w, localized(r.Context(), "ErrCouldNotReadImage", "Could not read image file"), http.StatusBadRequest)
+			return
+		}
 	}
 	defer file.Close()
 
@@ -129,36 +144,43 @@ func UploadChatMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 5. Image is safe! Save it locally to the 'uploads' directory
-	// Ensure the directory exists
-	uploadDir := "uploads"
-	if _, err := os.Stat(uploadDir); os.IsNotExist(err) {
-		os.Mkdir(uploadDir, os.ModePerm)
+	if h.Storage == nil {
+		http.Error(w, localized(r.Context(), "ErrFailedSaveImage", "Media storage is unavailable"), http.StatusServiceUnavailable)
+		return
 	}
 
-	// Generate a unique filename
-	ext := filepath.Ext(handler.Filename)
-	newFilename := fmt.Sprintf("chat_%s_%d%s", userID[:8], time.Now().UnixMilli(), ext)
-	filePath := filepath.Join(uploadDir, newFilename)
-
-	destFile, err := os.Create(filePath)
-	if err != nil {
+	// 5. Store approved media in object storage rather than an ephemeral server directory.
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		http.Error(w, localized(r.Context(), "ErrFailedSaveImage", "Failed to save image"), http.StatusInternalServerError)
 		return
 	}
-	defer destFile.Close()
-
-	if _, err := destFile.Write(fileBytes); err != nil {
+	storageURL, _, err := h.Storage.SaveFile(file, handler, "chat")
+	if err != nil {
+		fmt.Printf("[CHAT MEDIA UPLOAD ERROR] user=%s error=%v\n", userID, err)
 		http.Error(w, localized(r.Context(), "ErrFailedWriteImage", "Failed to write image"), http.StatusInternalServerError)
 		return
 	}
 
-	// 6. Return the public URL to the frontend
-	mediaURL := fmt.Sprintf("/uploads/%s", newFilename)
+	mediaURL, err := h.Storage.ReadURL(r.Context(), storageURL, 24*time.Hour)
+	if err != nil {
+		if deleteErr := h.Storage.DeleteFile(storageURL); deleteErr != nil {
+			fmt.Printf("[CHAT MEDIA CLEANUP ERROR] user=%s error=%v\n", userID, deleteErr)
+		}
+		http.Error(w, localized(r.Context(), "ErrFailedWriteImage", "Could not prepare uploaded image"), http.StatusBadGateway)
+		return
+	}
+
+	ActionLogQueue <- models.ActionLog{
+		UserID:     userID,
+		ActionType: "CHAT_MEDIA_UPLOAD",
+		IP:         r.RemoteAddr,
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{
-		"media_url": mediaURL,
+		"media_url":   mediaURL,
+		"url":         mediaURL,
+		"storage_url": storageURL,
 	})
 }

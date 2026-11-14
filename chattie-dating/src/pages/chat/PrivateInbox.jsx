@@ -14,7 +14,7 @@ import ChattieLoader from '../../components/ChattieLoader';
 // Services
 import { chatService } from '../../api/chat.service'; 
 import { discoveryService } from '../../api/discovery.service';
-import { apiClient } from '../../api/client'; 
+import { apiClient, normalizeMediaUrl } from '../../api/client';
 import { ChattieService } from '../../api/chattie.service';
 import { MediaVaultModal, DeleteConfirmModal, BlockUserModal } from '../../components/chat/ChatModals';
 import { useI18n } from '../../i18n';
@@ -619,7 +619,7 @@ export default function PrivateInbox() {
                 id: incoming.id || Date.now().toString(),
                 sender: incoming.sender_id === activeChatRef.current?.id ? 'partner' : 'me',
                 text: incoming.content || incoming.text || '',
-                media: incoming.media || null,
+                media: normalizeMediaUrl(incoming.media) || null,
                 nsfw: incoming.nsfw || incoming.is_flagged || incoming.flagged || false,
                 flagged: incoming.flagged || incoming.is_flagged || incoming.isFlagged || false,
                 isPinned: incoming.is_pinned || false,
@@ -1228,7 +1228,7 @@ export default function PrivateInbox() {
         }
       });
       const data = res.data || {};
-      const url = data.url || data.path || (data.data && data.data.url) || null;
+      const url = data.url || data.media_url || data.path || (data.data && data.data.url) || null;
       setAttachedMedia(url);
       setAttachedMediaMeta(data || null);
       try {

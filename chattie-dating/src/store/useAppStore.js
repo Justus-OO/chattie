@@ -46,6 +46,7 @@ export const useAppStore = create(
         afterDarkSubscriptions: {},
         afterDarkLivePasses: {},
         // Clear sensitive data on logout, but keep preferences & terms agreement
+        messages: [],
         messagesByRoom: {},
         matches: []
       }),
@@ -142,6 +143,15 @@ export const useAppStore = create(
       // ======================================================================
       // 4. WEBSOCKET & CHAT ENGINE
       // ======================================================================
+      messages: [],
+      setMessages: (updater) => set((state) => ({
+        messages: typeof updater === 'function' ? updater(state.messages) : updater,
+      })),
+      addMessage: (message) => set((state) => ({
+        messages: state.messages.some((item) => item.id === message.id)
+          ? state.messages
+          : [...state.messages, message],
+      })),
       socketConnected: false,
       setSocketStatus: (status) => set({ socketConnected: status }),
 

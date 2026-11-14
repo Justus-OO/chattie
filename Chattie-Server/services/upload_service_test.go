@@ -34,3 +34,30 @@ func TestReadURLDoesNotExposePrivateURLWithoutPresigning(t *testing.T) {
 		t.Fatal("private bucket returned the canonical URL without signing")
 	}
 }
+
+func TestCanonicalFileURLRemovesPresignedQuery(t *testing.T) {
+	storage := &UploadService{
+		PublicURL: "https://download.example.test/private-bucket",
+	}
+
+	got, err := storage.CanonicalFileURL(
+		"https://download.example.test/private-bucket/chat/photo.jpg?X-Amz-Signature=temporary",
+	)
+	if err != nil {
+		t.Fatalf("CanonicalFileURL returned an error: %v", err)
+	}
+	want := "https://download.example.test/private-bucket/chat/photo.jpg"
+	if got != want {
+		t.Fatalf("expected canonical URL %q, got %q", want, got)
+	}
+}
+
+func TestCanonicalFileURLRejectsOtherStorageHosts(t *testing.T) {
+	storage := &UploadService{
+		PublicURL: "https://download.example.test/private-bucket",
+	}
+
+	if _, err := storage.CanonicalFileURL("https://other.example.test/private-bucket/photo.jpg"); err == nil {
+		t.Fatal("expected a URL from a different host to be rejected")
+	}
+}

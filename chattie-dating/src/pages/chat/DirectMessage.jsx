@@ -267,7 +267,10 @@ export default function DirectMessage() {
     if (!messageInput.trim()) return;
     
     // 1. Send to Go WebSocket Hub
-    publishMessage(messageInput);
+    if (!publishMessage(messageInput)) {
+      toast.error(t('webSocketConnectingCannotSend'));
+      return;
+    }
 
     // 2. Optimistic UI Update locally
     addMessage({

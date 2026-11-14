@@ -1,171 +1,134 @@
-import { useEffect, useRef, useCallback } from 'react';
-import { Client } from '@stomp/stompjs';
-import SockJS from 'sockjs-client';
+import { useEffect, useRef, useCallback, useState } from 'react';
 import { useAppStore } from '../store/useAppStore';
-import { toast } from 'sonner';
-import { useI18n } from '../i18n';
-import { SOCKJS_URL } from '../config/backend';
+import { normalizeMediaUrl } from '../api/client';
+import { WEBSOCKET_URL } from '../config/backend';
 
 /**
- * ============================================================================
- * CHATTIE WEBSOCKET ENGINE
- * Robust STOMP client hook handling messaging, presence, and typing indicators.
- * ============================================================================
+ * Connects direct messaging to the backend's native JSON WebSocket protocol.
  */
 export const useWebSocket = (roomId) => {
-  const { t } = useI18n();
-  const translateRef = useRef(t);
-  translateRef.current = t;
-
-  // --- REFS ---
-  const stompClient = useRef(null);
-  const messageSubscription = useRef(null);
-  const typingSubscription = useRef(null);
-
-  // --- GLOBAL STATE ---
+  const [isConnected, setIsConnected] = useState(false);
+  const socketRef = useRef(null);
+  const reconnectTimerRef = useRef(null);
   const token = useAppStore((state) => state.token);
   const user = useAppStore((state) => state.user);
-  const addIncomingMessage = useAppStore((state) => state.addIncomingMessage);
+  const addMessage = useAppStore((state) => state.addMessage);
   const setSocketStatus = useAppStore((state) => state.setSocketStatus);
-  const setTypingStatus = useAppStore((state) => state.setTypingStatus);
 
-  // ============================================================================
-  // CONNECTION & LIFECYCLE MANAGEMENT
-  // ============================================================================
   useEffect(() => {
-    // Prevent connection if unauthenticated
-    if (!token) return;
+    let disposed = false;
+    let reconnectAttempts = 0;
 
-    // Define the STOMP Client
-    const client = new Client({
-      webSocketFactory: () => new SockJS(SOCKJS_URL),
-      connectHeaders: {
-        Authorization: `Bearer ${token}`,
-      },
-      // Resiliency Configuration
-      reconnectDelay: 5000,
-      heartbeatIncoming: 4000,
-      heartbeatOutgoing: 4000,
-      debug: (str) => {
-        // Disable in production, but useful for debugging frame drops
-        if (process.env.NODE_ENV !== 'production') {
-          console.debug('[STOMP]', str);
-        }
-      },
+    if (!token || !roomId) {
+      setIsConnected(false);
+      setSocketStatus(false);
+      return undefined;
+    }
 
-      onConnect: () => {
+    const connect = () => {
+      if (disposed) return;
+      const url = new URL(WEBSOCKET_URL);
+      url.searchParams.set('target_id', roomId);
+      url.searchParams.set('token', token.replace(/^Bearer\s+/, ''));
+
+      const socket = new WebSocket(url);
+      socketRef.current = socket;
+
+      socket.onopen = () => {
+        reconnectAttempts = 0;
+        setIsConnected(true);
         setSocketStatus(true);
-        console.log(`[STOMP] Connected to chat server.`);
-
-        // Subscribe to the main room message feed
-        messageSubscription.current = client.subscribe(
-          `/topic/rooms/${roomId}`,
-          (frame) => {
-            if (frame.body) {
-              const parsedMessage = JSON.parse(frame.body);
-              // Route to the specific room in Zustand
-              addIncomingMessage(roomId, parsedMessage);
-            }
-          }
-        );
-
-        // Subscribe to typing indicator events for this room
-        typingSubscription.current = client.subscribe(
-          `/topic/rooms/${roomId}/typing`,
-          (frame) => {
-            if (frame.body) {
-              const { username, isTyping } = JSON.parse(frame.body);
-              // Don't show typing indicator for ourselves
-              if (username !== user?.username) {
-                setTypingStatus(roomId, username, isTyping);
-              }
-            }
-          }
-        );
-      },
-
-      onWebSocketClose: () => {
-        setSocketStatus(false);
-      },
-
-      onDisconnect: () => {
-        setSocketStatus(false);
-      },
-
-      onStompError: (frame) => {
-        console.error('[STOMP] Broker Error:', frame.headers['message']);
-        console.error('[STOMP] Details:', frame.body);
-        toast.error(translateRef.current('webSocketConnectionLost'), { id: 'stomp-error' });
-        setSocketStatus(false);
-      },
-    });
-
-    // Activate the connection
-    stompClient.current = client;
-    client.activate();
-
-    // ============================================================================
-    // CLEANUP
-    // ============================================================================
-    return () => {
-      // Unsubscribe from specific room channels to prevent memory leaks
-      if (messageSubscription.current) messageSubscription.current.unsubscribe();
-      if (typingSubscription.current) typingSubscription.current.unsubscribe();
-      
-      // Clear typing status on exit
-      setTypingStatus(roomId, null, false);
-      
-      // Deactivate client
-      if (stompClient.current) {
-        stompClient.current.deactivate();
-      }
-    };
-  }, [roomId, token, addIncomingMessage, setSocketStatus, setTypingStatus, user?.username]);
-
-  // ============================================================================
-  // PUBLISH METHODS
-  // ============================================================================
-  
-  /**
-   * Send a text message (and optional attachments) to the room.
-   */
-  const publishMessage = useCallback((text, attachments = []) => {
-    if (stompClient.current && stompClient.current.connected) {
-      const payload = {
-        content: text,
-        sender: user?.username || 'Unknown',
-        attachments: attachments.map(a => a.url || a.preview), // Simplified for demo
-        timestamp: new Date().toISOString()
       };
 
-      stompClient.current.publish({
-        destination: `/app/chat/${roomId}/send`,
-        body: JSON.stringify(payload),
-      });
-    } else {
-      toast.error(t('webSocketConnectingCannotSend'), { id: 'stomp-offline' });
-    }
-  }, [roomId, user?.username, t]);
+      socket.onmessage = (event) => {
+        try {
+          const incoming = JSON.parse(event.data);
+          if (incoming.type !== 'chat' || incoming.sender_id === user?.id) return;
+          addMessage({
+            id: incoming.id || incoming.client_message_id || `${Date.now()}`,
+            text: incoming.content || incoming.text || '',
+            media: normalizeMediaUrl(incoming.media) || null,
+            time: incoming.created_at
+              ? new Date(incoming.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            isMe: false,
+            status: 'delivered',
+            type: incoming.message_kind || 'text',
+          });
+        } catch (error) {
+          console.error('Could not parse an incoming chat message:', error);
+        }
+      };
 
-  /**
-   * Broadcast typing status to the room.
-   * Best used with a debounced input handler in the UI.
-   */
+      socket.onclose = () => {
+        const wasCurrentSocket = socketRef.current === socket;
+        if (wasCurrentSocket) {
+          socketRef.current = null;
+          setIsConnected(false);
+          setSocketStatus(false);
+        }
+        if (!disposed) {
+          reconnectAttempts += 1;
+          const delay = Math.min(1000 * (2 ** Math.min(reconnectAttempts, 5)), 30000);
+          reconnectTimerRef.current = window.setTimeout(connect, delay);
+        }
+      };
+
+      socket.onerror = (error) => {
+        console.error('Direct chat WebSocket error:', error);
+        socket.close();
+      };
+    };
+
+    connect();
+
+    return () => {
+      disposed = true;
+      window.clearTimeout(reconnectTimerRef.current);
+      socketRef.current?.close(1000, 'Chat view closed');
+      socketRef.current = null;
+      setIsConnected(false);
+      setSocketStatus(false);
+    };
+  }, [roomId, token, user?.id, addMessage, setSocketStatus]);
+
+  const publishMessage = useCallback((text, attachments = []) => {
+    const socket = socketRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+
+    let payload;
+    try {
+      payload = typeof text === 'string' ? JSON.parse(text) : text;
+    } catch {
+      payload = { type: 'chat', content: text };
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      payload = { type: 'chat', content: String(text) };
+    }
+
+    if (payload.type === 'chat' || !payload.type) {
+      payload = {
+        ...payload,
+        type: 'chat',
+        content: payload.content || payload.text || '',
+        media: payload.media || attachments.map((attachment) => attachment.url || attachment.preview)[0] || '',
+      };
+    }
+    try {
+      socket.send(JSON.stringify(payload));
+      return true;
+    } catch (error) {
+      console.error('Could not send a direct chat message:', error);
+      return false;
+    }
+  }, []);
+
   const publishTyping = useCallback((isTyping) => {
-    if (stompClient.current && stompClient.current.connected) {
-      stompClient.current.publish({
-        destination: `/app/chat/${roomId}/typing`,
-        body: JSON.stringify({
-          username: user?.username,
-          isTyping: isTyping
-        }),
-      });
+    const socket = socketRef.current;
+    if (socket?.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: isTyping ? 'typing' : 'stop_typing' }));
     }
-  }, [roomId, user?.username]);
+  }, []);
 
-  return { 
-    publishMessage, 
-    publishTyping,
-    isConnected: stompClient.current?.connected || false 
-  };
+  return { publishMessage, publishTyping, isConnected };
 };

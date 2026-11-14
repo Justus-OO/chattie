@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"chattie-backend/config"
@@ -88,6 +89,8 @@ func main() {
 	chatHub := handlers.NewHub(chatRepo)
 	go chatHub.Run()
 	chatHandler := handlers.NewWebSocketHandler(chatHub, chatRepo, roomRepo)
+	chatHandler.Storage = uploadService
+	chatMediaHandler := handlers.NewChatMediaHandler(uploadService)
 	geminiService := services.NewGeminiService(os.Getenv("GEMINI_API_KEY"), os.Getenv("GEMINI_MODEL"))
 	aiChatHandler := handlers.NewAIChatHandler(chatRepo, aiChatRepo, repo, geminiService)
 	aiWritingHandler := handlers.NewAIWritingHandler(geminiService, adMediaRepo)
@@ -186,7 +189,7 @@ func main() {
 	// Admin Infrastructure Handlers
 	adminCreatorHandler := handlers.NewAdminCreatorHandler(repo, eventHandler)
 	adminClientHandler := handlers.NewAdminClientHandler(repo, eventHandler)
-	adminMediaHandler := handlers.NewAdminMediaHandler(repo)
+	adminMediaHandler := handlers.NewAdminMediaHandler(repo, uploadService)
 	adminRoomHandler := handlers.NewAdminRoomHandler(repo, chatHub)
 	pdfHandler := handlers.NewPDFHandler(repo)
 	adminTSHandler := handlers.NewAdminHandler(adminTSRepo, eventHandler)
@@ -576,7 +579,7 @@ func main() {
 
 		// Chat & Inbox Routes
 		r.Route("/api/chats", func(r chi.Router) {
-			r.Post("/media", handlers.UploadChatMedia)
+			r.Post("/media", chatMediaHandler.UploadChatMedia)
 			r.Get("/inbox", chatHandler.GetInbox)
 			r.Post("/{target_id}/assistant/suggestions", aiChatHandler.GenerateSuggestions)
 			r.Get("/{target_id}/assistant/auto-reply", aiChatHandler.GetAutoReplyPreference)
@@ -646,6 +649,18 @@ func main() {
 					w.WriteHeader(http.StatusInternalServerError)
 					json.NewEncoder(w).Encode(map[string]string{"error": "Could not fetch chat history"})
 					return
+				}
+				for i := range messages {
+					if messages[i].Media == "" || uploadService == nil ||
+						!strings.HasPrefix(messages[i].Media, strings.TrimRight(uploadService.PublicURL, "/")+"/") {
+						continue
+					}
+					messages[i].Media, err = uploadService.ReadURL(r.Context(), messages[i].Media, 24*time.Hour)
+					if err != nil {
+						log.Printf("[CHAT MEDIA] Could not sign history media for target %s: %v", targetID, err)
+						http.Error(w, "Could not prepare chat media", http.StatusBadGateway)
+						return
+					}
 				}
 
 				w.Header().Set("Content-Type", "application/json")

@@ -24,7 +24,7 @@ export const ChattieService = {
       const res = await apiClient.post('/api/chats/media', formData, {
         headers: { 'Content-Type': 'multipart/form-data' }
       });
-      return res.data.media_url || res.data;
+      return res.data.url || res.data.media_url || res.data;
     } catch (error) {
       if (error.response?.status === 422) {
         throw new Error('Image rejected: Violates explicit content guidelines.');

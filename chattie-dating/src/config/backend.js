@@ -8,10 +8,17 @@ export const API_BASE_URL = (
 const apiOrigin = new URL(API_BASE_URL).origin;
 const configuredWebSocketUrl = import.meta.env.VITE_WS_URL?.trim();
 const inferredWebSocketUrl = `${apiOrigin.replace(/^http/, 'ws')}/ws`;
+const isSecurePage = typeof window !== 'undefined' && window.location.protocol === 'https:';
 
-export const WEBSOCKET_URL = (
-  configuredWebSocketUrl || inferredWebSocketUrl
-).replace(/^https:/, 'wss:').replace(/^http:/, 'ws:').replace(/\/+$/, '');
+const websocketUrl = new URL(configuredWebSocketUrl || inferredWebSocketUrl);
+if (websocketUrl.protocol === 'https:' ||
+  (isSecurePage && ['http:', 'ws:'].includes(websocketUrl.protocol))) {
+  websocketUrl.protocol = 'wss:';
+} else if (websocketUrl.protocol === 'http:') {
+  websocketUrl.protocol = 'ws:';
+}
+
+export const WEBSOCKET_URL = websocketUrl.toString().replace(/\/+$/, '');
 
 export const SOCKJS_URL = WEBSOCKET_URL
   .replace(/^wss:/, 'https:')

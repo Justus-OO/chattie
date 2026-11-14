@@ -8,6 +8,7 @@ import (
 	"log"
 	"mime/multipart"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,6 +187,31 @@ func (s *UploadService) PresignGetFile(ctx context.Context, fileURL string, expi
 		return "", fmt.Errorf("failed to sign media URL: %w", err)
 	}
 	return request.URL, nil
+}
+
+func (s *UploadService) CanonicalFileURL(fileURL string) (string, error) {
+	if s == nil || s.PublicURL == "" {
+		return "", fmt.Errorf("media storage is unavailable")
+	}
+	baseURL, err := url.Parse(s.PublicURL)
+	if err != nil {
+		return "", fmt.Errorf("invalid public media URL: %w", err)
+	}
+	mediaURL, err := url.Parse(fileURL)
+	if err != nil {
+		return "", fmt.Errorf("invalid media URL: %w", err)
+	}
+	basePath := strings.TrimRight(baseURL.EscapedPath(), "/") + "/"
+	if !strings.EqualFold(baseURL.Scheme, mediaURL.Scheme) ||
+		!strings.EqualFold(baseURL.Host, mediaURL.Host) ||
+		!strings.HasPrefix(mediaURL.EscapedPath(), basePath) {
+		return "", fmt.Errorf("media URL does not belong to configured storage")
+	}
+	objectKey, err := url.PathUnescape(strings.TrimPrefix(mediaURL.EscapedPath(), basePath))
+	if err != nil || objectKey == "" || strings.Contains(objectKey, "..") || strings.Contains(objectKey, "\\") {
+		return "", fmt.Errorf("invalid stored media key")
+	}
+	return strings.TrimRight(s.PublicURL, "/") + "/" + objectKey, nil
 }
 
 func (s *UploadService) ReadURL(ctx context.Context, fileURL string, expires time.Duration) (string, error) {

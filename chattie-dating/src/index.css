@@ -754,6 +754,12 @@ svg.lucide:not([class*='w-']):not([class*='h-']):not([class*='size-']):not(.them
 	-webkit-backdrop-filter: blur(18px);
 }
 
+@media (max-width: 767px) {
+	body[data-chat-active="true"] .app-global-actions {
+		display: none;
+	}
+}
+
 .app-global-actions__toggle {
 	display: inline-flex;
 	width: clamp(2.5rem, 3vw, 3rem);

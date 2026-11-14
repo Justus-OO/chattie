@@ -1,24 +1,22 @@
 package handlers
 
 import (
-	"fmt"
-	"io"
+	"log"
 	"net/http"
-	"os"
-	"path/filepath"
-	"time"
 
 	"chattie-backend/repository"
+	"chattie-backend/services"
 
 	"github.com/go-chi/chi/v5"
 )
 
 type AdminMediaHandler struct {
-	Repo *repository.Repository
+	Repo    *repository.Repository
+	Storage *services.UploadService
 }
 
-func NewAdminMediaHandler(repo *repository.Repository) *AdminMediaHandler {
-	return &AdminMediaHandler{Repo: repo}
+func NewAdminMediaHandler(repo *repository.Repository, storage *services.UploadService) *AdminMediaHandler {
+	return &AdminMediaHandler{Repo: repo, Storage: storage}
 }
 
 // GetVaults handles GET /api/admin/media/vaults
@@ -27,6 +25,16 @@ func (h *AdminMediaHandler) GetVaults(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		sendAdminError(w, http.StatusInternalServerError, localized(r.Context(), "ErrFailedLoadPersonaVaults", "Failed to load persona vaults"))
 		return
+	}
+	for i := range vaults {
+		if vaults[i].PrimaryImage == "" {
+			continue
+		}
+		vaults[i].PrimaryImage, err = presignMediaURL(r.Context(), h.Storage, vaults[i].PrimaryImage)
+		if err != nil {
+			sendAdminError(w, http.StatusBadGateway, localized(r.Context(), "ErrCouldNotLoadProfileImages", "Could not load vault images"))
+			return
+		}
 	}
 	sendAdminJSON(w, http.StatusOK, vaults)
 }
@@ -38,6 +46,16 @@ func (h *AdminMediaHandler) GetVaultGallery(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		sendAdminError(w, http.StatusInternalServerError, localized(r.Context(), "ErrFailedLoadVaultGallery", "Failed to load vault gallery"))
 		return
+	}
+	for i := range items {
+		if items[i].URL == "" {
+			continue
+		}
+		items[i].URL, err = presignMediaURL(r.Context(), h.Storage, items[i].URL)
+		if err != nil {
+			sendAdminError(w, http.StatusBadGateway, localized(r.Context(), "ErrCouldNotLoadProfileImages", "Could not load vault images"))
+			return
+		}
 	}
 	sendAdminJSON(w, http.StatusOK, items)
 }
@@ -88,7 +106,8 @@ func (h *AdminMediaHandler) InjectAssets(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	err = r.ParseMultipartForm(50 << 20) // 50MB limit
+	r.Body = http.MaxBytesReader(w, r.Body, 50<<20)
+	err = r.ParseMultipartForm(10 << 20)
 	if err != nil {
 		sendAdminError(w, http.StatusBadRequest, localized(r.Context(), "ErrInvalidMultipartForm", "Files too large or invalid multipart form"))
 		return
@@ -96,34 +115,42 @@ func (h *AdminMediaHandler) InjectAssets(w http.ResponseWriter, r *http.Request)
 
 	form := r.MultipartForm
 	files := form.File["files"]
-
-	os.MkdirAll("uploads/vaults", os.ModePerm)
+	if h.Storage == nil {
+		sendAdminError(w, http.StatusServiceUnavailable, "Media storage is unavailable")
+		return
+	}
 
 	for _, fileHeader := range files {
 		file, err := fileHeader.Open()
 		if err != nil {
-			continue
+			sendAdminError(w, http.StatusBadRequest, "Could not read uploaded media")
+			return
 		}
-		defer file.Close()
-
-		filename := fmt.Sprintf("%d-%s", time.Now().UnixNano(), fileHeader.Filename)
-		filePath := filepath.Join("uploads", "vaults", filename)
-
-		dst, err := os.Create(filePath)
-		if err != nil {
-			continue
+		fileURL, sizeBytes, uploadErr := h.Storage.SaveFile(file, fileHeader, "vaults")
+		closeErr := file.Close()
+		if uploadErr != nil {
+			sendAdminError(w, http.StatusBadGateway, "Could not store uploaded media")
+			return
 		}
-		defer dst.Close()
-		io.Copy(dst, file)
+		if closeErr != nil {
+			if deleteErr := h.Storage.DeleteFile(fileURL); deleteErr != nil {
+				log.Printf("[ADMIN MEDIA] Failed to remove media after upload close error: %v", deleteErr)
+			}
+			sendAdminError(w, http.StatusInternalServerError, "Could not finish uploaded media")
+			return
+		}
 
-		fileURL := "http://localhost:8080/uploads/vaults/" + filename
-		sizeBytes := fileHeader.Size
-
-		// Save to database ATTACHED TO THE PERSONA
-		_, _ = h.Repo.DB.ExecContext(r.Context(), `
+		_, err = h.Repo.DB.ExecContext(r.Context(), `
           INSERT INTO user_media (user_id, url, is_primary, size_bytes, mime_type)
           VALUES ($1, $2, FALSE, $3, $4)
        `, personaID, fileURL, sizeBytes, fileHeader.Header.Get("Content-Type"))
+		if err != nil {
+			if deleteErr := h.Storage.DeleteFile(fileURL); deleteErr != nil {
+				log.Printf("[ADMIN MEDIA] Failed to remove unreferenced media after database error: %v", deleteErr)
+			}
+			sendAdminError(w, http.StatusInternalServerError, "Could not save uploaded media")
+			return
+		}
 
 		_ = h.Repo.LogMediaAudit(r.Context(), "INJECT_MEDIA", personaID, "ROOT_ADMIN", fileHeader.Filename)
 	}

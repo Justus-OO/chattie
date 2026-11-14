@@ -50,6 +50,7 @@ type Client struct {
 	ProfileID   string // Managed profile context for creator direct messages
 	Role        string // 'model', 'operator', or 'user'
 	RoomRepo    *repository.RoomRepository
+	Storage     *services.UploadService
 }
 
 type Hub struct {
@@ -330,6 +331,7 @@ type WebSocketHandler struct {
 	Hub      *Hub
 	Repo     *repository.ChatRepository
 	RoomRepo *repository.RoomRepository
+	Storage  *services.UploadService
 }
 
 func NewWebSocketHandler(hub *Hub, repo *repository.ChatRepository, roomRepos ...*repository.RoomRepository) *WebSocketHandler {
@@ -583,6 +585,7 @@ func (h *WebSocketHandler) HandleWebSocket(w http.ResponseWriter, r *http.Reques
 		ProfileID:   profileID,
 		Role:        role,
 		RoomRepo:    h.RoomRepo,
+		Storage:     h.Storage,
 	}
 	h.Hub.Register <- client
 
@@ -653,6 +656,15 @@ func (c *Client) readPump(repo *repository.ChatRepository) {
 		var msg models.Message
 		if err := json.Unmarshal(messageBytes, &msg); err != nil {
 			continue
+		}
+		if c.Storage != nil && c.Storage.PublicURL != "" && msg.Media != "" &&
+			strings.HasPrefix(msg.Media, strings.TrimRight(c.Storage.PublicURL, "/")+"/") {
+			canonicalURL, err := c.Storage.CanonicalFileURL(msg.Media)
+			if err != nil {
+				c.sendRoomError(msg.ClientMessageID, "Invalid media URL")
+				continue
+			}
+			msg.Media = canonicalURL
 		}
 
 		msg.SenderID = c.ChatUserID
@@ -825,6 +837,18 @@ func (c *Client) readPump(repo *repository.ChatRepository) {
 			continue
 		}
 
+		deliveryMediaURL := msg.Media
+		if msg.Media != "" && c.Storage != nil && c.Storage.PublicURL != "" &&
+			strings.HasPrefix(msg.Media, strings.TrimRight(c.Storage.PublicURL, "/")+"/") {
+			var err error
+			deliveryMediaURL, err = c.Storage.ReadURL(context.Background(), msg.Media, 24*time.Hour)
+			if err != nil {
+				log.Printf("[CHAT MEDIA] Could not prepare media for message delivery: %v", err)
+				c.sendRoomError(msg.ClientMessageID, "Could not prepare chat media")
+				continue
+			}
+		}
+
 		// Save to DB
 		if c.ProfileID != "" && c.Role == "model" && c.RoomID == "" {
 			msg.EarnedByCreatorID = c.UserID
@@ -857,8 +881,10 @@ func (c *Client) readPump(repo *repository.ChatRepository) {
 			})
 		}
 
-		msg.RoomID = c.HubRoom
-		payload, _ := json.Marshal(msg)
+		messageForDelivery := msg
+		messageForDelivery.Media = deliveryMediaURL
+		messageForDelivery.RoomID = c.HubRoom
+		payload, _ := json.Marshal(messageForDelivery)
 		select {
 		case c.Send <- payload:
 		default:

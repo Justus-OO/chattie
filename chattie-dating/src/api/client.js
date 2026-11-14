@@ -10,6 +10,37 @@ export const apiClient = axios.create({
   },
 });
 
+const apiOrigin = new URL(API_BASE_URL).origin;
+
+export const normalizeMediaUrl = (value) => {
+  if (typeof value !== 'string') return value;
+  try {
+    const url = new URL(value, apiOrigin);
+    const isLegacyLocalUpload = url.hostname === 'localhost'
+      && url.port === '8080'
+      && url.pathname.startsWith('/uploads/');
+    const isRelativeUpload = value.startsWith('/uploads/');
+    if (isLegacyLocalUpload || isRelativeUpload) {
+      return `${apiOrigin}${url.pathname}${url.search}${url.hash}`;
+    }
+  } catch (error) {
+    console.warn('Could not normalize a legacy media URL:', error);
+  }
+  return value;
+};
+
+const normalizeLegacyUploadUrls = (value) => {
+  if (Array.isArray(value)) return value.map(normalizeLegacyUploadUrls);
+  if (value && typeof value === 'object') {
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, normalizeLegacyUploadUrls(item)])
+    );
+  }
+  return normalizeMediaUrl(value);
+};
+
 // REQUEST INTERCEPTOR
 apiClient.interceptors.request.use(
   (config) => {
@@ -47,6 +78,7 @@ apiClient.interceptors.request.use(
 // RESPONSE INTERCEPTOR
 apiClient.interceptors.response.use(
   (response) => {
+    response.data = normalizeLegacyUploadUrls(response.data);
     return response;
   },
   (error) => {
