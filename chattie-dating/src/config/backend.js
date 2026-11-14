@@ -5,7 +5,8 @@ export const API_BASE_URL = (
   configuredApiUrl || DEFAULT_PRODUCTION_API_URL
 ).replace(/\/+$/, '');
 
-const apiOrigin = new URL(API_BASE_URL).origin;
+const apiUrl = new URL(API_BASE_URL);
+const apiOrigin = apiUrl.origin;
 const configuredWebSocketUrl = import.meta.env.VITE_WS_URL?.trim();
 const inferredWebSocketUrl = `${apiOrigin.replace(/^http/, 'ws')}/ws`;
 const isSecurePage = typeof window !== 'undefined' && window.location.protocol === 'https:';
@@ -16,6 +17,10 @@ if (websocketUrl.protocol === 'https:' ||
   websocketUrl.protocol = 'wss:';
 } else if (websocketUrl.protocol === 'http:') {
   websocketUrl.protocol = 'ws:';
+}
+if (isSecurePage && websocketUrl.hostname === apiUrl.hostname &&
+  ['80', '8080'].includes(websocketUrl.port)) {
+  websocketUrl.port = apiUrl.port;
 }
 
 export const WEBSOCKET_URL = websocketUrl.toString().replace(/\/+$/, '');
