@@ -6,12 +6,15 @@ import { useAppStore } from './store/useAppStore';
 import { useI18n } from './i18n';
 import { settingsService } from './api/settings.service';
 import { DialogProvider } from './components/modals/DialogProvider';
+import SeoMetadata from './components/SeoMetadata';
 
 // Layout & Security
 import ProtectedRoute from './components/ProtectedRoute';
 import LanguageModal from './components/modals/LanguageModal';
 
 const Login = lazy(() => import('./pages/auth/Login'));
+const PublicHome = lazy(() => import('./pages/PublicHome'));
+const ConversationGuide = lazy(() => import('./pages/ConversationGuide'));
 const ForgotPassword = lazy(() => import('./pages/auth/ForgotPassword'));
 const Register = lazy(() => import('./pages/auth/Register'));
 const Onboarding = lazy(() => import('./pages/auth/Onboarding'));
@@ -136,6 +139,7 @@ export default function App() {
   return (
     <DialogProvider>
     <Router>
+      <SeoMetadata />
       <div className="app-global-actions" data-open={areGlobalActionsOpen}>
         <div className="app-global-actions__items" id="app-global-actions-items">
           {areGlobalActionsOpen && (
@@ -195,6 +199,11 @@ export default function App() {
       
       <Routes>
           {/* PUBLIC ROUTES */}
+          <Route
+            path="/"
+            element={isAuthenticated ? <Navigate to="/rooms" replace /> : <RoutePage component={PublicHome} />}
+          />
+          <Route path="/guides/starting-conversations-online" element={<RoutePage component={ConversationGuide} />} />
           <Route path="/login" element={<RoutePage component={Login} />} />
           <Route path="/forgot-password" element={<RoutePage component={ForgotPassword} />} />
           <Route path="/register" element={<RoutePage component={Register} />} />
@@ -209,8 +218,6 @@ export default function App() {
                 ========================================== */}
             <Route element={<ProtectedRoute allowedRoles={['client']} />}>
               <Route path="/" element={<RoutePage component={MainLayout} />}>
-                <Route index element={<Navigate to="/rooms" replace />} />
-
                 {/* DISCOVERY */}
                 <Route path="discover" element={<RoutePage component={SwipeDeck} />} />
                 <Route path="browse" element={<RoutePage component={GridBrowse} />} />
