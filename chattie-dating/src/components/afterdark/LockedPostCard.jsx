@@ -314,10 +314,10 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
   const isBlurred = !isUnlocked || NeedsExplicitAck;
 
   return (
-    <div className="w-full bg-black border-2 border-zinc-800 font-mono flex flex-col transition-all hover:border-zinc-600 hover:-translate-y-0.5 shadow-[4px_4px_0px_rgba(var(--highlight-rgb), 0.05)] hover:shadow-[8px_8px_0px_rgba(var(--highlight-rgb), 0.08)] relative duration-200">
+    <div className="relative flex w-full flex-col overflow-hidden border border-zinc-800 bg-black font-mono transition-colors duration-200 hover:border-zinc-600">
       
       {/* HEADER */}
-      <div className="p-4 flex items-center justify-between border-b-2 border-zinc-900 bg-zinc-950 relative z-20">
+      <div className="relative z-20 flex items-center justify-between border-b border-zinc-800 bg-zinc-950 p-4">
         <button type="button" onClick={() => onOpenCreator ? onOpenCreator(creator) : navigate(`/afterdark/cprofile/${encodeURIComponent(creator.id)}`, { state: { creator } })} className="flex items-center gap-3 cursor-pointer text-left group">
           <div className="relative">
             <img 

@@ -97,7 +97,7 @@ const broadcastLivePresence = message => {
 };
 
 // ============================================================================
-// INLINE SUB-COMPONENTS (MATCHING USERSETTINGS BLUEPRINT)
+// FEED SUB-COMPONENTS
 // ============================================================================
 const FeedSkeleton = () => (
   <div className="w-full bg-black border-2 border-zinc-800 p-4 mb-6 flex flex-col rounded-none animate-pulse">
@@ -155,9 +155,10 @@ const StoryCircle = ({ creator, isMe = false, onClick, liveLabel, startLabel }) 
 );
 
 const TrendingCreatorCard = ({ creator, onClick }) => (
-  <div 
-    onClick={onClick} 
-    className="w-full flex items-center justify-between p-3 bg-black border-2 border-zinc-800 hover:bg-zinc-950 hover:border-zinc-600 transition-colors group cursor-pointer rounded-none"
+  <button
+    type="button"
+    onClick={onClick}
+    className="w-full flex items-center justify-between p-3 bg-zinc-950 border border-zinc-800 hover:bg-zinc-900 hover:border-zinc-600 transition-colors group cursor-pointer text-left"
   >
     <div className="flex items-center gap-3 min-w-0">
       <div className="relative shrink-0">
@@ -182,7 +183,7 @@ const TrendingCreatorCard = ({ creator, onClick }) => (
     <div className="w-7 h-7 shrink-0 bg-black border-2 border-zinc-800 flex items-center justify-center text-zinc-500 group-hover:text-white group-hover:border-white transition-colors rounded-none">
       <ChevronRight className="w-4 h-4" />
     </div>
-  </div>
+  </button>
 );
 
 const LiveKitGuestTile = ({ track, name }) => {
@@ -1818,10 +1819,6 @@ export default function AfterDarkFeed() {
     }
   };
   
-  const handleCreatorAction = () => {
-    navigate('/afterdark/channel');
-  };
-
   const openLive = async creator => {
     let session = creator.id === liveCreatorId
       ? ownLiveSession
@@ -1929,35 +1926,31 @@ export default function AfterDarkFeed() {
   const visiblePosts = posts.filter(post => showExplicitContent || !post.isExplicit);
 
   // ==========================================
-  // RENDER - MAIN UI (USERSETTINGS BLUEPRINT)
+  // RENDER - FEED UI
   // ==========================================
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 bg-black w-full relative overflow-hidden text-zinc-300 rounded-none font-mono">
+    <div className="afterdark-feed flex h-full min-h-0 min-w-0 flex-1 bg-zinc-950 w-full relative overflow-hidden text-zinc-300 font-mono">
       
       {/* LEFT/MAIN COLUMN: FEED */}
-      <div className="flex-1 flex flex-col min-w-0 h-full relative z-10 lg:border-r-2 border-zinc-800 rounded-none">
+      <div className="flex-1 flex flex-col min-w-0 h-full relative z-10 lg:border-r border-zinc-800">
         
-        {/* TOP STICKY HEADER (Matches UserSettings Header) */}
-        <header className="border-b-2 border-zinc-800 bg-zinc-950 flex flex-col shrink-0 z-20 rounded-none">
+        <header className="border-b border-zinc-800 bg-black flex flex-col shrink-0 z-20">
           
-          <div className="p-2 md:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
-            <div className="hidden items-center gap-3 md:flex">
-              <div className="p-2 border-2 border-zinc-600 bg-black rounded-none">
-                <Flame className="w-5 h-5 text-white" />
+          <div className="px-4 py-3 md:px-6 md:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-6">
+            <div className="hidden min-w-0 items-center gap-3 md:flex">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-zinc-700 bg-zinc-950">
+                <Flame className="w-5 h-5 text-amber-400" />
               </div>
-              <div>
-                <h1 className="text-xl md:text-2xl font-bold uppercase tracking-widest text-white leading-none">
-                  Creator Feed
+              <div className="min-w-0">
+                <h1 className="text-xl font-semibold tracking-tight text-white leading-none">
+                  {t('adFeed')}
                 </h1>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mt-1 flex items-center gap-1.5">
-                  <span className="w-2 h-2 bg-green-500 inline-block rounded-none" /> Moderated creator posts
-                </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="relative min-w-0 flex-1 sm:w-[clamp(12rem,26vw,20rem)]">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+            <div className="flex w-full min-w-0 items-center gap-2 sm:ml-auto sm:w-auto">
+              <div className="relative min-w-0 flex-1 sm:w-[clamp(13rem,25vw,21rem)]">
+                <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none">
                   {isSearching ? <Loader2 className="w-4 h-4 text-white animate-spin" /> : <Search className="w-4 h-4 text-zinc-500" />}
                 </div>
                 <input
@@ -1966,63 +1959,74 @@ export default function AfterDarkFeed() {
                   onChange={(e) => setSearchQuery(e.target.value)}
                   aria-label={t('afterDarkUiSearchCreatorsPostsTags')}
                   placeholder={t('afterDarkUiSearchPosts')}
-                  className="w-full bg-black border-2 border-zinc-800 rounded-none pl-9 pr-3 py-2 text-xs font-bold text-white uppercase tracking-widest placeholder:text-zinc-600 focus:outline-none focus:border-white transition-colors"
+                  className="w-full bg-zinc-950 border border-zinc-800 pl-9 pr-3 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-zinc-500 transition-colors"
                 />
               </div>
-              <button 
+              <button
                 type="button"
                 onClick={() => setShowAdvancedFilters(!showAdvancedFilters)}
                 aria-label={t('afterDarkUiToggleFilters')}
-                className={`p-2 border-2 transition-colors rounded-none focus:outline-none ${
-                  showAdvancedFilters 
-                    ? 'bg-white text-black border-white' 
-                    : 'bg-black text-zinc-400 border-zinc-800 hover:text-white hover:border-zinc-600'
+                aria-pressed={showAdvancedFilters}
+                className={`flex h-10 w-10 shrink-0 items-center justify-center border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  showAdvancedFilters
+                    ? 'bg-zinc-800 text-white border-zinc-600'
+                    : 'bg-zinc-950 text-zinc-400 border-zinc-800 hover:text-white hover:border-zinc-600'
                 }`}
               >
                 <SlidersHorizontal className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => { setPage(0); loadPosts(0, true); }}
+                aria-label={t('afterDarkUiRefreshFeed')}
+                disabled={loading}
+                className="flex h-10 w-10 shrink-0 items-center justify-center border border-zinc-800 bg-zinc-950 text-zinc-400 transition-colors hover:border-zinc-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:opacity-50"
+              >
+                <RefreshCcw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               </button>
             </div>
           </div>
 
           {/* Expandable Advanced Filters */}
           {showAdvancedFilters && (
-            <div className="px-4 md:px-6 py-3 border-t-2 border-zinc-800 bg-black flex flex-wrap items-center justify-between gap-4 rounded-none">
-              <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-zinc-800 bg-zinc-950 px-4 py-3 md:px-6">
+              <div className="flex flex-wrap items-center gap-3">
                 <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">{t('afterDarkUiMediaType')}</span>
-                <div className="flex border-2 border-zinc-800 bg-black rounded-none">
+                <div className="flex border border-zinc-800 bg-black">
                   {[
-                    { id: 'all', label: 'All' },
-                    { id: 'video', label: 'Videos' },
-                    { id: 'image', label: 'Photos' },
+                    { id: 'all', labelKey: 'afterDarkUiAll' },
+                    { id: 'video', labelKey: 'afterDarkUiVideos' },
+                    { id: 'image', labelKey: 'afterDarkUiPhotos' },
                   ].map(type => (
                     <button
                       key={type.id}
                       type="button"
                       onClick={() => setMediaTypeFilter(type.id)}
-                      className={`px-3 py-1.5 text-[10px] font-bold uppercase tracking-widest transition-colors border-r-2 border-zinc-800 last:border-r-0 rounded-none ${
+                      aria-pressed={mediaTypeFilter === type.id}
+                      className={`px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wide transition-colors border-r border-zinc-800 last:border-r-0 ${
                         mediaTypeFilter === type.id
-                          ? 'bg-white text-black'
+                          ? 'bg-zinc-800 text-white'
                           : 'text-zinc-500 hover:text-white hover:bg-zinc-950'
                       }`}
                     >
-                      {type.label}
+                      {t(type.labelKey)}
                     </button>
                   ))}
                 </div>
               </div>
-              <button 
+              <button
                 type="button"
                 onClick={() => { setActiveFilter('all'); setFeedScope('discover'); setSearchQuery(''); setMediaTypeFilter('all'); }}
-                className="px-3 py-1.5 bg-black border-2 border-zinc-700 text-[10px] font-bold uppercase tracking-widest text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors rounded-none"
+                className="px-3 py-1.5 bg-black border border-zinc-700 text-[10px] font-semibold uppercase tracking-wide text-zinc-300 hover:text-white hover:border-zinc-500 transition-colors"
               >
-                Reset Filters
+                {t('afterDarkUiClearAllFilters')}
               </button>
             </div>
           )}
 
           {/* Stories / Live Bar */}
           {(isCreator || stories.length > 0) && (
-            <div className="w-full border-t-2 border-zinc-800 bg-black overflow-x-auto custom-scrollbar rounded-none">
+            <div className="w-full border-t border-zinc-800 bg-zinc-950 overflow-x-auto custom-scrollbar">
               <div className="flex items-start gap-4 px-4 md:px-6 py-3 min-w-max">
                 {isCreator && (
                   <StoryCircle
@@ -2044,57 +2048,58 @@ export default function AfterDarkFeed() {
             </div>
           )}
 
-          {/* Sharp Segmented Filter Tabs (Exact match to UserSettings 'Show Me' group) */}
-          <div className="flex border-t-2 border-zinc-800 bg-black rounded-none">
-            {[
-              { id: 'all', labelKey: 'afterDarkUiAllContent', mobileLabelKey: 'afterDarkUiAll', icon: Filter },
-              { id: 'subscriber', labelKey: 'afterDarkUiSubscribers', mobileLabelKey: 'afterDarkUiVip', icon: Crown },
-              { id: 'ppv', labelKey: 'afterDarkUiOneTimeUnlocks', mobileLabelKey: 'afterDarkUiPpv', icon: Lock },
-              { id: 'free', labelKey: 'afterDarkUiFreeTeasers', mobileLabelKey: 'afterDarkUiFree', icon: Unlock },
-            ].map(tab => {
-              const Icon = tab.icon;
-              const isSelected = activeFilter === tab.id;
-              return (
+          <div className="flex min-w-0 flex-col gap-3 border-t border-zinc-800 bg-black px-4 py-3 md:flex-row md:items-center md:justify-between md:px-6">
+            <div className="flex shrink-0 items-center gap-1">
+              {[
+                { id: 'discover', labelKey: 'afterDarkUiForYou' },
+                { id: 'following', labelKey: 'afterDarkUiFollowing' },
+              ].map(scope => (
                 <button
-                  key={tab.id}
+                  key={scope.id}
                   type="button"
-                  onClick={() => setActiveFilter(tab.id)}
-                  className={`flex-1 py-3 px-2 text-xs font-bold uppercase tracking-widest transition-colors border-r-2 border-zinc-800 last:border-r-0 flex items-center justify-center gap-2 rounded-none focus:outline-none ${
-                    isSelected 
-                      ? 'bg-white text-black' 
-                      : 'bg-black text-zinc-500 hover:text-white hover:bg-zinc-950'
+                  onClick={() => setFeedScope(scope.id)}
+                  aria-pressed={feedScope === scope.id}
+                  className={`px-3 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                    feedScope === scope.id ? 'bg-zinc-800 text-white' : 'text-zinc-500 hover:text-white'
                   }`}
                 >
-                  <Icon className="w-3.5 h-3.5 shrink-0" />
-                  <span className="hidden truncate sm:inline">{t(tab.labelKey)}</span>
-                  <span className="truncate sm:hidden">{t(tab.mobileLabelKey)}</span>
+                  {t(scope.labelKey)}
                 </button>
-              );
-            })}
-          </div>
-          <div className="flex border-t-2 border-zinc-800 bg-zinc-950">
-            {[
-              { id: 'discover', labelKey: 'afterDarkUiForYou' },
-              { id: 'following', labelKey: 'afterDarkUiFollowing' },
-            ].map(scope => (
-              <button
-                key={scope.id}
-                type="button"
-                onClick={() => setFeedScope(scope.id)}
-                aria-pressed={feedScope === scope.id}
-                className={`flex-1 px-3 py-2 text-[10px] font-bold uppercase tracking-widest transition-colors ${
-                  feedScope === scope.id ? 'text-white' : 'text-zinc-500 hover:text-white'
-                }`}
-              >
-                {t(scope.labelKey)}
-              </button>
-            ))}
+              ))}
+            </div>
+            <div className="flex min-w-0 items-center gap-1 overflow-x-auto custom-scrollbar">
+              {[
+                { id: 'all', labelKey: 'afterDarkUiAllContent', icon: Filter },
+                { id: 'subscriber', labelKey: 'afterDarkUiSubscribers', icon: Crown },
+                { id: 'ppv', labelKey: 'afterDarkUiOneTimeUnlocks', icon: Lock },
+                { id: 'free', labelKey: 'afterDarkUiFreeTeasers', icon: Unlock },
+              ].map(tab => {
+                const Icon = tab.icon;
+                const isSelected = activeFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveFilter(tab.id)}
+                    aria-pressed={isSelected}
+                    className={`flex shrink-0 items-center gap-1.5 px-2.5 py-2 text-[10px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                      isSelected
+                        ? 'text-white'
+                        : 'text-zinc-500 hover:text-zinc-200'
+                    }`}
+                  >
+                    <Icon className={`h-3.5 w-3.5 ${isSelected ? 'text-amber-400' : ''}`} />
+                    {t(tab.labelKey)}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </header>
 
         {/* SCROLLABLE FEED BODY */}
-        <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar bg-black">
-          <div className="flex min-h-full w-full flex-col p-0 pb-4 sm:p-3 lg:p-4 space-y-4 sm:space-y-6">
+        <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar bg-zinc-950">
+          <div className="mx-auto flex min-h-full w-full max-w-[54rem] flex-col gap-4 px-3 py-4 pb-8 sm:gap-6 sm:px-5 lg:px-7">
 
             {/* Feed Posts or States */}
             {loading && posts.length === 0 ? (
@@ -2169,15 +2174,11 @@ export default function AfterDarkFeed() {
                     <div className="w-full py-4 bg-zinc-950 border-2 border-zinc-800 flex items-center justify-center gap-3 text-xs font-bold uppercase tracking-widest text-white rounded-none">
                       <Loader2 className="w-4 h-4 animate-spin" /> Loading More Content...
                     </div>
-                  ) : hasMore ? (
-                    <div className="w-full py-4 border-t-2 border-dashed border-zinc-800 text-center">
-                      <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-600">{t('afterDarkUiScrollToLoadMore')}</span>
-                    </div>
-                  ) : (
+                  ) : !hasMore ? (
                     <div className="w-full py-4 border-t-2 border-zinc-800 text-center">
                       <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">{t('afterDarkUiEndOfFeed')}</span>
                     </div>
-                  )}
+                  ) : null}
                 </div>
               </div>
             )}
@@ -2186,90 +2187,22 @@ export default function AfterDarkFeed() {
         </div>
       </div>
 
-      {/* RIGHT COLUMN: STICKY SIDEBAR (Desktop Only) */}
-      <aside className="relative z-10 hidden w-[clamp(17rem,24vw,22rem)] shrink-0 flex-col overflow-y-auto bg-black custom-scrollbar rounded-none xl:flex">
-        
-        <div className="p-4 md:p-6 border-b-2 border-zinc-800 bg-zinc-950 flex items-center justify-between sticky top-0 z-20 rounded-none">
-          <div className="flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-yellow-400" />
-            <h2 className="text-xs font-bold uppercase tracking-widest text-white">{t('afterDarkUiTrendingNow')}</h2>
+      {trendingCreators.length > 0 && (
+        <aside className="relative z-10 hidden w-72 shrink-0 flex-col overflow-y-auto border-l border-zinc-800 bg-black custom-scrollbar xl:flex">
+          <div className="sticky top-0 z-20 flex items-center gap-2 border-b border-zinc-800 bg-black px-5 py-4">
+            <TrendingUp className="h-4 w-4 text-amber-400" />
+            <h2 className="text-sm font-semibold text-white">{t('afterDarkUiTrendingNow')}</h2>
           </div>
-          <button 
-            type="button"
-            onClick={() => { setPage(0); loadPosts(0, true); }} 
-            aria-label={t('afterDarkUiRefreshFeed')}
-            className="p-1.5 bg-black border-2 border-zinc-800 text-zinc-400 hover:text-white hover:border-zinc-600 transition-colors rounded-none"
-          >
-            <RefreshCcw className="w-3.5 h-3.5" />
-          </button>
-        </div>
 
-        <div className="p-4 md:p-6 space-y-8">
-          
-          {/* Rising Creators Section */}
-          <section className="space-y-3">
-            <h3 className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">{t('afterDarkUiRisingCreators')}</h3>
+          <div className="p-5">
             <div className="space-y-2">
-              {trendingCreators.length === 0 ? (
-                <div className="border-2 border-dashed border-zinc-800 p-6 text-center rounded-none">
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">{t('afterDarkUiNoCreatorsLoaded')}</p>
-                </div>
-              ) : (
-                trendingCreators.slice(0, 4).map((creator) => (
-                  <TrendingCreatorCard key={creator.id} creator={creator} onClick={() => handleCreatorClick(creator)} />
-                ))
-              )}
+              {trendingCreators.slice(0, 3).map(creator => (
+                <TrendingCreatorCard key={creator.id} creator={creator} onClick={() => handleCreatorClick(creator)} />
+              ))}
             </div>
-            <button 
-              type="button"
-              onClick={() => navigate('/afterdark/directory')} 
-              className="w-full py-3 bg-black border-2 border-zinc-700 text-zinc-300 font-bold uppercase tracking-widest hover:text-white hover:border-zinc-500 transition-colors text-xs rounded-none"
-            >
-              View All Creators
-            </button>
-          </section>
-
-          {/* Creator Studio Banner (Matches Chattie Gold VIP Banner in UserSettings) */}
-          {isCreator && (
-            <section className="bg-black border-2 border-yellow-400 p-5 flex flex-col justify-between group shadow-[4px_4px_0px_rgba(var(--warning-rgb), 0.1)] hover:shadow-[6px_6px_0px_rgba(var(--warning-rgb), 0.2)] transition-all rounded-none">
-              <div className="flex items-start gap-3 mb-4">
-                <div className="w-10 h-10 bg-black border-2 border-yellow-400 flex items-center justify-center shrink-0 rounded-none">
-                  <Crown className="w-5 h-5 text-yellow-400" />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold uppercase tracking-widest text-yellow-400 mb-1">
-                    Monetize Your Dark Room
-                  </h3>
-                  <p className="text-[10px] uppercase font-bold text-zinc-400 leading-relaxed">
-                    Access your creator dashboard to upload PPV media and manage VIPs.
-                  </p>
-                </div>
-              </div>
-              <button 
-                type="button"
-                onClick={handleCreatorAction} 
-                className="w-full py-3 bg-white text-black border-2 border-white text-xs font-bold uppercase tracking-widest hover:bg-zinc-200 transition-colors rounded-none"
-              >
-                Open My Channel
-              </button>
-            </section>
-          )}
-
-          {/* Footer Links */}
-          <section className="pt-6 border-t-2 border-zinc-800 space-y-3">
-            <div className="flex flex-wrap gap-x-4 gap-y-2 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
-              <a href="#terms" onClick={e => e.preventDefault()} className="hover:text-white transition-colors">{t('afterDarkUiTerms')}</a>
-              <a href="#privacy" onClick={e => e.preventDefault()} className="hover:text-white transition-colors">{t('afterDarkUiPrivacy')}</a>
-              <a href="#guidelines" onClick={e => e.preventDefault()} className="hover:text-white transition-colors">{t('afterDarkUiGuidelines')}</a>
-              <a href="#dmca" onClick={e => e.preventDefault()} className="hover:text-white transition-colors">DMCA</a>
-            </div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-600">
-              © 2026 Chattie After Dark
-            </p>
-          </section>
-
-        </div>
-      </aside>
+          </div>
+        </aside>
+      )}
 
       {/* MODALS */}
       <MpesaPaystackModal 
