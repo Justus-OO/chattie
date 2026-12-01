@@ -4,7 +4,10 @@ import (
 	"chattie-backend/models"
 	"context"
 	"database/sql"
+	"errors"
 )
+
+var ErrCreatorCannotInteract = errors.New("creators cannot interact with their own posts")
 
 type ADInteractionsRepository struct {
 	DB *sql.DB
@@ -16,6 +19,16 @@ func NewADInteractionsRepository(db *sql.DB) *ADInteractionsRepository {
 
 // ToggleLike adds or removes a like idempotently and returns the current like status
 func (r *ADInteractionsRepository) ToggleLike(ctx context.Context, userID string, postID string) (bool, error) {
+	var isOwner bool
+	if err := r.DB.QueryRowContext(ctx, `
+		SELECT EXISTS(SELECT 1 FROM ad_posts WHERE id = $1 AND creator_id = $2)
+	`, postID, userID).Scan(&isOwner); err != nil {
+		return false, err
+	}
+	if isOwner {
+		return false, ErrCreatorCannotInteract
+	}
+
 	// First, check if the like exists
 	var exists bool
 	err := r.DB.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM ad_post_likes WHERE user_id = $1 AND post_id = $2)`, userID, postID).Scan(&exists)
@@ -36,6 +49,16 @@ func (r *ADInteractionsRepository) ToggleLike(ctx context.Context, userID string
 
 // AddComment inserts a new comment
 func (r *ADInteractionsRepository) AddComment(ctx context.Context, comment *models.ADComment) error {
+	var isOwner bool
+	if err := r.DB.QueryRowContext(ctx, `
+		SELECT EXISTS(SELECT 1 FROM ad_posts WHERE id = $1 AND creator_id = $2)
+	`, comment.PostID, comment.UserID).Scan(&isOwner); err != nil {
+		return err
+	}
+	if isOwner {
+		return ErrCreatorCannotInteract
+	}
+
 	query := `
 		INSERT INTO ad_post_comments (id, user_id, post_id, content, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)

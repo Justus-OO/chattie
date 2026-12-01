@@ -62,18 +62,23 @@ const normalizeCreator = (creator = {}) => {
 
 const normalizeFeedPost = post => {
   const creator = normalizeCreator(post.creator || {});
+  const accessType = String(
+    post.pricingStrategy || post.pricing_strategy || post.accessType || post.access_type || 'ppv'
+  ).trim().toLowerCase();
+  const unlocked = post.isUnlocked ?? post.is_unlocked;
+  const isUnlocked = unlocked === true || unlocked === 1 || unlocked === 'true' || accessType === 'free';
   return {
     ...post,
     id: post.id || post.post_id,
     creator,
-    mediaUrl: post.mediaUrl || post.media_url || post.preview_url || '',
+    mediaUrl: isUnlocked ? post.mediaUrl || post.media_url || '' : '',
     mediaType: normalizeMediaType(post.mediaType || post.media_type),
-    pricingStrategy: post.pricingStrategy || post.pricing_strategy || 'ppv',
+    pricingStrategy: ['free', 'subscriber', 'ppv'].includes(accessType) ? accessType : 'ppv',
     price: Number(post.price ?? post.price_cents ?? 0) / (post.price_cents !== undefined ? 100 : 1),
     timestamp: post.timestamp || post.created_at || 'Just now',
     watermark: post.watermark !== false,
     isExplicit: Boolean(post.isExplicit ?? post.is_explicit),
-    isUnlocked: Boolean(post.isUnlocked ?? post.is_unlocked),
+    isUnlocked,
     isLiked: Boolean(post.isLiked ?? post.is_liked),
     likesCount: Number(post.likesCount ?? post.like_count ?? 0),
     commentsCount: Number(post.commentsCount ?? post.comment_count ?? post.comments_count ?? 0),
@@ -1467,6 +1472,7 @@ export default function AfterDarkFeed() {
   const isPageFocused = usePageFocus();
   
   const currentUser = useAppStore(state => state.user) || { name: 'You', avatar: '' };
+  const currentUserId = String(currentUser?.id || currentUser?.userId || currentUser?.user_id || '');
   const isCreator = useAppStore(state => state.isCreator || state.user?.isCreator || false);
   const creatorAlias = useAppStore(state => state.afterDarkCreatorAlias);
   const afterDarkSubscriptions = useAppStore(state => state.afterDarkSubscriptions || {});
@@ -1697,14 +1703,21 @@ export default function AfterDarkFeed() {
       
       const newPosts = await Promise.all(records.map(async record => {
         const post = normalizeFeedPost(record);
-        if (!post.id || !post.isUnlocked || post.mediaUrl) return post;
+        const creatorUserId = String(
+          post.creator_id || post.creatorId || post.creator?.standardProfileId
+            || post.creator?.user_id || post.creator?.userId || ''
+        );
+        const authorizedPost = currentUserId && creatorUserId === currentUserId
+          ? { ...post, isUnlocked: true }
+          : post;
+        if (!authorizedPost.id || !authorizedPost.isUnlocked || authorizedPost.mediaUrl) return authorizedPost;
 
         try {
-          const mediaResponse = await afterDarkService.getPostMediaUrl(post.id);
-          return { ...post, mediaUrl: mediaResponse?.url || '' };
+          const mediaResponse = await afterDarkService.getPostMediaUrl(authorizedPost.id);
+          return { ...authorizedPost, mediaUrl: mediaResponse?.url || '' };
         } catch (mediaError) {
-          console.error(`Could not load authorized media for After Dark post ${post.id}.`, mediaError);
-          return post;
+          console.error(`Could not load authorized media for After Dark post ${authorizedPost.id}.`, mediaError);
+          return authorizedPost;
         }
       }));
       if (requestVersion !== feedRequestVersion.current) return;
@@ -1724,7 +1737,7 @@ export default function AfterDarkFeed() {
         loadingMoreRef.current = false;
       }
     }
-  }, [activeFilter, searchQuery, mediaTypeFilter, feedScope, t]);
+  }, [activeFilter, searchQuery, mediaTypeFilter, feedScope, t, currentUserId]);
 
   useEffect(() => {
     setPage(0);
@@ -1925,7 +1938,14 @@ export default function AfterDarkFeed() {
     return <AfterDarkChatHub />;
   }
 
-  const visiblePosts = posts.filter(post => showExplicitContent || !post.isExplicit);
+  const visiblePosts = posts.filter(post => {
+    const creatorUserId = String(
+      post.creator_id || post.creatorId || post.creator?.standardProfileId
+        || post.creator?.user_id || post.creator?.userId || ''
+    );
+    const isOwner = currentUserId && creatorUserId === currentUserId;
+    return isOwner || showExplicitContent || !post.isExplicit;
+  });
 
   // ==========================================
   // RENDER - FEED UI

@@ -47,23 +47,31 @@ const normalizeCreator = (creator, t) => ({
   tags: Array.isArray(creator.tags) ? creator.tags : [],
 });
 
-const normalizePost = (post, creator, t) => ({
-  ...post,
-  id: post.id || post.post_id,
-  creator,
-  mediaUrl: post.mediaUrl || post.media_url || post.preview_url || '',
-  mediaType: normalizeMediaType(post.mediaType || post.media_type),
-  pricingStrategy: post.pricingStrategy || post.pricing_strategy || 'ppv',
-  price: Number(post.price ?? post.price_cents ?? 0) / (post.price_cents !== undefined ? 100 : 1),
-  timestamp: post.timestamp || post.created_at || t('afterDarkUiRecently'),
-  watermark: post.watermark !== false,
-  isExplicit: Boolean(post.isExplicit ?? post.is_explicit),
-  isUnlocked: Boolean(post.isUnlocked ?? post.is_unlocked),
-  isLiked: Boolean(post.isLiked ?? post.is_liked),
-  likesCount: Number(post.likesCount ?? post.like_count ?? 0),
-  comments: Array.isArray(post.comments) ? post.comments : [],
-  tags: Array.isArray(post.tags) ? post.tags : [],
-});
+const normalizePost = (post, creator, t) => {
+  const accessType = String(
+    post.pricingStrategy || post.pricing_strategy || post.accessType || post.access_type || 'ppv'
+  ).trim().toLowerCase();
+  const pricingStrategy = ['free', 'subscriber', 'ppv'].includes(accessType) ? accessType : 'ppv';
+  const unlocked = post.isUnlocked ?? post.is_unlocked;
+  const isUnlocked = unlocked === true || unlocked === 1 || unlocked === 'true' || pricingStrategy === 'free';
+  return {
+    ...post,
+    id: post.id || post.post_id,
+    creator,
+    mediaUrl: isUnlocked ? post.mediaUrl || post.media_url || '' : '',
+    mediaType: normalizeMediaType(post.mediaType || post.media_type),
+    pricingStrategy,
+    price: Number(post.price ?? post.price_cents ?? 0) / (post.price_cents !== undefined ? 100 : 1),
+    timestamp: post.timestamp || post.created_at || t('afterDarkUiRecently'),
+    watermark: post.watermark !== false,
+    isExplicit: Boolean(post.isExplicit ?? post.is_explicit),
+    isUnlocked,
+    isLiked: Boolean(post.isLiked ?? post.is_liked),
+    likesCount: Number(post.likesCount ?? post.like_count ?? 0),
+    comments: Array.isArray(post.comments) ? post.comments : [],
+    tags: Array.isArray(post.tags) ? post.tags : [],
+  };
+};
 
 // ============================================================================
 // INLINE COMPONENT: TIPPING MODAL (MATCHES BLUEPRINT)
@@ -305,6 +313,9 @@ export default function AfterDarkCreatorProfile() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
+  const currentUser = useAppStore(state => state.user);
+  const currentUserId = String(currentUser?.id || currentUser?.userId || currentUser?.user_id || '');
+  const requestedPostId = new URLSearchParams(location.search).get('post');
   const setWalletBalance = useAppStore(state => state.setWalletBalance);
   const updateUser = useAppStore(state => state.updateUser);
   const grantAfterDarkSubscription = useAppStore(state => state.grantAfterDarkSubscription);
@@ -351,6 +362,27 @@ export default function AfterDarkCreatorProfile() {
     const nextId = id || location.state?.creator?.id || location.state?.creator?.creator_id || '';
     if (nextId) setSelectedCreatorId(nextId);
   }, [id, location.state]);
+
+  useEffect(() => {
+    if (!requestedPostId) return;
+    setActiveTab('all');
+    setAccessFilter('all');
+    setPostSearch('');
+    setSelectedTag('');
+    setViewLayout('feed');
+  }, [requestedPostId]);
+
+  useEffect(() => {
+    if (!requestedPostId || activeTab !== 'all' || accessFilter !== 'all' || postSearch || selectedTag) return;
+    if (!posts.some(post => String(post.id) === requestedPostId)) return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById(`afterdark-post-${requestedPostId}`)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'center',
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [requestedPostId, posts, activeTab, accessFilter, postSearch, selectedTag, viewLayout]);
 
   useEffect(() => {
     if (location.state?.openTip) setShowTipModal(true);
@@ -451,14 +483,21 @@ export default function AfterDarkCreatorProfile() {
       if (!Array.isArray(postRecords)) throw new Error(t('afterDarkUiCreatorFeedInvalid'));
       const creatorPosts = await Promise.all(postRecords.map(async record => {
         const post = normalizePost(record, creatorRef.current || { id: selectedCreatorId }, t);
-        if (!post.id || !post.isUnlocked || post.mediaUrl) return post;
+        const creatorUserId = String(
+          post.creator_id || post.creatorId || post.creator?.standardProfileId
+            || post.creator?.user_id || post.creator?.userId || ''
+        );
+        const authorizedPost = currentUserId && creatorUserId === currentUserId
+          ? { ...post, isUnlocked: true }
+          : post;
+        if (!authorizedPost.id || !authorizedPost.isUnlocked || authorizedPost.mediaUrl) return authorizedPost;
 
         try {
-          const mediaResponse = await afterDarkService.getPostMediaUrl(post.id);
-          return { ...post, mediaUrl: mediaResponse?.url || '' };
+          const mediaResponse = await afterDarkService.getPostMediaUrl(authorizedPost.id);
+          return { ...authorizedPost, mediaUrl: mediaResponse?.url || '' };
         } catch (mediaError) {
-          console.error(`Could not load authorized media for After Dark post ${post.id}.`, mediaError);
-          return post;
+          console.error(`Could not load authorized media for After Dark post ${authorizedPost.id}.`, mediaError);
+          return authorizedPost;
         }
       }));
       if (active) setPosts(creatorPosts);
@@ -481,7 +520,7 @@ export default function AfterDarkCreatorProfile() {
     }).catch(() => {});
 
     return () => { active = false; };
-  }, [selectedCreatorId, t]);
+  }, [selectedCreatorId, t, currentUserId]);
 
   // ==========================================
   // MANIPULATION & FILTERING COMPUTATIONS
@@ -504,9 +543,14 @@ export default function AfterDarkCreatorProfile() {
       return b.stats.subs - a.stats.subs;
     });
 
+  const isOwnProfile = Boolean(currentUserId && (
+    String(creator?.standardProfileId || creator?.user_id || creator?.userId || creator?.id || '') === currentUserId
+    || posts.some(post => String(post.creator_id || post.creatorId || '') === currentUserId)
+  ));
+
   const manipulatedPosts = posts
     .filter(post => {
-      if (!showExplicitContent && post.isExplicit) return false;
+      if (!isOwnProfile && !showExplicitContent && post.isExplicit) return false;
       if (activeTab === 'photos' && post.mediaType !== 'image') return false;
       if (activeTab === 'videos' && post.mediaType !== 'video') return false;
       if (accessFilter === 'unlocked' && !post.isUnlocked && post.pricingStrategy !== 'free') return false;
@@ -1226,14 +1270,17 @@ export default function AfterDarkCreatorProfile() {
             ) : viewLayout === 'grid' ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {manipulatedPosts.map(post => {
-                  const locked = !post.isUnlocked && post.pricingStrategy !== 'free';
+                  const locked = !isOwnProfile && !post.isUnlocked && post.pricingStrategy !== 'free';
                   return (
-                    <div key={post.id} className="bg-black border-2 border-zinc-800 flex flex-col rounded-none group">
+                    <div id={`afterdark-post-${post.id}`} key={post.id} className="bg-black border-2 border-zinc-800 flex flex-col rounded-none group">
                       <div className="relative aspect-square bg-zinc-950 border-b-2 border-zinc-800 overflow-hidden">
                         {post.mediaUrl ? (
                           <img
-                            src={post.mediaUrl}
+                            src={locked ? undefined : post.mediaUrl}
                             alt={post.caption}
+                            draggable={false}
+                            onContextMenu={event => event.preventDefault()}
+                            onDragStart={event => event.preventDefault()}
                             className={`w-full h-full object-cover transition-all ${locked ? 'blur-xl scale-110 brightness-50' : ''}`}
                           />
                         ) : (

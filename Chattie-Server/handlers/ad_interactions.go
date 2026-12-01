@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -42,6 +43,10 @@ func (h *ADInteractionsHandler) ToggleLike(w http.ResponseWriter, r *http.Reques
 
 	liked, err := h.Repo.ToggleLike(r.Context(), userID, postID)
 	if err != nil {
+		if errors.Is(err, repository.ErrCreatorCannotInteract) {
+			http.Error(w, localized(r.Context(), "ErrCreatorCannotInteract", "Creators cannot interact with their own posts"), http.StatusForbidden)
+			return
+		}
 		http.Error(w, localized(r.Context(), "ErrFailedToToggleLike", "Failed to toggle like"), http.StatusInternalServerError)
 		return
 	}
@@ -136,6 +141,10 @@ func (h *ADInteractionsHandler) AddComment(w http.ResponseWriter, r *http.Reques
 	}
 
 	if err := h.Repo.AddComment(r.Context(), comment); err != nil {
+		if errors.Is(err, repository.ErrCreatorCannotInteract) {
+			http.Error(w, localized(r.Context(), "ErrCreatorCannotInteract", "Creators cannot interact with their own posts"), http.StatusForbidden)
+			return
+		}
 		http.Error(w, localized(r.Context(), "ErrFailedToAddComment", "Failed to add comment"), http.StatusInternalServerError)
 		return
 	}

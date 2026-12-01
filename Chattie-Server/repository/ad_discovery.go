@@ -213,61 +213,74 @@ func (r *ADDiscoveryRepository) GetPublicFeed(ctx context.Context, viewerID, vie
 		  AND (p.publish_at IS NULL OR p.publish_at <= CURRENT_TIMESTAMP)
 		  AND a.status = 'ready'
 		  AND a.moderation_status = 'approved'
-		  AND (NOT p.is_explicit OR COALESCE((
-			SELECT s.show_explicit_content FROM ad_creator_settings s
-			WHERE s.user_id = $1::uuid
-		  ), FALSE))
-		  AND EXISTS (
-			SELECT 1 FROM performer_profiles pp
-			WHERE pp.user_id = p.creator_id
-			  AND pp.status = 'active'
-			  AND COALESCE((
-				SELECT s.discoverable FROM ad_creator_settings s
-				WHERE s.user_id = pp.user_id
-			  ), TRUE)
-		  )
-		  AND (
-			NOT EXISTS (
-				SELECT 1 FROM user_locations viewer_location
-				WHERE viewer_location.user_id = $1::uuid AND viewer_location.country_code IS NOT NULL
-			)
-			OR COALESCE((SELECT global_mode FROM user_settings WHERE user_id = $1::uuid), FALSE)
-			OR COALESCE((SELECT global_mode FROM user_settings WHERE user_id = p.creator_id), FALSE)
-			OR EXISTS (
-				SELECT 1 FROM user_locations viewer_location
-				JOIN user_locations creator_location
-				  ON creator_location.country_code = viewer_location.country_code
-				WHERE viewer_location.user_id = $1::uuid
-				  AND creator_location.user_id = p.creator_id
-			)
-		  )
-		  AND NOT EXISTS (
-			SELECT 1
-			FROM ad_creator_settings creator_settings
-			CROSS JOIN LATERAL jsonb_array_elements_text(
-				CASE
-					WHEN jsonb_typeof(creator_settings.blocked_regions) = 'array'
-					THEN creator_settings.blocked_regions
-					ELSE '[]'::jsonb
-				END
-			) blocked_region(region)
-			WHERE creator_settings.user_id = p.creator_id
-			  AND COALESCE(creator_settings.geo_block_enabled, FALSE)
-			  AND NULLIF(BTRIM(blocked_region.region), '') IS NOT NULL
-			  AND (
-				(NULLIF(BTRIM($2), '') IS NOT NULL AND UPPER(BTRIM(blocked_region.region)) = UPPER(BTRIM($2)))
-				OR UPPER(BTRIM(blocked_region.region)) = UPPER(BTRIM(COALESCE((
-					SELECT viewer_location.country FROM user_locations viewer_location
-					WHERE viewer_location.user_id = $1::uuid
-					LIMIT 1
-				), '')))
-				OR UPPER(BTRIM(blocked_region.region)) = UPPER(BTRIM(COALESCE((
-					SELECT viewer_location.city FROM user_locations viewer_location
-					WHERE viewer_location.user_id = $1::uuid
-					LIMIT 1
-				), '')))
-			  )
-		  )
+          AND (
+            p.creator_id = $1::uuid
+            OR NOT p.is_explicit
+            OR COALESCE((
+              SELECT s.show_explicit_content FROM ad_creator_settings s
+              WHERE s.user_id = $1::uuid
+            ), FALSE)
+          )
+          AND EXISTS (
+            SELECT 1 FROM performer_profiles pp
+            WHERE pp.user_id = p.creator_id
+              AND pp.status = 'active'
+              AND (
+                pp.user_id = $1::uuid
+                OR COALESCE((
+                  SELECT s.discoverable FROM ad_creator_settings s
+                  WHERE s.user_id = pp.user_id
+                ), TRUE)
+              )
+          )
+          AND (
+            p.creator_id = $1::uuid
+            OR (
+              NOT EXISTS (
+                SELECT 1 FROM user_locations viewer_location
+                WHERE viewer_location.user_id = $1::uuid AND viewer_location.country_code IS NOT NULL
+              )
+              OR COALESCE((SELECT global_mode FROM user_settings WHERE user_id = $1::uuid), FALSE)
+              OR COALESCE((SELECT global_mode FROM user_settings WHERE user_id = p.creator_id), FALSE)
+              OR EXISTS (
+                SELECT 1 FROM user_locations viewer_location
+                JOIN user_locations creator_location
+                  ON creator_location.country_code = viewer_location.country_code
+                WHERE viewer_location.user_id = $1::uuid
+                  AND creator_location.user_id = p.creator_id
+              )
+            )
+          )
+          AND (
+            p.creator_id = $1::uuid
+            OR NOT EXISTS (
+              SELECT 1
+              FROM ad_creator_settings creator_settings
+              CROSS JOIN LATERAL jsonb_array_elements_text(
+                CASE
+                  WHEN jsonb_typeof(creator_settings.blocked_regions) = 'array'
+                  THEN creator_settings.blocked_regions
+                  ELSE '[]'::jsonb
+                END
+              ) blocked_region(region)
+              WHERE creator_settings.user_id = p.creator_id
+                AND COALESCE(creator_settings.geo_block_enabled, FALSE)
+                AND NULLIF(BTRIM(blocked_region.region), '') IS NOT NULL
+                AND (
+                  (NULLIF(BTRIM($2), '') IS NOT NULL AND UPPER(BTRIM(blocked_region.region)) = UPPER(BTRIM($2)))
+                  OR UPPER(BTRIM(blocked_region.region)) = UPPER(BTRIM(COALESCE((
+                    SELECT viewer_location.country FROM user_locations viewer_location
+                    WHERE viewer_location.user_id = $1::uuid
+                    LIMIT 1
+                  ), '')))
+                  OR UPPER(BTRIM(blocked_region.region)) = UPPER(BTRIM(COALESCE((
+                    SELECT viewer_location.city FROM user_locations viewer_location
+                    WHERE viewer_location.user_id = $1::uuid
+                    LIMIT 1
+                  ), '')))
+                )
+            )
+          )
 	`
 	args := []interface{}{viewerID, viewerCountryCode}
 	argId := 3

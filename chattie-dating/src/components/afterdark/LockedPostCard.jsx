@@ -17,10 +17,27 @@ import AfterDarkAvatar from './AfterDarkAvatar';
 // INLINE COMPONENT: CUSTOM VIDEO PLAYER
 // ============================================================================
 const CustomVideoPlayer = ({ src, poster, isUnlocked, watermark, creatorName }) => {
+  const { t } = useI18n();
   const videoRef = useRef(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isMuted, setIsMuted] = useState(true);
   const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return undefined;
+    if (!isUnlocked || !src) {
+      video.pause();
+      setIsPlaying(false);
+      return undefined;
+    }
+
+    video.muted = true;
+    video.play()
+      .then(() => setIsPlaying(true))
+      .catch(() => setIsPlaying(false));
+    return () => video.pause();
+  }, [isUnlocked, src]);
 
   const togglePlay = (e) => {
     e.stopPropagation();
@@ -56,6 +73,9 @@ const CustomVideoPlayer = ({ src, poster, isUnlocked, watermark, creatorName }) 
         ref={videoRef}
         src={src}
         poster={poster}
+        draggable={false}
+        onContextMenu={event => event.preventDefault()}
+        onDragStart={event => event.preventDefault()}
         onTimeUpdate={handleTimeUpdate}
         onEnded={() => setIsPlaying(false)}
         preload="metadata"
@@ -142,9 +162,14 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
     isExplicit = true,
     tags = []
   } = post;
+  const currentUserId = String(currentUser?.id || currentUser?.userId || currentUser?.user_id || '');
+  const creatorUserId = String(
+    post.creator_id || post.creatorId || creator.standardProfileId || creator.user_id || creator.userId || creator.id || ''
+  );
+  const isOwner = Boolean(currentUserId && creatorUserId === currentUserId);
 
   // Post States
-  const [isUnlocked, setIsUnlocked] = useState(post.isUnlocked || pricingStrategy === 'free');
+  const [isUnlocked, setIsUnlocked] = useState(post.isUnlocked || isOwner || pricingStrategy === 'free');
   const [isLiked, setIsLiked] = useState(post.isLiked || false);
   const [likesCount, setLikesCount] = useState(post.likesCount || 0);
   const [isLikePending, setIsLikePending] = useState(false);
@@ -166,8 +191,8 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
   const [isLoadingComments, setIsLoadingComments] = useState(false);
 
   useEffect(() => {
-    setIsUnlocked(post.isUnlocked || pricingStrategy === 'free');
-  }, [post.isUnlocked, pricingStrategy]);
+    setIsUnlocked(post.isUnlocked || isOwner || pricingStrategy === 'free');
+  }, [post.isUnlocked, isOwner, pricingStrategy]);
 
   useEffect(() => {
     setIsLiked(Boolean(post.isLiked ?? post.is_liked));
@@ -176,11 +201,13 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
     setIsFollowing(Boolean(post.isFollowing ?? post.is_following));
   }, [post.id, post.isLiked, post.is_liked, post.likesCount, post.like_count, post.commentsCount, post.comment_count, post.comments_count, post.comments, post.isFollowing, post.is_following]);
 
+  const authorizedMediaUrl = isUnlocked ? mediaUrl : '';
+
   // ==========================================
   // HANDLERS
   // ==========================================
   const handleLike = async () => {
-    if (isLikePending) return;
+    if (isOwner || isLikePending) return;
     setIsLikePending(true);
     try {
       const result = await afterDarkService.toggleLike(id);
@@ -200,6 +227,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
   };
 
   const handleUnlockClick = () => {
+    if (isOwner) return;
     if (pricingStrategy === 'subscriber') {
       if (onRequireSubscribe) {
         onRequireSubscribe();
@@ -216,7 +244,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
 
   const handleAddComment = async (e) => {
     e.preventDefault();
-    if (!commentInput.trim()) return;
+    if (isOwner || !commentInput.trim()) return;
 
     if (!isUnlocked && pricingStrategy !== 'free') {
       toast.error(t('afterDarkUiUnlockToComment'));
@@ -238,6 +266,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
   };
 
   const handleReport = async () => {
+    if (isOwner) return;
     setShowMenu(false);
     if (!await confirm(t('afterDarkUiReportPostConfirm'), {
       title: t('afterDarkUiReportPost'),
@@ -284,7 +313,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
   };
 
   const handleFollow = async () => {
-    if (isFollowPending) return;
+    if (isOwner || isFollowPending) return;
     setIsFollowPending(true);
     try {
       const result = await afterDarkService.toggleFollow(creator.id);
@@ -306,6 +335,12 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
     }
   };
 
+  const openPost = () => {
+    navigate(`/afterdark/cprofile/${encodeURIComponent(creator.id)}?post=${encodeURIComponent(id)}`, {
+      state: { creator },
+    });
+  };
+
   // ==========================================
   // RENDER HELPERS
   // ==========================================
@@ -315,7 +350,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
   const isBlurred = !isUnlocked || NeedsExplicitAck;
 
   return (
-    <div className="relative flex w-full flex-col overflow-hidden border border-zinc-800 bg-black font-mono transition-colors duration-200 hover:border-zinc-600">
+    <div id={id ? `afterdark-post-${id}` : undefined} className="relative flex w-full flex-col overflow-hidden border border-zinc-800 bg-black font-mono transition-colors duration-200 hover:border-zinc-600">
       
       {/* HEADER */}
       <div className="relative z-20 flex items-center justify-between border-b border-zinc-800 bg-zinc-950 p-4">
@@ -338,7 +373,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
         </button>
 
         <div className="flex items-center gap-2">
-          {!isUnlocked && pricingStrategy === 'subscriber' && (
+          {!isOwner && !isUnlocked && pricingStrategy === 'subscriber' && (
             <button onClick={handleFollow} disabled={isFollowPending} className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-900 border-2 border-zinc-700 text-[9px] font-black text-white uppercase tracking-widest hover:border-white transition-colors disabled:opacity-50">
               <UserPlus className="w-3 h-3" /> {t(isFollowing ? 'afterDarkUiFollowing' : 'afterDarkUiFollow')}
             </button>
@@ -355,15 +390,19 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
                 <div className="fixed inset-0 z-10" onClick={() => setShowMenu(false)} />
                 {/* Menu Dropdown */}
                 <div className="absolute right-0 top-full z-20 mt-2 flex w-[clamp(12rem,24vw,16rem)] flex-col border-2 border-zinc-700 bg-black shadow-[4px_4px_0px_rgba(var(--highlight-rgb), 0.1)] animate-in fade-in zoom-in-95 duration-100">
-                  <button onClick={handleUnlockClick} className="px-4 py-3 text-left text-[10px] font-black text-white uppercase tracking-widest hover:bg-zinc-900 flex items-center gap-2 transition-colors">
-                    <UserPlus className="w-4 h-4" /> Subscribe
-                  </button>
+                  {!isOwner && !isUnlocked && (
+                    <button onClick={handleUnlockClick} className="px-4 py-3 text-left text-[10px] font-black text-white uppercase tracking-widest hover:bg-zinc-900 flex items-center gap-2 transition-colors">
+                      <UserPlus className="w-4 h-4" /> Subscribe
+                    </button>
+                  )}
                   <button onClick={copyPostLink} className="px-4 py-3 text-left text-[10px] font-black text-white uppercase tracking-widest hover:bg-zinc-900 flex items-center gap-2 transition-colors">
                     <Share2 className="w-4 h-4" /> Copy Link
                   </button>
-                  <button onClick={handleReport} className="px-4 py-3 text-left text-[10px] font-black text-red-500 uppercase tracking-widest hover:bg-zinc-900 border-t-2 border-zinc-800 flex items-center gap-2 transition-colors">
-                    <Flag className="w-4 h-4" /> Report
-                  </button>
+                  {!isOwner && (
+                    <button onClick={handleReport} className="px-4 py-3 text-left text-[10px] font-black text-red-500 uppercase tracking-widest hover:bg-zinc-900 border-t-2 border-zinc-800 flex items-center gap-2 transition-colors">
+                      <Flag className="w-4 h-4" /> Report
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -376,9 +415,9 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
         
         {/* Render Actual Media */}
         {mediaType === 'video' ? (
-          mediaUrl ? (
+          authorizedMediaUrl ? (
             <CustomVideoPlayer
-              src={mediaUrl}
+              src={authorizedMediaUrl}
               isUnlocked={!isBlurred}
               watermark={watermark}
               creatorName={creator.name}
@@ -390,12 +429,15 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
           )
         ) : (
           <div className="w-full h-full relative group border-b-2 border-zinc-900">
-            {mediaUrl ? (
+            {authorizedMediaUrl ? (
               <img
-                src={mediaUrl}
+                src={authorizedMediaUrl}
                 alt={caption}
                 loading="lazy"
                 decoding="async"
+                draggable={false}
+                onContextMenu={event => event.preventDefault()}
+                onDragStart={event => event.preventDefault()}
                 className={`w-full h-full object-contain transition-all duration-700 ease-out ${
                   isBlurred ? 'filter blur-[40px] scale-125 brightness-50 pointer-events-none' : ''
                 }`}
@@ -417,7 +459,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
 
         {/* OVERLAYS (Locks & Warnings) */}
         {isBlurred && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center z-10">
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-4 text-center z-10">
             
             {NeedsExplicitAck && isUnlocked ? (
               // Explicit Content Warning for unlocked/free posts
@@ -434,42 +476,36 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
                   <Eye className="w-4 h-4 inline mr-2" /> REVEAL MEDIA
                 </button>
               </div>
-            ) : pricingStrategy === 'ppv' ? (
-              // Pay-Per-View Lock Overlay
-              <div className="bg-black/95 p-8 border-2 border-yellow-500/50 max-w-sm w-full flex flex-col items-center shadow-[8px_8px_0px_rgba(var(--warning-rgb), 0.1)]">
-                <div className="w-16 h-16 rounded-full bg-yellow-500/10 border-2 border-yellow-500 flex items-center justify-center mb-4">
-                  <Lock className="w-6 h-6 text-yellow-500" />
-                </div>
-                <h3 className="text-sm font-black text-white uppercase tracking-widest mb-1">{t('afterDarkUiLockedPpvMedia')}</h3>
-                <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-6 flex items-center gap-1.5">
-                  <DollarSign className="w-3 h-3" /> One-Time Purchase
-                </p>
-                <button 
-                  onClick={handleUnlockClick}
-                  className="w-full py-4 bg-yellow-500 text-black font-black uppercase text-xs tracking-widest border-2 border-yellow-500 hover:bg-yellow-400 transition-all hover:-translate-y-0.5 shadow-[4px_4px_0px_rgba(var(--warning-rgb), 0.2)] hover:shadow-[6px_6px_0px_rgba(var(--warning-rgb), 0.4)]"
+            ) : (
+              <div className="flex items-center gap-3 border-2 border-zinc-700 bg-black/90 p-3 shadow-lg">
+                <span className={`flex h-10 w-10 items-center justify-center border-2 ${
+                  pricingStrategy === 'subscriber' ? 'border-green-500 text-green-500' : 'border-yellow-500 text-yellow-500'
+                }`}>
+                  {pricingStrategy === 'subscriber' ? <Crown className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
+                </span>
+                {!isOwner && (
+                  <button
+                    type="button"
+                    onClick={handleUnlockClick}
+                    aria-label={pricingStrategy === 'ppv'
+                      ? t('afterDarkUiUnlockKes', { amount: price })
+                      : t('afterDarkUiSubscribeVip')}
+                    className="flex h-10 w-10 items-center justify-center border-2 border-zinc-600 text-white transition-colors hover:border-white"
+                  >
+                    {pricingStrategy === 'ppv' ? <DollarSign className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={openPost}
+                  aria-label={t('afterDarkUiInspect')}
+                  title={t('afterDarkUiInspect')}
+                  className="flex h-10 w-10 items-center justify-center border-2 border-zinc-600 text-white transition-colors hover:border-white"
                 >
-                  UNLOCK FOR KES {price}
-                </button>
-                <span className="text-[8px] font-black text-zinc-600 uppercase tracking-widest mt-4">{t('afterDarkUiSecureMpesaCheckout')}</span>
-              </div>
-            ) : pricingStrategy === 'subscriber' ? (
-              // Subscriber Only Lock Overlay
-              <div className="bg-black/95 p-8 border-2 border-green-500/50 max-w-sm w-full flex flex-col items-center shadow-[8px_8px_0px_rgba(var(--success-rgb), 0.1)]">
-                <div className="w-16 h-16 rounded-full bg-green-500/10 border-2 border-green-500 flex items-center justify-center mb-4">
-                  <Crown className="w-6 h-6 text-green-500" />
-                </div>
-                <h3 className="text-sm font-black text-white uppercase tracking-widest mb-1">{t('afterDarkUiVipSubscribersOnly')}</h3>
-                <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-6 text-center leading-relaxed">
-                  Subscribe to {creator.name}'s tier to unlock this and all past content.
-                </p>
-                <button 
-                  onClick={handleUnlockClick}
-                  className="w-full py-4 bg-green-500 text-black font-black uppercase text-xs tracking-widest border-2 border-green-500 hover:bg-green-400 transition-all hover:-translate-y-0.5 shadow-[4px_4px_0px_rgba(var(--success-rgb), 0.2)] hover:shadow-[6px_6px_0px_rgba(var(--success-rgb), 0.4)]"
-                >
-                  SUBSCRIBE NOW
+                  <Eye className="h-4 w-4" />
                 </button>
               </div>
-            ) : null}
+            )}
           </div>
         )}
       </div>
@@ -499,7 +535,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
         <div className="flex items-center gap-6">
           <button 
             onClick={handleLike}
-            disabled={isLikePending}
+            disabled={isOwner || isLikePending}
             aria-label={t(isLiked ? 'afterDarkUiUnlike' : 'afterDarkUiLike')}
             className={`flex items-center gap-2 transition-colors disabled:opacity-50 ${isLiked ? 'text-red-500' : 'text-zinc-400 hover:text-white'}`}
           >
@@ -522,14 +558,14 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
         </div>
 
         <div className="flex gap-2">
-          <button 
+          {!isOwner && <button
             onClick={() => navigate(`/afterdark/cprofile/${encodeURIComponent(creator.id)}`, { state: { creator, openTip: true } })}
             className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 bg-yellow-500/10 border-2 border-yellow-500/50 text-yellow-500 hover:bg-yellow-500 hover:text-black transition-colors"
           >
             <Coins className="w-4 h-4" />
             <span className="text-[9px] font-black uppercase tracking-widest">{t('afterDarkUiSendTip')}</span>
-          </button>
-          <button
+          </button>}
+          {!isOwner && <button
             type="button"
             onClick={() => onMessageCreator?.(creator)}
             className="flex items-center gap-1.5 border-2 border-zinc-700 bg-black px-3 py-1.5 text-zinc-300 transition-colors hover:border-white hover:text-white"
@@ -537,7 +573,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
           >
             <MessageSquare className="h-4 w-4" />
             <span className="text-[9px] font-black uppercase tracking-widest">{t('afterDarkUiPaidChat')}</span>
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -546,7 +582,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
         <div className="border-t-2 border-zinc-900 bg-black animate-in slide-in-from-top-2 duration-200">
           
           {/* Add Comment Input */}
-          <div className="p-4 border-b-2 border-zinc-900 bg-zinc-950 flex gap-3">
+          {!isOwner && <div className="p-4 border-b-2 border-zinc-900 bg-zinc-950 flex gap-3">
             <AfterDarkAvatar
               src={currentUser?.avatar || currentUser?.avatar_url}
               name={currentUser?.name || currentUser?.username || t('afterDarkUiYou')}
@@ -570,7 +606,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
                 {isSubmittingComment ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
               </button>
             </form>
-          </div>
+          </div>}
 
           {/* Comment List */}
           <div className="max-h-[min(60dvh,36rem)] overflow-y-auto p-4 space-y-4 custom-scrollbar">
@@ -611,9 +647,9 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
                       </div>
                       <p className="text-[10px] font-bold text-zinc-400 leading-relaxed">{comment.text ?? comment.content ?? ''}</p>
                     </div>
-                    <button aria-label={t('afterDarkUiReportComment')} className="opacity-0 group-hover:opacity-100 p-1 text-zinc-600 hover:text-red-500 transition-all">
+                    {!isOwner && <button aria-label={t('afterDarkUiReportComment')} className="opacity-0 group-hover:opacity-100 p-1 text-zinc-600 hover:text-red-500 transition-all">
                       <Flag className="w-3 h-3" />
-                    </button>
+                    </button>}
                   </div>
                 );
               })
