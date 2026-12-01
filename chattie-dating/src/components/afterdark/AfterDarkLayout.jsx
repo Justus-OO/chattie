@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
-import { Menu, Sparkles } from 'lucide-react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Flame, Menu, MessageCircle, Sparkles, Users, Wallet } from 'lucide-react';
 import AfterDarkSidebar from './AfterDarkSidebar';
 import { useI18n } from '../../i18n';
 
@@ -45,6 +45,13 @@ export default function AfterDarkLayout() {
       document.body.style.overflow = 'unset';
     }
   }, [isMobileMenuOpen]);
+
+  const mobileNavigation = [
+    { to: '/afterdark/feed', label: t('adFeed'), Icon: Flame },
+    { to: '/afterdark/directory', label: t('creators'), Icon: Users },
+    { to: '/afterdark/chats', label: t('adChats'), Icon: MessageCircle },
+    { to: '/afterdark/wallet', label: t('adWallet'), Icon: Wallet },
+  ];
 
   return (
     <div className="afterdark-shell flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-black font-mono text-zinc-300 md:flex-row">
@@ -101,6 +108,26 @@ export default function AfterDarkLayout() {
       <main className="relative flex h-full min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-black">
         <Outlet />
       </main>
+
+      <nav
+        aria-label="After Dark navigation"
+        className="grid shrink-0 grid-cols-4 border-t border-zinc-800 bg-zinc-950 md:hidden"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        {mobileNavigation.map(({ to, label, Icon }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end
+            className={({ isActive }) => `flex min-h-14 flex-col items-center justify-center gap-1 border-t-2 px-1 text-[9px] font-black uppercase tracking-wide transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] ${
+              isActive ? 'border-white text-white' : 'border-transparent text-zinc-500'
+            }`}
+          >
+            <Icon className="h-5 w-5" aria-hidden="true" />
+            <span className="truncate">{label}</span>
+          </NavLink>
+        ))}
+      </nav>
 
     </div>
   );

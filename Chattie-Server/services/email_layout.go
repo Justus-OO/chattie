@@ -16,7 +16,7 @@ func renderEmailLayout(subject, bodyHTML string) (string, error) {
 
 	logoURL := strings.TrimSpace(os.Getenv("EMAIL_LOGO_URL"))
 	if logoURL == "" {
-		logoURL = strings.TrimRight(appURL, "/") + "/favicon.svg"
+		logoURL = strings.TrimRight(appURL, "/") + "/chattie.svg"
 	} else {
 		parsedLogoURL, err := url.Parse(logoURL)
 		if err != nil ||

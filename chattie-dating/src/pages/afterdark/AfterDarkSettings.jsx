@@ -14,6 +14,7 @@ import { settingsService } from '../../api/settings.service';
 import { useI18n } from '../../i18n';
 import { PagePrivacyShield, usePageFocus } from '../../hooks/usePageFocus';
 import { useAppDialogs } from '../../components/modals/useAppDialogs';
+import AfterDarkAvatar from '../../components/afterdark/AfterDarkAvatar';
 
 // ============================================================================
 // INLINE COMPONENT: CUSTOM TOGGLE SWITCH
@@ -187,7 +188,7 @@ export default function AfterDarkSettings() {
         if (!active) return;
         const settings = settingsResponse?.settings || settingsResponse || {};
         const profile = profileResponse?.profile || profileResponse || {};
-        setAvatarPreview(settings.avatar_url || settings.avatar || currentUser.avatar || '');
+        setAvatarPreview(settings.avatar_url || settings.avatar || currentUser.avatar || currentUser.avatar_url || '');
         setShowExplicitContent(Boolean(settings.show_explicit_content ?? settings.showExplicitContent));
         setDiscoverable(settings.discoverable ?? true);
         setTwoFactorEnabled(Boolean(securityResponse.enabled));
@@ -201,7 +202,7 @@ export default function AfterDarkSettings() {
           setBio(profile.bio || '');
           setLocation(profile.location || '');
           setWebsite(profile.website || '');
-          setAvatarPreview(profile.avatar_url || profile.avatar || settings.avatar_url || currentUser.avatar || '');
+          setAvatarPreview(profile.avatar_url || profile.avatar || settings.avatar_url || currentUser.avatar || currentUser.avatar_url || '');
           setCoverPreview(profile.cover_url || profile.cover || '');
           setDefaultPpv(String(settings.default_ppv ?? settings.defaultPpv ?? ''));
           setAutoWithdraw(Boolean(settings.auto_withdraw ?? settings.autoWithdraw));
@@ -222,7 +223,7 @@ export default function AfterDarkSettings() {
     };
     loadSettings();
     return () => { active = false; };
-  }, [hasCreatorProfile, currentUser.avatar, currentUser.name, t]);
+  }, [hasCreatorProfile, currentUser.avatar, currentUser.avatar_url, currentUser.name, t]);
 
   React.useEffect(() => {
     let active = true;
@@ -478,7 +479,12 @@ export default function AfterDarkSettings() {
         <div className="space-y-4 lg:col-span-1">
           <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block">{t('adAvatar')}</label>
           <button type="button" aria-label={t('adChange')} onClick={() => avatarInputRef.current?.click()} className="relative flex aspect-square w-full flex-col items-center justify-center overflow-hidden border-2 border-dashed border-zinc-700 bg-black transition-colors hover:border-white hover:bg-zinc-900 group">
-            <img src={avatarPreview || currentUser.avatar || 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=400&q=80'} alt={t('afterDarkUiAvatar')} className="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:opacity-20 transition-opacity grayscale" />
+            <AfterDarkAvatar
+              src={avatarPreview || currentUser.avatar || currentUser.avatar_url}
+              name={currentUser.name || currentUser.username || t('afterDarkUiAvatar')}
+              className="absolute inset-0 h-full w-full opacity-50 transition-opacity group-hover:opacity-20 grayscale"
+              fallbackClassName="text-4xl"
+            />
             <div className="relative z-10 flex flex-col items-center">
               <Camera className="w-8 h-8 text-zinc-400 group-hover:text-white mb-2" />
               <span className="text-[9px] font-black uppercase text-zinc-400 group-hover:text-white">{t('adChange')}</span>
@@ -490,7 +496,9 @@ export default function AfterDarkSettings() {
         <div className="flex min-w-0 flex-col space-y-4 lg:col-span-2">
           <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block">{t('adCover')}</label>
           <button type="button" aria-label={t('adUploadNewCover')} onClick={() => coverInputRef.current?.click()} className="relative flex min-h-[clamp(10rem,28vw,13rem)] w-full flex-1 flex-col items-center justify-center overflow-hidden border-2 border-dashed border-zinc-700 bg-black transition-colors hover:border-white hover:bg-zinc-900 group">
-            <img src={coverPreview || 'https://images.unsplash.com/photo-1616423640778-28d1b53229bd?w=800&q=80'} alt={t('afterDarkUiCover')} className="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:opacity-20 transition-opacity grayscale" />
+            {coverPreview && (
+              <img src={coverPreview} alt="" className="absolute inset-0 w-full h-full object-cover opacity-50 group-hover:opacity-20 transition-opacity grayscale" />
+            )}
             <div className="relative z-10 flex flex-col items-center">
               <UploadCloud className="w-8 h-8 text-zinc-400 group-hover:text-white mb-2" />
               <span className="text-[9px] font-black uppercase text-zinc-400 group-hover:text-white">{t('adUploadNewCover')}</span>
@@ -602,7 +610,12 @@ export default function AfterDarkSettings() {
         </div>
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
           <button type="button" aria-label={t('adChange')} onClick={() => avatarInputRef.current?.click()} className="relative size-[clamp(5rem,12vw,6rem)] shrink-0 overflow-hidden border-2 border-dashed border-zinc-800 hover:border-white">
-            <img src={avatarPreview || currentUser.avatar || 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=200&q=80'} alt={t('profilePreview')} className="h-full w-full object-cover" />
+            <AfterDarkAvatar
+              src={avatarPreview || currentUser.avatar || currentUser.avatar_url}
+              name={currentUser.name || currentUser.username || t('profilePreview')}
+              className="h-full w-full"
+              fallbackClassName="text-xl"
+            />
             <span className="absolute inset-0 flex items-center justify-center bg-black/50 text-[9px] font-black uppercase text-white"><Camera className="mr-1 h-4 w-4" /> {t('adChange')}</span>
           </button>
           <input ref={avatarInputRef} type="file" accept="image/*" className="hidden" onChange={event => selectImage(event, setAvatarPreview, setAvatarFile)} />

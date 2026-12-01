@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { afterDarkService } from '../../api/afterdark.service';
 import { useI18n } from '../../i18n';
 import ChattieLoader from '../../components/ChattieLoader';
+import AfterDarkAvatar from '../../components/afterdark/AfterDarkAvatar';
 
 const normalizeCreator = creator => ({
   ...creator,
@@ -40,13 +41,6 @@ const formatSubscriptionPrice = (price, t) => price === 0
   ? t('afterDarkUiFree').toUpperCase()
   : `KES ${price.toLocaleString('en-KE', { maximumFractionDigits: 2 })}`;
 
-const creatorInitials = creator => (creator.displayName || creator.username || '?')
-  .split(/\s+/)
-  .slice(0, 2)
-  .map(part => part[0])
-  .join('')
-  .toUpperCase();
-
 // ============================================================================
 // INLINE COMPONENT: QUICK VIEW MODAL
 // ============================================================================
@@ -69,13 +63,12 @@ const QuickViewModal = ({ creator, onClose, onNavigate }) => {
         <div className="relative px-4 pb-4 sm:px-6 sm:pb-6">
           <div className="relative z-10 mb-4 -mt-12 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
             <div className="relative">
-              {creator.avatar ? (
-                <img src={creator.avatar} alt={creator.username} className="size-[clamp(5rem,12vw,6rem)] border-4 border-black bg-zinc-900 object-cover" />
-              ) : (
-                <div aria-label={creator.displayName} className="flex size-[clamp(5rem,12vw,6rem)] items-center justify-center border-4 border-black bg-zinc-800 text-2xl font-black text-white">
-                  {creatorInitials(creator)}
-                </div>
-              )}
+              <AfterDarkAvatar
+                src={creator.avatar}
+                name={creator.displayName || creator.username}
+                className="size-[clamp(5rem,12vw,6rem)] border-4 border-black"
+                fallbackClassName="text-2xl"
+              />
               {creator.isOnline && <div className="absolute bottom-1 right-1 h-4 w-4 animate-pulse border-2 border-black bg-white" />}
             </div>
             <button 
@@ -162,13 +155,11 @@ const CreatorGridCard = ({ creator, onQuickView, onNavigate }) => {
       <div className="p-4 flex-1 flex flex-col relative">
         {/* Floating Avatar */}
         <div className="absolute -top-8 left-4">
-          {creator.avatar ? (
-            <img src={creator.avatar} alt="" className="h-14 w-14 border-2 border-black bg-zinc-900 object-cover" />
-          ) : (
-            <div aria-label={creator.displayName} className="flex h-14 w-14 items-center justify-center border-2 border-black bg-zinc-800 text-sm font-black text-white">
-              {creatorInitials(creator)}
-            </div>
-          )}
+          <AfterDarkAvatar
+            src={creator.avatar}
+            name={creator.displayName || creator.username}
+            className="h-14 w-14 border-2 border-black"
+          />
         </div>
 
         {/* Quick View Button */}
@@ -235,13 +226,11 @@ const CreatorListRow = ({ creator, onQuickView, onNavigate }) => {
     <div className="mb-2 flex min-w-0 flex-col gap-3 border-2 border-zinc-800 bg-black p-4 transition-colors hover:border-zinc-600 group sm:flex-row sm:items-center sm:justify-between" onClick={() => onNavigate(creator.id)}>
       <div className="flex items-center gap-4 flex-1 min-w-0">
         <div className="relative shrink-0">
-          {creator.avatar ? (
-            <img src={creator.avatar} alt="" className="h-12 w-12 border-2 border-zinc-700 object-cover grayscale transition-all group-hover:grayscale-0" />
-          ) : (
-            <div aria-label={creator.displayName} className="flex h-12 w-12 items-center justify-center border-2 border-zinc-700 bg-zinc-800 text-xs font-black text-white">
-              {creatorInitials(creator)}
-            </div>
-          )}
+          <AfterDarkAvatar
+            src={creator.avatar}
+            name={creator.displayName || creator.username}
+            className="h-12 w-12 border-2 border-zinc-700 grayscale transition-all group-hover:grayscale-0"
+          />
           {creator.isOnline && <div className="absolute -bottom-1 -right-1 h-3 w-3 border border-black bg-white" />}
         </div>
         <div className="flex flex-col min-w-0 pr-4">
@@ -636,7 +625,7 @@ export default function AfterDarkDirectory() {
                     className="flex w-[clamp(7rem,18vw,10rem)] shrink-0 items-center gap-3 border border-zinc-800 bg-black p-2 text-left transition-colors hover:border-white"
                   >
                     <span className="relative h-10 w-10 shrink-0">
-                      <img src={creator.avatar} alt="" className="h-full w-full border border-zinc-700 bg-zinc-900 object-cover" />
+                      <AfterDarkAvatar src={creator.avatar} name={creator.displayName} className="h-full w-full border border-zinc-700" />
                       <span className="absolute -bottom-1 -right-1 h-3 w-3 border-2 border-black bg-red-500" />
                     </span>
                     <span className="min-w-0">

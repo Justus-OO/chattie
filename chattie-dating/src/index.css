@@ -696,19 +696,23 @@ svg.lucide:not([class*='w-']):not([class*='h-']):not([class*='size-']):not(.them
 	background-clip: content-box;
 }
 
-.afterdark-shell .afterdark-feed .rounded-none {
+.afterdark-shell .rounded-none {
 	border-radius: 0 !important;
 }
 
-.afterdark-shell .afterdark-feed :is(button, input, textarea, select, [role='dialog']):not([class~='rounded-full']) {
+.afterdark-shell [class*='rounded']:not([class~='rounded-full']) {
 	border-radius: 0 !important;
 }
 
-.afterdark-shell .afterdark-feed :is(div, section, article, aside)[class*='border-2'][class*='bg-']:not([class~='rounded-full']) {
+.afterdark-shell :is(button, input, textarea, select, [role='dialog']):not([class~='rounded-full']) {
 	border-radius: 0 !important;
 }
 
-.afterdark-shell .afterdark-feed a[class*='border-l-4']:not([class~='rounded-full']) {
+.afterdark-shell :is(div, section, article, aside)[class*='border-2'][class*='bg-']:not([class~='rounded-full']) {
+	border-radius: 0 !important;
+}
+
+.afterdark-shell a[class*='border-l-4']:not([class~='rounded-full']) {
 	border-radius: 0 !important;
 }
 

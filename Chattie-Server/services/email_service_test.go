@@ -17,7 +17,7 @@ func TestRenderEmailLayoutAddsBrandingAndThemeSupport(t *testing.T) {
 
 	for _, expected := range []string{
 		"<title>Welcome &lt;Alex&gt;</title>",
-		`src="https://chattie.example/favicon.svg"`,
+		`src="https://chattie.example/chattie.svg"`,
 		"@media (prefers-color-scheme: dark)",
 		"<h1>Hello, Alex</h1>",
 		"https://chattie.example/",

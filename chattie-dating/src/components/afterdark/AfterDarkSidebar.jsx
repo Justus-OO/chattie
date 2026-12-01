@@ -12,6 +12,7 @@ import { toast } from 'sonner';
 import { afterDarkService } from '../../api/afterdark.service';
 import { useI18n } from '../../i18n';
 import ChattieBrand from '../ChattieBrand';
+import AfterDarkAvatar from './AfterDarkAvatar';
 
 export default function AfterDarkSidebar({ onClose }) {
   const navigate = useNavigate();
@@ -271,10 +272,10 @@ export default function AfterDarkSidebar({ onClose }) {
       <div className="p-3 border-t border-zinc-800 bg-zinc-950 shrink-0 flex items-center justify-between">
         <button type="button" className="flex min-w-0 items-center gap-3 text-left group" onClick={() => navigate('/afterdark/cprofile')}>
           <div className="relative">
-            <img 
-              src={currentUser.avatar || 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&q=80'} 
-              alt={t('afterDarkUiProfile')}
-              className="w-9 h-9 object-cover border border-zinc-700 grayscale group-hover:grayscale-0 transition-all"
+            <AfterDarkAvatar
+              src={currentUser.avatar || currentUser.avatar_url}
+              name={currentUser.name || currentUser.username || t('afterDarkUiProfile')}
+              className="h-9 w-9 border border-zinc-700 grayscale group-hover:grayscale-0 transition-all"
             />
             {creatorMode && (
               <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-white border-2 border-black flex items-center justify-center">

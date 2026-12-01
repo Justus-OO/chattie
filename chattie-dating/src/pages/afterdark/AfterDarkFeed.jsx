@@ -11,6 +11,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import LockedPostCard from '../../components/afterdark/LockedPostCard';
 import MpesaPaystackModal from '../../components/afterdark/MpesaPaystackModal';
 import AfterDarkLiveViewingModal from '../../components/afterdark/AfterDarkLiveViewingModal';
+import AfterDarkAvatar from '../../components/afterdark/AfterDarkAvatar';
 import { normalizeMediaType } from '../../utils/mediaType';
 import AfterDarkChatHub from './AfterDarkChatHub';
 import { useAppStore } from '../../store/useAppStore';
@@ -46,7 +47,7 @@ const normalizeCreator = (creator = {}) => {
     ...creator,
     id: creator.id || creator.creator_id,
     name: creatorName?.trim() || 'Creator',
-    avatar: creator.avatar || creator.avatar_url || 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&q=80',
+    avatar: creator.avatar || creator.avatar_url || '',
     cover: creator.cover || creator.cover_url || '',
     isVerified: Boolean(creator.isVerified ?? creator.is_verified),
     subs: Number(creator.subs ?? creator.subscriber_count ?? 0),
@@ -132,10 +133,11 @@ const StoryCircle = ({ creator, isMe = false, onClick, liveLabel, startLabel }) 
     <div className={`relative w-14 h-14 flex items-center justify-center border-2 p-0.5 transition-colors rounded-none bg-black
       ${isMe ? 'border-zinc-600 border-dashed hover:border-white' : creator.isLive ? 'border-red-500' : 'border-yellow-400'}
     `}>
-      <img 
-        src={creator.avatar || 'https://via.placeholder.com/150'} 
-        alt={creator.name} 
-        className={`w-full h-full object-cover rounded-none ${isMe && !creator.isLive ? 'grayscale opacity-60 group-hover:grayscale-0 group-hover:opacity-100 transition-all' : ''}`} 
+      <AfterDarkAvatar
+        src={creator.avatar}
+        name={creator.name}
+        className={`h-full w-full border border-zinc-700 ${isMe && !creator.isLive ? 'grayscale opacity-60 group-hover:grayscale-0 group-hover:opacity-100 transition-all' : ''}`}
+        fallbackClassName="text-lg"
       />
       {isMe && !creator.isLive && (
         <div className="absolute -bottom-1.5 -right-1.5 w-5 h-5 bg-white text-black border-2 border-black flex items-center justify-center rounded-none">
@@ -162,10 +164,10 @@ const TrendingCreatorCard = ({ creator, onClick }) => (
   >
     <div className="flex items-center gap-3 min-w-0">
       <div className="relative shrink-0">
-        <img 
-          src={creator.avatar || 'https://via.placeholder.com/150'} 
-          alt={creator.name} 
-          className="w-10 h-10 object-cover border-2 border-zinc-700 grayscale group-hover:grayscale-0 transition-all rounded-none" 
+        <AfterDarkAvatar
+          src={creator.avatar}
+          name={creator.name}
+          className="h-10 w-10 border-2 border-zinc-700 grayscale group-hover:grayscale-0 transition-all"
         />
         {creator.isVerified && (
           <div className="absolute -bottom-1 -right-1 w-3.5 h-3.5 bg-yellow-400 border-2 border-black flex items-center justify-center rounded-none">
@@ -1464,7 +1466,7 @@ export default function AfterDarkFeed() {
   const [searchParams, setSearchParams] = useSearchParams();
   const isPageFocused = usePageFocus();
   
-  const currentUser = useAppStore(state => state.user) || { name: 'You', avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&q=80' };
+  const currentUser = useAppStore(state => state.user) || { name: 'You', avatar: '' };
   const isCreator = useAppStore(state => state.isCreator || state.user?.isCreator || false);
   const creatorAlias = useAppStore(state => state.afterDarkCreatorAlias);
   const afterDarkSubscriptions = useAppStore(state => state.afterDarkSubscriptions || {});
@@ -1482,7 +1484,7 @@ export default function AfterDarkFeed() {
     ...currentUser,
     id: liveCreatorId,
     name: creatorAlias || currentUser?.name || currentUser?.username || 'Your channel',
-    avatar: currentUser?.avatar || '',
+    avatar: currentUser?.avatar || currentUser?.avatar_url || '',
   };
   
   const [posts, setPosts] = useState([]);

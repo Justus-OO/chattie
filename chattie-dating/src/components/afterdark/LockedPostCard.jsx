@@ -11,6 +11,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { afterDarkService } from '../../api/afterdark.service';
 import { useAppDialogs } from '../modals/useAppDialogs';
 import { useI18n } from '../../i18n';
+import AfterDarkAvatar from './AfterDarkAvatar';
 
 // ============================================================================
 // INLINE COMPONENT: CUSTOM VIDEO PLAYER
@@ -320,10 +321,10 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
       <div className="relative z-20 flex items-center justify-between border-b border-zinc-800 bg-zinc-950 p-4">
         <button type="button" onClick={() => onOpenCreator ? onOpenCreator(creator) : navigate(`/afterdark/cprofile/${encodeURIComponent(creator.id)}`, { state: { creator } })} className="flex items-center gap-3 cursor-pointer text-left group">
           <div className="relative">
-            <img 
-              src={creator.avatar || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100&q=80'} 
-              alt={creator.name} 
-              className="w-10 h-10 object-cover border-2 border-zinc-700 grayscale group-hover:grayscale-0 transition-all"
+            <AfterDarkAvatar
+              src={creator.avatar || creator.avatar_url}
+              name={creator.name}
+              className="h-10 w-10 border-2 border-zinc-700 grayscale group-hover:grayscale-0 transition-all"
             />
             <div className="absolute -bottom-1 -right-1 w-3 h-3 bg-green-500 border-2 border-black rounded-full" />
           </div>
@@ -546,10 +547,10 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
           
           {/* Add Comment Input */}
           <div className="p-4 border-b-2 border-zinc-900 bg-zinc-950 flex gap-3">
-            <img 
-              src={currentUser?.avatar || 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=100&q=80'} 
-              alt={t('afterDarkUiYou')}
-              className="w-8 h-8 object-cover border-2 border-zinc-700 grayscale shrink-0"
+            <AfterDarkAvatar
+              src={currentUser?.avatar || currentUser?.avatar_url}
+              name={currentUser?.name || currentUser?.username || t('afterDarkUiYou')}
+              className="h-8 w-8 border-2 border-zinc-700 grayscale"
             />
             <form onSubmit={handleAddComment} className="flex-1 flex gap-2">
               <input 
@@ -589,18 +590,19 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
                   || (isCurrentUser ? currentUser?.name || currentUser?.username : '')
                   || t('afterDarkUiMember');
                 const userAvatar = user.avatar || user.avatar_url || comment.avatar_url
-                  || (isCurrentUser ? currentUser?.avatar : '')
-                  || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=50&q=80';
+                  || (isCurrentUser ? currentUser?.avatar || currentUser?.avatar_url : '')
+                  || '';
                 const timestamp = comment.timestamp || (comment.created_at
                   ? new Date(comment.created_at).toLocaleString()
                   : '');
 
                 return (
                   <div key={comment.id || `${comment.user_id || 'comment'}-${index}`} className="flex gap-3 group">
-                    <img
+                    <AfterDarkAvatar
                       src={userAvatar}
-                      alt={userName}
-                      className="w-6 h-6 object-cover border border-zinc-700 grayscale mt-1"
+                      name={userName}
+                      className="mt-1 h-6 w-6 border border-zinc-700 grayscale"
+                      fallbackClassName="text-[8px]"
                     />
                     <div className="flex-1">
                       <div className="flex items-baseline gap-2 mb-1">

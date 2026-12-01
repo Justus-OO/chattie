@@ -13,9 +13,10 @@ import { afterDarkService } from '../../api/afterdark.service';
 import { useI18n } from '../../i18n';
 import { LIVEKIT_URL } from '../../config/backend';
 import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
+import AfterDarkAvatar from './AfterDarkAvatar';
 
 // Inner component that renders tracks once connected to LiveKit
-function LiveKitRenderer({ creator, isMuted, onConnectionStateChanged, onViewerCountChanged }) {
+function LiveKitRenderer({ creator, isMuted, onConnectionStateChanged, onViewerCountChanged, onHostDisconnected }) {
   const { t } = useI18n();
   const room = useRoomContext();
   const connectionState = useConnectionState();
@@ -33,20 +34,24 @@ function LiveKitRenderer({ creator, isMuted, onConnectionStateChanged, onViewerC
     const updateViewerCount = () => onViewerCountChanged(
       [...room.remoteParticipants.values()].filter(participant => participant.identity !== hostId).length
     );
+    const handleParticipantDisconnected = participant => {
+      updateViewerCount();
+      if (participant.identity === hostId) onHostDisconnected();
+    };
     room.on(RoomEvent.ParticipantConnected, updateViewerCount);
-    room.on(RoomEvent.ParticipantDisconnected, updateViewerCount);
+    room.on(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected);
     updateViewerCount();
     return () => {
       room.off(RoomEvent.ParticipantConnected, updateViewerCount);
-      room.off(RoomEvent.ParticipantDisconnected, updateViewerCount);
+      room.off(RoomEvent.ParticipantDisconnected, handleParticipantDisconnected);
     };
-  }, [hostId, room, onViewerCountChanged]);
+  }, [hostId, onHostDisconnected, room, onViewerCountChanged]);
 
   return (
     <>
       {/* Host Video - Full Screen Background */}
       {hostVideoTrack ? (
-        <VideoTrack trackRef={hostVideoTrack} className="absolute inset-0 h-full w-full object-cover" />
+        <VideoTrack trackRef={hostVideoTrack} className="absolute inset-0 h-full w-full object-contain md:object-cover" />
       ) : hostAudioTrack ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-gradient-to-b from-zinc-900 to-black">
           <div className="flex size-[clamp(5rem,12vw,6rem)] items-center justify-center rounded-full border border-white/15 bg-white/10">
@@ -265,6 +270,8 @@ export default function LiveViewer({
   const announcementTimerRef = useRef(null);
   const reconnectAttemptsRef = useRef(0);
   const reconnectGenerationRef = useRef(0);
+  const hostStatusCheckRef = useRef(false);
+  const endedSessionHandledRef = useRef(false);
 
   const handleStageError = useCallback(error => {
     const message = error?.response?.data?.error || (error instanceof Error ? error.message : t('afterDarkUiStageStatusChangeFailed'));
@@ -288,6 +295,8 @@ export default function LiveViewer({
     setCaptionsEnabled(false);
     reconnectAttemptsRef.current = 0;
     reconnectGenerationRef.current += 1;
+    hostStatusCheckRef.current = false;
+    endedSessionHandledRef.current = false;
     if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
   }, [creator?.id, creator?.liveSession?.sessionId]);
 
@@ -358,6 +367,43 @@ export default function LiveViewer({
     tipAlertTimerRef.current = window.setTimeout(() => setTipAlert(null), 6500);
   }, []);
 
+  const closeEndedSession = useCallback(() => {
+    if (endedSessionHandledRef.current) return;
+    endedSessionHandledRef.current = true;
+    reconnectGenerationRef.current += 1;
+    if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
+    setConnectionEnded(true);
+    setJoinState('ended');
+    toast.info(t('afterDarkUiLiveSessionEnded'));
+    onClose?.();
+  }, [onClose, t]);
+
+  const verifyHostDeparture = useCallback(async () => {
+    if (hostStatusCheckRef.current) return;
+    hostStatusCheckRef.current = true;
+    try {
+      const sessionId = creator?.liveSession?.sessionId;
+      const creatorId = creator?.liveSession?.creatorId || creator?.liveSession?.creator_id || creator?.id;
+      if (!sessionId || !creatorId) throw new Error(t('afterDarkUiLiveSessionUnavailable'));
+
+      const response = await afterDarkService.getLiveSessions({ creator_id: creatorId });
+      const sessions = Array.isArray(response) ? response : response?.sessions;
+      if (!Array.isArray(sessions)) throw new Error(t('afterDarkUiLiveSessionUnavailable'));
+
+      const sessionIsActive = sessions.some(session => String(
+        session.id || session.sessionId || session.session_id || ''
+      ) === String(sessionId));
+      if (sessionIsActive) {
+        hostStatusCheckRef.current = false;
+      } else {
+        closeEndedSession();
+      }
+    } catch (error) {
+      hostStatusCheckRef.current = false;
+      toast.error(error?.response?.data?.error || (error instanceof Error ? error.message : t('afterDarkUiLiveConnectionLostRetry')));
+    }
+  }, [closeEndedSession, creator?.id, creator?.liveSession?.creatorId, creator?.liveSession?.creator_id, creator?.liveSession?.sessionId, t]);
+
   const handleConnected = useCallback(() => {
     reconnectGenerationRef.current += 1;
     if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
@@ -376,8 +422,12 @@ export default function LiveViewer({
     if (reason === DisconnectReason.ROOM_DELETED || reason === DisconnectReason.PARTICIPANT_REMOVED) {
       reconnectGenerationRef.current += 1;
       if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
-      setConnectionEnded(true);
-      setJoinState('ended');
+      if (reason === DisconnectReason.ROOM_DELETED) {
+        closeEndedSession();
+      } else {
+        setConnectionEnded(true);
+        setJoinState('ended');
+      }
       return;
     }
 
@@ -409,7 +459,7 @@ export default function LiveViewer({
         setJoinState('failed');
       }
     }, Math.min(1000 * (2 ** (attempt - 1)), 4000));
-  }, [creator?.liveSession?.sessionId, t]);
+  }, [closeEndedSession, creator?.liveSession?.sessionId, t]);
 
   const retryJoin = async () => {
     reconnectGenerationRef.current += 1;
@@ -564,7 +614,7 @@ export default function LiveViewer({
         <div className="relative flex h-full w-full flex-col items-center justify-center p-6">
           {/* Blurred Background */}
           <div className="absolute inset-0 bg-zinc-950">
-            <img src={creator.avatar} alt="" className="h-full w-full object-cover opacity-20 blur-2xl" />
+            {creator.avatar && <img src={creator.avatar} alt="" className="h-full w-full object-cover opacity-20 blur-2xl" />}
           </div>
           
           <button type="button" onClick={onClose} className="absolute right-4 top-4 z-10 rounded-full bg-white/10 p-2 text-white backdrop-blur-md hover:bg-white/20">
@@ -574,7 +624,12 @@ export default function LiveViewer({
           <div className="relative z-10 flex w-full max-w-sm flex-col items-center gap-6 rounded-3xl bg-black/60 p-6 backdrop-blur-xl border border-white/10 shadow-2xl">
             <div className="flex flex-col items-center gap-3 text-center">
               <div className="relative">
-                <img src={creator.avatar} alt="" className="size-[clamp(5rem,12vw,6rem)] rounded-full border-2 border-[var(--accent)] object-cover shadow-[0_0_20px_rgba(var(--accent-rgb),0.4)]" />
+                <AfterDarkAvatar
+                  src={creator.avatar}
+                  name={creator.name}
+                  className="size-[clamp(5rem,12vw,6rem)] rounded-full border-2 border-[var(--accent)] shadow-[0_0_20px_rgba(var(--accent-rgb),0.4)]"
+                  fallbackClassName="text-2xl"
+                />
                 <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[var(--accent)] px-2 py-0.5 text-[10px] font-bold text-[var(--text-on-accent)]">
                   LIVE NOW
                 </span>
@@ -676,6 +731,7 @@ export default function LiveViewer({
                 isMuted={isMuted}
                 onConnectionStateChanged={setConnectionState}
                 onViewerCountChanged={setViewerCount}
+                onHostDisconnected={verifyHostDeparture}
               />
               <ChatDataHandler onMessageReceived={handleIncomingDataMessage} />
               <LiveTipDataHandler onTipReceived={handleIncomingTip} />
@@ -775,7 +831,12 @@ export default function LiveViewer({
               {/* TOP OVERLAY: Creator Info & Stats */}
               <div className="absolute left-0 top-0 z-30 flex w-full items-start justify-between bg-gradient-to-b from-black/60 to-transparent p-4 pt-safe-top">
                 <div className="flex items-center gap-2 rounded-full bg-black/40 p-1 pr-4 backdrop-blur-md">
-                  <img src={creator.avatar} alt="" className="h-8 w-8 rounded-full border border-white/20 object-cover" />
+                  <AfterDarkAvatar
+                    src={creator.avatar}
+                    name={creator.name}
+                    className="h-8 w-8 rounded-full border border-white/20"
+                    fallbackClassName="text-[10px]"
+                  />
                   <div className="flex flex-col">
                     <span className="text-sm font-semibold text-white leading-tight">{creator.name}</span>
                     <span className="text-[10px] text-zinc-300 flex items-center gap-1">

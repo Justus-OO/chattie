@@ -16,6 +16,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { afterDarkService } from '../../api/afterdark.service';
 import { useAppDialogs } from '../../components/modals/useAppDialogs';
 import { useI18n } from '../../i18n';
+import AfterDarkAvatar from '../../components/afterdark/AfterDarkAvatar';
 
 // ============================================================================
 // DATA NORMALIZATION
@@ -26,7 +27,7 @@ const normalizeCreator = (creator, t) => ({
   standardProfileId: creator.standardProfileId || creator.user_id,
   name: creator.name || creator.display_name || creator.username || t('afterDarkUiCreator'),
   username: creator.username || creator.alias || 'creator',
-  avatar: creator.avatar || creator.avatar_url || 'https://via.placeholder.com/150',
+  avatar: creator.avatar || creator.avatar_url || '',
   cover: creator.cover || creator.cover_url || '',
   bio: creator.bio || t('afterDarkUiWelcomeExclusiveVault'),
   tier: creator.tier || creator.access_tier || 'Standard',
@@ -114,7 +115,7 @@ const TipModal = ({ isOpen, onClose, creator, onCheckout }) => {
         <div className="p-6 space-y-6 bg-black">
           <div className="flex items-center justify-between bg-zinc-950 border-2 border-zinc-800 p-3 rounded-none">
             <div className="flex items-center gap-3">
-              <img src={creator.avatar} alt={creator.name} className="w-12 h-12 object-cover border-2 border-zinc-700 rounded-none" />
+              <AfterDarkAvatar src={creator.avatar} name={creator.name} className="h-12 w-12 border-2 border-zinc-700" />
               <div>
                 <p className="text-xs font-bold text-white uppercase tracking-widest">@{creator.username}</p>
                 <p className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest mt-0.5">{t('afterDarkUiDirectCreatorSupport')}</p>
@@ -232,7 +233,7 @@ const SubscribeModal = ({ isOpen, onClose, creator, balance, onCheckoutFallback 
         
         <div className="p-6 space-y-6 bg-black">
           <div className="flex items-center gap-4 border-2 border-zinc-800 bg-zinc-950 p-4 rounded-none">
-            <img src={creator.avatar} alt={creator.name} className="size-[clamp(3.5rem,8vw,4.5rem)] object-cover border-2 border-yellow-400 shrink-0 rounded-none" />
+            <AfterDarkAvatar src={creator.avatar} name={creator.name} className="size-[clamp(3.5rem,8vw,4.5rem)] border-2 border-yellow-400" />
             <div>
               <h3 className="text-base font-bold text-white uppercase tracking-widest">{creator.name}</h3>
               <p className="text-sm font-bold text-yellow-400 uppercase tracking-widest mt-0.5">
@@ -968,10 +969,11 @@ export default function AfterDarkCreatorProfile() {
           {/* Floating Avatar & Primary Actions */}
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 -mt-14 md:-mt-16 mb-6">
             <div className="relative shrink-0">
-              <img 
-                src={creator.avatar} 
-                alt={creator.name} 
-                className="size-[clamp(6rem,13vw,9rem)] object-cover border-2 border-zinc-600 bg-black rounded-none"
+              <AfterDarkAvatar
+                src={creator.avatar}
+                name={creator.name}
+                className="size-[clamp(6rem,13vw,9rem)] border-2 border-zinc-600"
+                fallbackClassName="text-3xl"
               />
               {creator.isOnline && (
                 <div className="absolute bottom-2 right-2 px-1.5 py-0.5 bg-black border-2 border-green-500 text-[8px] font-bold text-green-500 uppercase tracking-widest rounded-none">
@@ -1228,11 +1230,17 @@ export default function AfterDarkCreatorProfile() {
                   return (
                     <div key={post.id} className="bg-black border-2 border-zinc-800 flex flex-col rounded-none group">
                       <div className="relative aspect-square bg-zinc-950 border-b-2 border-zinc-800 overflow-hidden">
-                        <img
-                          src={post.mediaUrl || 'https://via.placeholder.com/400'}
-                          alt={post.caption}
-                          className={`w-full h-full object-cover transition-all ${locked ? 'blur-xl scale-110 brightness-50' : ''}`}
-                        />
+                        {post.mediaUrl ? (
+                          <img
+                            src={post.mediaUrl}
+                            alt={post.caption}
+                            className={`w-full h-full object-cover transition-all ${locked ? 'blur-xl scale-110 brightness-50' : ''}`}
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                            <Camera className="h-8 w-8" aria-hidden="true" />
+                          </div>
+                        )}
                         <div className="absolute top-2 left-2 flex gap-1.5">
                           <span className="px-2 py-0.5 bg-black border-2 border-zinc-700 text-[9px] font-bold uppercase tracking-widest text-white">
                             {post.mediaType}
