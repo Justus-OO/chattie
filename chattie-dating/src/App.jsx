@@ -5,6 +5,8 @@ import { Globe, SunMedium, Moon, MoreHorizontal, X } from 'lucide-react';
 import { useAppStore } from './store/useAppStore';
 import { useI18n } from './i18n';
 import { settingsService } from './api/settings.service';
+import { WEBSOCKET_URL } from './config/backend';
+import { playNotificationSound } from './utils/sounds';
 import { DialogProvider } from './components/modals/DialogProvider';
 import SeoMetadata from './components/SeoMetadata';
 import ChattieLoader from './components/ChattieLoader';
@@ -83,6 +85,7 @@ export default function App() {
   const theme = useAppStore((state) => state.userPreferences.theme);
   const updatePreferences = useAppStore((state) => state.updatePreferences);
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
+  const appToken = useAppStore((state) => state.token || '');
   const { locale, language, languages, setLanguage, t } = useI18n();
   const languagePreferenceSyncAttempted = useRef(false);
   const languageSelectionVersion = useRef(0);
@@ -93,6 +96,109 @@ export default function App() {
     document.documentElement.style.colorScheme = theme;
     document.documentElement.lang = locale;
   }, [theme, locale]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !appToken) return undefined;
+    let active = true;
+    let socket;
+    let reconnectTimer;
+    let reconnectAttempts = 0;
+    const token = appToken.replace(/^Bearer\s+/, '');
+
+    const scheduleReconnect = () => {
+      if (!active) return;
+      reconnectAttempts += 1;
+      reconnectTimer = window.setTimeout(
+        connect,
+        Math.min(1000 * (2 ** Math.min(reconnectAttempts, 5)), 30000),
+      );
+    };
+
+    function connect() {
+      if (!active) return;
+      const url = new URL(WEBSOCKET_URL);
+      url.searchParams.set('token', token);
+      try {
+        socket = new WebSocket(url.toString());
+      } catch (error) {
+        console.warn('Could not connect to notification updates.', error);
+        scheduleReconnect();
+        return;
+      }
+      socket.onopen = () => { reconnectAttempts = 0; };
+      socket.onmessage = event => {
+        try {
+          const incoming = JSON.parse(event.data);
+          const notification = incoming?.data;
+          if (notification?.notification_id || (notification?.id && notification?.title)) {
+            playNotificationSound();
+          }
+        } catch (error) {
+          console.error('Could not parse a notification event:', error);
+        }
+      };
+      socket.onclose = () => {
+        if (active) scheduleReconnect();
+      };
+      socket.onerror = () => socket?.close();
+    }
+
+    connect();
+    return () => {
+      active = false;
+      window.clearTimeout(reconnectTimer);
+      socket?.close(1000, 'Notification listener stopped');
+    };
+  }, [appToken, isAuthenticated]);
+
+  useEffect(() => {
+    const body = document.body;
+    const scrollPositions = new WeakMap();
+    let showTimer;
+    const hasEditableFocus = () => {
+      const activeElement = document.activeElement;
+      return activeElement instanceof HTMLElement &&
+        (activeElement.matches('input, textarea, select') || activeElement.isContentEditable);
+    };
+    const setActionsHidden = hidden => {
+      if (hidden || hasEditableFocus()) body.dataset.globalActionsHidden = 'true';
+      else delete body.dataset.globalActionsHidden;
+    };
+    const onScroll = event => {
+      const target = event.target;
+      if (!target || (typeof target !== 'object' && typeof target !== 'function')) return;
+      const position = target === document || target === window
+        ? window.scrollY
+        : target.scrollTop;
+      const previous = scrollPositions.get(target);
+      if (typeof previous === 'number' && Math.abs(position - previous) > 2) {
+        setActionsHidden(position > previous);
+      }
+      scrollPositions.set(target, position);
+      window.clearTimeout(showTimer);
+      showTimer = window.setTimeout(() => setActionsHidden(false), 1200);
+    };
+    const onFocusIn = event => {
+      const target = event.target;
+      if (target instanceof HTMLElement &&
+        (target.matches('input, textarea, select') || target.isContentEditable)) {
+        setActionsHidden(true);
+      }
+    };
+    const onFocusOut = () => {
+      window.requestAnimationFrame(() => setActionsHidden(false));
+    };
+    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+    return () => {
+      window.clearTimeout(showTimer);
+      document.removeEventListener('scroll', onScroll, true);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+      delete body.dataset.globalActionsHidden;
+    };
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated) {

@@ -20,6 +20,7 @@ import { MediaVaultModal, DeleteConfirmModal, BlockUserModal } from '../../compo
 import { useI18n } from '../../i18n';
 import { WEBSOCKET_URL } from '../../config/backend';
 import { usePremiumStatus } from '../../hooks/usePremiumStatus';
+import { playCallRingtone as playRingtone, stopCallRingtone as stopRingtone } from '../../utils/sounds';
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
 const PrivateInboxCall = lazy(() => import('../../components/chat/PrivateInboxCall'));
@@ -105,10 +106,7 @@ export default function PrivateInbox() {
   const notificationReconnectAttempts = useRef(0);
   const notificationIntentionalClose = useRef(false);
 
-  const ringtoneCtxRef = useRef(null);
-  const ringtonePlayingRef = useRef(false);
   const audioCtxRef = useRef(null);
-  const [ringtoneProfile, setRingtoneProfile] = useState('sweet'); 
   const [micGain, setMicGain] = useState(1.0);
   const [micEnabled, setMicEnabled] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
@@ -920,7 +918,7 @@ export default function PrivateInbox() {
   }, [isInCall, callStartedAt]);
 
   useEffect(() => {
-    if (incomingCallData) playRingtone(ringtoneProfile);
+    if (incomingCallData) playRingtone();
     else stopRingtone();
     return () => stopRingtone();
   }, [incomingCallData]);
@@ -931,13 +929,6 @@ export default function PrivateInbox() {
       setIncomingCallData(null);
     }
   }, [isInCall]);
-
-  useEffect(() => {
-    if (incomingCallData) {
-      stopRingtone();
-      playRingtone(ringtoneProfile);
-    }
-  }, [ringtoneProfile]);
 
   // ============================================================================
   // CALL HANDLERS
@@ -1150,67 +1141,6 @@ export default function PrivateInbox() {
   const reconnectCall = (mode = 'audio') => {
     if (!activeChat?.id) return;
     startCall(mode);
-  };
-
-  const playRingtone = (profile = 'sweet') => {
-    if (ringtonePlayingRef.current) return;
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
-      const master = ctx.createGain();
-      master.gain.value = 1.0;
-      master.connect(ctx.destination);
-
-      const scheduleMotif = () => {
-        const now = ctx.currentTime;
-        const playNote = (freq, offset, dur = 0.16, type = 'triangle', vol = 0.05) => {
-          const osc = ctx.createOscillator();
-          const g = ctx.createGain();
-          osc.type = type;
-          osc.frequency.value = freq;
-          const start = now + offset;
-          g.gain.setValueAtTime(0.0001, start);
-          g.gain.exponentialRampToValueAtTime(vol, start + 0.02);
-          g.gain.exponentialRampToValueAtTime(0.0001, start + dur - 0.02);
-          osc.connect(g);
-          g.connect(master);
-          osc.start(start);
-          osc.stop(start + dur + 0.02);
-        };
-
-        if (profile === 'soft') {
-          playNote(660, 0, 0.22, 'sine', 0.04);
-          playNote(880, 0.32, 0.18, 'sine', 0.035);
-        } else if (profile === 'classic') {
-          playNote(880, 0, 0.14, 'square', 0.06);
-          playNote(659, 0.18, 0.14, 'square', 0.06);
-          playNote(880, 0.36, 0.14, 'square', 0.06);
-        } else {
-          playNote(880, 0, 0.18, 'triangle', 0.055);
-          playNote(660, 0.22, 0.18, 'triangle', 0.05);
-          playNote(990, 0.46, 0.16, 'triangle', 0.045);
-        }
-      };
-
-      const intervalMs = profile === 'soft' ? 1400 : (profile === 'classic' ? 1000 : 1200);
-      scheduleMotif();
-      const interval = setInterval(scheduleMotif, intervalMs);
-
-      ringtoneCtxRef.current = { ctx, master, interval };
-      ringtonePlayingRef.current = true;
-    } catch (e) {}
-  };
-
-  const stopRingtone = () => {
-    try {
-      if (!ringtonePlayingRef.current || !ringtoneCtxRef.current) return;
-      const { ctx, interval } = ringtoneCtxRef.current;
-      try { clearInterval(interval); } catch (e) {}
-      try { ctx.close(); } catch (e) {}
-    } finally {
-      ringtoneCtxRef.current = null;
-      ringtonePlayingRef.current = false;
-    }
   };
 
   const ensureAudioPlayback = async () => {

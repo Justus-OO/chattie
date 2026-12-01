@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE ad_viewer_profiles
+    ADD COLUMN IF NOT EXISTS hide_identity_in_chat BOOLEAN NOT NULL DEFAULT FALSE;
+
+COMMIT;

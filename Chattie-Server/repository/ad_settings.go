@@ -118,6 +118,22 @@ func (r *ADSettingsRepository) UpsertCreatorSettings(ctx context.Context, settin
 	if err != nil {
 		return err
 	}
+	if settings.HideIdentityInChat != nil {
+		alias, err := generateRandomAlias()
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO ad_viewer_profiles (user_id, alias, hide_identity_in_chat, created_at, updated_at)
+			VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+			ON CONFLICT (user_id) DO UPDATE SET
+				hide_identity_in_chat = EXCLUDED.hide_identity_in_chat,
+				updated_at = CURRENT_TIMESTAMP
+		`, settings.UserID, alias, *settings.HideIdentityInChat)
+		if err != nil {
+			return err
+		}
+	}
 	if settings.Paused != nil {
 		status := "active"
 		if *settings.Paused {
@@ -166,21 +182,30 @@ func (r *ADSettingsRepository) GetSettings(ctx context.Context, userID string) (
 			COALESCE(s.notification_push, '{"subs":true,"tips":true,"messages":true,"mentions":true}'::jsonb)::text,
 			COALESCE(s.default_ppv_cents, 0),
 			COALESCE(s.auto_withdraw, FALSE),
-			COALESCE(s.withdraw_threshold_cents, 0)
+			COALESCE(s.withdraw_threshold_cents, 0),
+			COALESCE(viewer.alias, ''),
+			COALESCE(viewer.hide_identity_in_chat, FALSE),
+			COALESCE(NULLIF(BTRIM(pp.display_name), ''), NULLIF(BTRIM(up.display_name), ''),
+				NULLIF(BTRIM(u.username), ''), 'After Dark member')
 		FROM users u
 		LEFT JOIN performer_profiles pp ON pp.user_id = u.id
 		LEFT JOIN ad_creator_settings s ON s.user_id = u.id
+		LEFT JOIN user_profiles up ON up.user_id = u.id
+		LEFT JOIN ad_viewer_profiles viewer ON viewer.user_id = u.id
 		WHERE u.id = $1
 	`
 
 	var watermarkEnabled, isPaused, geoBlockEnabled bool
 	var settingsShowExplicit, settingsDiscoverable, autoWithdraw bool
 	var dmControl, blockedRegions, watermarkText, notificationEmail, notificationPush string
+	var chatAlias, chatDisplayName string
+	var hideIdentityInChat bool
 	var defaultPPVCents, withdrawThresholdCents int64
 	err := r.DB.QueryRowContext(ctx, query, userID).Scan(
 		&watermarkEnabled, &isPaused, &dmControl, &geoBlockEnabled, &blockedRegions,
 		&watermarkText, &settingsShowExplicit, &settingsDiscoverable,
 		&notificationEmail, &notificationPush, &defaultPPVCents, &autoWithdraw, &withdrawThresholdCents,
+		&chatAlias, &hideIdentityInChat, &chatDisplayName,
 	)
 
 	if err != nil {
@@ -201,6 +226,9 @@ func (r *ADSettingsRepository) GetSettings(ctx context.Context, userID string) (
 		"default_ppv":           float64(defaultPPVCents) / 100,
 		"auto_withdraw":         autoWithdraw,
 		"withdraw_threshold":    float64(withdrawThresholdCents) / 100,
+		"chat_alias":            chatAlias,
+		"chat_display_name":     chatDisplayName,
+		"hide_identity_in_chat": hideIdentityInChat,
 	}, nil
 }
 

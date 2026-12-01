@@ -3,12 +3,13 @@ package models
 import "time"
 
 type ADViewerProfile struct {
-	UserID            string     `json:"user_id"`
-	Alias             string     `json:"alias"`
-	ExplicitConsentAt *time.Time `json:"explicit_consent_at"`
-	AgeVerifiedAt     *time.Time `json:"age_verified_at"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
+	UserID             string     `json:"user_id"`
+	Alias              string     `json:"alias"`
+	HideIdentityInChat bool       `json:"hide_identity_in_chat"`
+	ExplicitConsentAt  *time.Time `json:"explicit_consent_at"`
+	AgeVerifiedAt      *time.Time `json:"age_verified_at"`
+	CreatedAt          time.Time  `json:"created_at"`
+	UpdatedAt          time.Time  `json:"updated_at"`
 }
 
 type PerformerProfile struct {

@@ -62,6 +62,7 @@ import { ChattieService } from '../../api/chattie.service';
 import { useI18n } from '../../i18n';
 import { LIVEKIT_URL, WEBSOCKET_URL } from '../../config/backend';
 import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
+import { playCallRingtone as playRingtone, stopCallRingtone as stopRingtone } from '../../utils/sounds';
 
 // --- Helper to Parse Quoted Replies ---
 const parseMessageContent = (rawText) => {
@@ -243,8 +244,6 @@ export default function LiveRoom() {
   const activePrivateCallRoomRef = useRef('');
   const incomingPrivateCallRef = useRef(incomingCallData);
   incomingPrivateCallRef.current = incomingCallData;
-  const ringtoneCtxRef = useRef(null);
-  const ringtonePlayingRef = useRef(false);
 
   // --- UI TOGGLES ---
   const [showSidebar, setShowSidebar] = useState(false);
@@ -260,7 +259,6 @@ export default function LiveRoom() {
   const fileInputRef = useRef(null);
 
   // --- CALL AUDIO ---
-  const [ringtoneProfile, setRingtoneProfile] = useState('sweet');
 
   const participantsForSidebar = roomParticipants;
   const onlineCount = participantsForSidebar.filter((p) => (p.status || '').toLowerCase() === 'online').length;
@@ -597,6 +595,10 @@ export default function LiveRoom() {
       nws.onmessage = (ev) => {
         try {
           const incoming = JSON.parse(ev.data);
+          if (String(incoming.room_id || '').startsWith('ad_call_') &&
+            ['incoming_call', 'call_answered', 'call_rejected', 'call_cancelled', 'call_ended'].includes(incoming.type)) {
+            return;
+          }
           if (incoming.type === 'ROOM_ACCESS_APPROVED' && incoming.data?.room_id === roomId) {
             setMembershipStatus('member');
             chatService.getRoomAdminDetails(roomId).then((details) => {
@@ -676,10 +678,10 @@ export default function LiveRoom() {
   }, [appToken, roomId, navigate, currentUser?.id]);
 
   useEffect(() => {
-    if (incomingCallData) playRingtone(ringtoneProfile);
+    if (incomingCallData) playRingtone();
     else stopRingtone();
     return () => stopRingtone();
-  }, [incomingCallData, ringtoneProfile]);
+  }, [incomingCallData]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -1117,51 +1119,6 @@ export default function LiveRoom() {
       console.error('Could not confirm the connected private call:', error);
       toast.error(error.message || t('privateCallJoinFailed'));
       endPrivateCall();
-    }
-  };
-
-  const playRingtone = (profile = 'sweet') => {
-    if (ringtonePlayingRef.current) return;
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
-      const master = ctx.createGain();
-      master.gain.value = 1.0;
-      master.connect(ctx.destination);
-      const scheduleMotif = () => {
-        const now = ctx.currentTime;
-        const playNote = (freq, offset, dur = 0.16, type = 'triangle', vol = 0.05) => {
-          const osc = ctx.createOscillator();
-          const g = ctx.createGain();
-          osc.type = type; osc.frequency.value = freq;
-          const start = now + offset;
-          g.gain.setValueAtTime(0.0001, start);
-          g.gain.exponentialRampToValueAtTime(vol, start + 0.02);
-          g.gain.exponentialRampToValueAtTime(0.0001, start + dur - 0.02);
-          osc.connect(g); g.connect(master);
-          osc.start(start); osc.stop(start + dur + 0.02);
-        };
-        if (profile === 'soft') { playNote(660, 0, 0.22, 'sine', 0.04); playNote(880, 0.32, 0.18, 'sine', 0.035); } 
-        else if (profile === 'classic') { playNote(880, 0, 0.14, 'square', 0.06); playNote(659, 0.18, 0.14, 'square', 0.06); playNote(880, 0.36, 0.14, 'square', 0.06); } 
-        else { playNote(880, 0, 0.18, 'triangle', 0.055); playNote(660, 0.22, 0.18, 'triangle', 0.05); playNote(990, 0.46, 0.16, 'triangle', 0.045); }
-      };
-      const intervalMs = profile === 'soft' ? 1400 : (profile === 'classic' ? 1000 : 1200);
-      scheduleMotif();
-      const interval = setInterval(scheduleMotif, intervalMs);
-      ringtoneCtxRef.current = { ctx, master, interval };
-      ringtonePlayingRef.current = true;
-    } catch (e) {}
-  };
-  
-  const stopRingtone = () => {
-    try {
-      if (!ringtonePlayingRef.current || !ringtoneCtxRef.current) return;
-      const { ctx, interval } = ringtoneCtxRef.current;
-      try { clearInterval(interval); } catch (e) {}
-      try { ctx.close(); } catch (e) {}
-    } finally {
-      ringtoneCtxRef.current = null;
-      ringtonePlayingRef.current = false;
     }
   };
 

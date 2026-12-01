@@ -28,6 +28,13 @@ export default function SupportPage() {
   const shouldScrollToBottomRef = useRef(false);
   messagesRef.current = messages;
 
+  useEffect(() => {
+    document.body.dataset.globalActionsSuppressed = 'true';
+    return () => {
+      delete document.body.dataset.globalActionsSuppressed;
+    };
+  }, []);
+
   const refreshTickets = useCallback(async () => {
     try {
       const data = await supportService.listTickets();

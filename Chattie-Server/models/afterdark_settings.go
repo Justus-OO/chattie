@@ -19,6 +19,7 @@ type ADCreatorSettings struct {
 	DefaultPPV          *float64        `json:"default_ppv"`
 	AutoWithdraw        *bool           `json:"auto_withdraw"`
 	WithdrawThreshold   *float64        `json:"withdraw_threshold"`
+	HideIdentityInChat  *bool           `json:"hide_identity_in_chat"`
 	Paused              *bool           `json:"paused"`
 	UpdatedAt           time.Time       `json:"updated_at"`
 }

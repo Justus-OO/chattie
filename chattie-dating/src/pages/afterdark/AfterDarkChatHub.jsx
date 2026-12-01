@@ -15,6 +15,7 @@ import { afterDarkService } from '../../api/afterdark.service';
 import { useI18n } from '../../i18n';
 import { LIVEKIT_URL, WEBSOCKET_URL } from '../../config/backend';
 import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
+import { playCallRingtone, stopCallRingtone } from '../../utils/sounds';
 
 const CALL_REACTIONS = ['❤️', '👍', '😂', '🔥', '😮', '🙏'];
 const getAfterDarkCallRoomId = (firstUserId, secondUserId) =>
@@ -41,6 +42,7 @@ const normalizeConversation = conversation => {
       : null,
     blockedByMe: Boolean(conversation.blocked_by_me),
     blockedMe: Boolean(conversation.blocked_me),
+    unreadCount: Number(conversation.unread_count || conversation.unreadCount || 0),
   };
 };
 
@@ -81,7 +83,7 @@ const mergeMessages = (currentMessages, incomingMessages) => {
   );
 };
 
-function MessageBubble({ message, isMine, revealExplicitByDefault, fontSize, theme, replyPreview, onReply, onPin, onReact, pinning }) {
+function MessageBubble({ message, isMine, revealExplicitByDefault, fontSize, theme, replyPreview, onReply, onPin, onReact, onImageClick, pinning }) {
   const { t } = useI18n();
   const [revealed, setRevealed] = useState(!message.isExplicit || revealExplicitByDefault);
   const hasMedia = Boolean(message.media?.url || message.media?.dataUrl);
@@ -109,7 +111,15 @@ function MessageBubble({ message, isMine, revealExplicitByDefault, fontSize, the
             {message.media.type === 'video' || message.media.type?.startsWith('video/') ? (
               <video src={message.media.url || message.media.dataUrl} controls={revealed} className={`max-h-[65dvh] max-w-full ${!revealed ? 'blur-xl' : ''}`} />
             ) : (
-              <img src={message.media.url || message.media.dataUrl} alt={message.media.name || t('afterDarkUiSharedMedia')} className={`max-h-[65dvh] max-w-full object-contain ${!revealed ? 'blur-xl' : ''}`} />
+              <button
+                type="button"
+                disabled={!revealed}
+                onClick={() => onImageClick(message.media.url || message.media.dataUrl)}
+                aria-label={t('afterDarkUiViewImageFullSize')}
+                className="block cursor-zoom-in disabled:cursor-default"
+              >
+                <img src={message.media.url || message.media.dataUrl} alt={message.media.name || t('afterDarkUiSharedMedia')} className={`max-h-[65dvh] max-w-full object-contain ${!revealed ? 'blur-xl' : ''}`} />
+              </button>
             )}
             {!revealed && <button type="button" onClick={() => setRevealed(true)} className="absolute inset-0" aria-label={t('afterDarkUiRevealExplicitMedia')} />}
           </div>
@@ -204,6 +214,9 @@ export default function AfterDarkChatHub() {
   const [revealExplicitByDefault, setRevealExplicitByDefault] = useState(false);
   const [showChatSettings, setShowChatSettings] = useState(false);
   const [chatPreferences, setChatPreferences] = useState({ theme: 'midnight', fontSize: 'normal', enterToSend: true });
+  const [chatIdentity, setChatIdentity] = useState({ alias: '', displayName: '', hideIdentity: false });
+  const [isSavingIdentity, setIsSavingIdentity] = useState(false);
+  const [previewImage, setPreviewImage] = useState('');
   const [replyingTo, setReplyingTo] = useState(null);
   const [pinningMessageId, setPinningMessageId] = useState('');
   const [isConnectingCall, setIsConnectingCall] = useState(false);
@@ -224,6 +237,8 @@ export default function AfterDarkChatHub() {
   const selectedIdRef = useRef(selectedId);
   const currentUserIdRef = useRef(currentUserId);
   const contactsRef = useRef(contacts);
+  const contactRefreshRef = useRef(null);
+  const isRefreshingContactsRef = useRef(false);
   const incomingCallRef = useRef(incomingCall);
   const outgoingCallRef = useRef(outgoingCall);
   const callRoomIdRef = useRef('');
@@ -258,6 +273,9 @@ export default function AfterDarkChatHub() {
   const selectedCreator = isCreator ? null : selectedContact || (routeCreator?.id === selectedId ? routeCreator : null);
   const selectedName = selectedContact?.name;
   const selectedAvatar = selectedContact?.avatar;
+  const callDisplayName = chatIdentity.hideIdentity
+    ? chatIdentity.alias || 'After Dark member'
+    : chatIdentity.displayName || currentUserName || 'After Dark member';
   const hasChatAccess = Boolean(selectedContact?.hasAccess);
   const isBlocked = Boolean(selectedContact?.blockedByMe || selectedContact?.blockedMe);
   const fontSizeClass = { small: 'text-xs', normal: 'text-sm', large: 'text-base' }[chatPreferences.fontSize] || 'text-sm';
@@ -268,6 +286,37 @@ export default function AfterDarkChatHub() {
   }[chatPreferences.theme] || { page: 'var(--app-bg)', panel: 'var(--surface)', mine: 'var(--accent-soft)', other: 'var(--surface-strong)', text: 'var(--text-primary)' };
   const filteredContacts = contacts.filter(contact => contact.name.toLowerCase().includes(search.trim().toLowerCase()));
   const latestMessage = contact => contact.lastMessage;
+
+  const refreshConversationList = useCallback(async () => {
+    if (isRefreshingContactsRef.current) return;
+    isRefreshingContactsRef.current = true;
+    try {
+      const response = await afterDarkService.getConversations();
+      const records = Array.isArray(response)
+        ? response
+        : response?.conversations || response?.items || [];
+      if (!Array.isArray(records)) throw new Error(t('afterDarkUiConversationListInvalid'));
+      const normalized = records.map(normalizeConversation);
+      if (routeCreator && !normalized.some(contact => contact.id === routeCreator.id)) {
+        normalized.unshift(routeCreator);
+      }
+      setContacts(current => {
+        const previousById = new Map(current.map(contact => [contact.id, contact]));
+        return normalized.map(contact => {
+          const previous = previousById.get(contact.id);
+          return {
+            ...previous,
+            ...contact,
+            conversationId: contact.conversationId || previous?.conversationId,
+            lastMessage: contact.lastMessage || previous?.lastMessage || null,
+          };
+        });
+      });
+    } finally {
+      isRefreshingContactsRef.current = false;
+    }
+  }, [routeCreator, t]);
+  contactRefreshRef.current = refreshConversationList;
 
   const openConversation = useCallback(async contact => {
     setIsLoadingMessages(true);
@@ -289,6 +338,7 @@ export default function AfterDarkChatHub() {
         hasAccess: thread.has_access ?? item.hasAccess,
         dmControl: thread.dm_control || item.dmControl,
         chatPriceCents: Number(thread.chat_price_cents || item.chatPriceCents || 1000),
+        unreadCount: 0,
       } : item));
       await afterDarkService.markConversationRead(id);
     } catch (error) {
@@ -317,6 +367,11 @@ export default function AfterDarkChatHub() {
       setContacts(normalized);
       const settings = settingsResponse?.settings || settingsResponse || {};
       setRevealExplicitByDefault(Boolean(settings.show_explicit_content ?? settings.showExplicitContent));
+      setChatIdentity({
+        alias: settings.chat_alias || '',
+        displayName: settings.chat_display_name || '',
+        hideIdentity: Boolean(settings.hide_identity_in_chat),
+      });
     }).catch(error => {
       if (active) setLoadError(error?.response?.data?.error || (error instanceof Error ? error.message : t('afterDarkUiConversationsLoadFailed')));
     }).finally(() => {
@@ -324,6 +379,27 @@ export default function AfterDarkChatHub() {
     });
     return () => { active = false; };
   }, [routeCreator, searchParams, t]);
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.visibilityState !== 'visible') return;
+      void refreshConversationList().catch(error => {
+        console.warn('Could not refresh the After Dark conversation list.', error);
+      });
+    };
+    const timer = window.setInterval(refresh, 12000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [refreshConversationList]);
+
+  useEffect(() => {
+    if (incomingCall) playCallRingtone();
+    else stopCallRingtone();
+    return () => stopCallRingtone();
+  }, [incomingCall]);
 
   useEffect(() => {
     const preferenceKey = `afterdark-chat-preferences:${currentUserId || 'guest'}`;
@@ -360,6 +436,9 @@ export default function AfterDarkChatHub() {
           const normalized = records.filter(hasRenderableMessage).map(message => normalizeMessage(message, currentUserId)).reverse();
           setMessages(current => mergeMessages(current, normalized));
           await afterDarkService.markConversationRead(conversationId);
+          setContacts(current => current.map(contact => contact.conversationId === conversationId
+            ? { ...contact, unreadCount: 0 }
+            : contact));
         }
       } catch (error) {
         if (active) setLoadError(error?.response?.data?.error || t('afterDarkUiConversationLoadFailed'));
@@ -466,6 +545,20 @@ export default function AfterDarkChatHub() {
     if (!isCreator) navigate(`/afterdark/chats?creator=${encodeURIComponent(contact.id)}`, { replace: true, state: { creator: contact } });
   };
 
+  const handleIdentityPrivacyChange = async event => {
+    const hideIdentity = event.target.checked;
+    setIsSavingIdentity(true);
+    try {
+      await afterDarkService.updateSettings({ hide_identity_in_chat: hideIdentity });
+      setChatIdentity(current => ({ ...current, hideIdentity }));
+      toast.success(t('afterDarkUiIdentityPreferenceSaved'));
+    } catch (error) {
+      toast.error(error?.response?.data?.error || t('afterDarkUiIdentityPreferenceSaveFailed'));
+    } finally {
+      setIsSavingIdentity(false);
+    }
+  };
+
   const handleAttachment = async event => {
     const file = event.target.files?.[0];
     event.target.value = '';
@@ -506,7 +599,7 @@ export default function AfterDarkChatHub() {
       });
       const sentMessage = normalizeMessage(message, currentUserId);
       setMessages(current => mergeMessages(current, [sentMessage]));
-      setContacts(current => current.map(contact => contact.id === selectedId ? { ...contact, lastMessage: sentMessage } : contact));
+      setContacts(current => current.map(contact => contact.id === selectedId ? { ...contact, lastMessage: sentMessage, unreadCount: 0 } : contact));
       setDraft('');
       setAttachment(null);
       setIsExplicit(false);
@@ -629,7 +722,7 @@ export default function AfterDarkChatHub() {
         return;
       }
       const knownContact = contactsRef.current.find(contact => contact.id === callerId);
-      const callerName = incoming.from_name || knownContact?.name || 'After Dark member';
+      const callerName = knownContact?.name || 'After Dark member';
       const call = {
         fromId: callerId,
         fromName: callerName,
@@ -718,6 +811,11 @@ export default function AfterDarkChatHub() {
       socket.onmessage = event => {
         try {
           const incoming = JSON.parse(event.data);
+          if (incoming.type === 'ad_message') {
+            void contactRefreshRef.current?.().catch(error => {
+              console.warn('Could not refresh After Dark conversations after a message.', error);
+            });
+          }
           if (['incoming_call', 'call_answered', 'call_rejected', 'call_ended', 'call_cancelled'].includes(incoming.type)) {
             callSignalHandlerRef.current?.(incoming);
           }
@@ -746,7 +844,7 @@ export default function AfterDarkChatHub() {
     setIsConnectingCall(true);
     setCallMode(mode);
     try {
-      const response = await afterDarkService.getConversationCallToken(conversationId, currentUserName || 'After Dark member');
+      const response = await afterDarkService.getConversationCallToken(conversationId, callDisplayName);
       const targetId = response?.target_user_id || selectedContact.id;
       if (!response?.token || response.room_id !== getAfterDarkCallRoomId(currentUserId, targetId)) {
         throw new Error(t('afterDarkUiCallTokenMismatch'));
@@ -768,7 +866,7 @@ export default function AfterDarkChatHub() {
       await sendCallSignal('incoming_call', pending.targetId, {
         room_id: pending.roomId,
         conversation_id: conversationId,
-        from_name: currentUserName || 'After Dark member',
+        from_name: callDisplayName,
         mode,
       });
       void recordCallEvent(conversationId, 'started', mode)
@@ -797,7 +895,7 @@ export default function AfterDarkChatHub() {
     if (!call || isConnectingCall) return;
     setIsConnectingCall(true);
     try {
-      const response = await afterDarkService.getConversationCallToken(call.conversationId, currentUserName || 'After Dark member');
+      const response = await afterDarkService.getConversationCallToken(call.conversationId, callDisplayName);
       if (!response?.token || response.room_id !== call.roomId) {
         throw new Error(t('afterDarkUiIncomingCallTokenMismatch'));
       }
@@ -953,14 +1051,18 @@ export default function AfterDarkChatHub() {
               const isSelected = selectedId === contact.id;
               return (
                 <button key={contact.id} type="button" onClick={() => handleSelectContact(contact)} className={`flex w-full items-center gap-3 border-b-2 border-zinc-900 px-4 py-3.5 text-left transition-colors hover:bg-zinc-950 ${isSelected ? 'bg-zinc-950' : 'bg-black'}`}>
-                  <div className="relative shrink-0">
-                    <img src={contact.avatar} alt="" className="h-12 w-12 border-2 border-zinc-700 bg-zinc-950 object-cover" />
+                  <div className="relative flex h-12 w-12 shrink-0 items-center justify-center border-2 border-zinc-700 bg-zinc-950 text-sm font-black text-zinc-500">
+                    <span aria-hidden="true">{contact.name?.charAt(0)?.toUpperCase() || '?'}</span>
+                    {contact.avatar && <img src={contact.avatar} alt="" onError={event => event.currentTarget.remove()} className="absolute inset-0 h-full w-full object-cover" />}
                     {contact.online && <span className="absolute bottom-0 right-0 h-3 w-3 border-2 border-black bg-white" />}
                   </div>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-2">
                       <span className="truncate text-sm font-semibold text-white">{contact.name}</span>
-                      <span className="shrink-0 text-[10px] text-zinc-600">{last?.created_at || last?.createdAt ? new Date(last.created_at || last.createdAt).toLocaleDateString() : ''}</span>
+                      <span className="flex shrink-0 items-center gap-2">
+                        {last?.created_at || last?.createdAt ? <span className="text-[10px] text-zinc-600">{new Date(last.created_at || last.createdAt).toLocaleDateString()}</span> : null}
+                        {contact.unreadCount > 0 && <span title={t('afterDarkUiUnreadMessages', { count: contact.unreadCount })} className="flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-400 px-1 text-[9px] font-black text-black">{contact.unreadCount > 99 ? '99+' : contact.unreadCount}</span>}
+                      </span>
                     </span>
                     <span className="mt-1 block truncate text-xs text-zinc-500">{last ? `${last.isMine || last.is_mine ? `${t('afterDarkUiYou')}: ` : ''}${last.text || last.content || t('afterDarkUiSharedMedia')}` : t('afterDarkUiStartConversation')}</span>
                   </span>
@@ -977,7 +1079,10 @@ export default function AfterDarkChatHub() {
             <>
               <header className="flex shrink-0 items-center gap-3 border-b-2 border-zinc-800 px-4 py-3 md:px-6" style={{ backgroundColor: themeStyle.panel }}>
                 <button type="button" onClick={() => { setSelectedId(''); navigate('/afterdark/chats', { replace: true }); }} className="mr-1 border-2 border-zinc-800 p-2 text-zinc-400 transition-colors hover:border-white hover:text-white md:hidden" aria-label={t('afterDarkUiBackToConversations')}><ArrowLeft className="h-4 w-4" /></button>
-                <img src={selectedAvatar} alt="" className="h-10 w-10 border-2 border-zinc-700 bg-black object-cover" />
+                <div className="relative flex h-10 w-10 shrink-0 items-center justify-center border-2 border-zinc-700 bg-black text-xs font-black text-zinc-500">
+                  <span aria-hidden="true">{selectedName?.charAt(0)?.toUpperCase() || '?'}</span>
+                  {selectedAvatar && <img src={selectedAvatar} alt="" onError={event => event.currentTarget.remove()} className="absolute inset-0 h-full w-full object-cover" />}
+                </div>
                 <div className="min-w-0 flex-1">
                   <h2 className="truncate text-sm font-semibold text-white">{selectedName}</h2>
                   <p className="text-[10px] uppercase tracking-widest text-zinc-500">{t(isCreator ? 'afterDarkUiSubscriberConversation' : selectedCreator?.online ? 'afterDarkUiOnlineNow' : 'afterDarkUiCreator')}</p>
@@ -992,6 +1097,13 @@ export default function AfterDarkChatHub() {
 
               {showChatSettings && (
                 <div className="flex flex-wrap items-center gap-4 border-b border-zinc-800 px-4 py-3 text-xs" style={{ backgroundColor: themeStyle.panel }}>
+                  <label className="flex items-start gap-2 text-zinc-400">
+                    <input type="checkbox" checked={chatIdentity.hideIdentity} disabled={isSavingIdentity} onChange={handleIdentityPrivacyChange} />
+                    <span>
+                      <span className="block text-white">{t('afterDarkUiHideMyIdentity')}</span>
+                      <span className="block max-w-sm text-[10px] text-zinc-500">{t('afterDarkUiHideMyIdentityDescription')}</span>
+                    </span>
+                  </label>
                   <label className="flex items-center gap-2 text-zinc-400">{t('afterDarkUiTheme')}
                     <select value={chatPreferences.theme} onChange={event => setChatPreferences(current => ({ ...current, theme: event.target.value }))} className="border border-zinc-700 bg-black px-2 py-1 text-white">
                       <option value="midnight">{t('afterDarkUiMidnight')}</option><option value="plum">{t('afterDarkUiPlum')}</option><option value="light">{t('afterDarkUiLight')}</option>
@@ -1048,6 +1160,7 @@ export default function AfterDarkChatHub() {
                       onReply={setReplyingTo}
                       onPin={handlePinMessage}
                       onReact={handleReaction}
+                      onImageClick={setPreviewImage}
                       pinning={pinningMessageId === message.id}
                     />
                   </div>
@@ -1104,6 +1217,20 @@ export default function AfterDarkChatHub() {
         </section>
       </div>
 
+      {previewImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('afterDarkUiViewImageFullSize')}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 p-4"
+          onClick={() => setPreviewImage('')}
+        >
+          <button type="button" onClick={() => setPreviewImage('')} aria-label={t('afterDarkUiClose')} className="absolute right-4 top-4 border-2 border-zinc-700 bg-black p-2 text-white hover:border-white">
+            <X className="h-5 w-5" />
+          </button>
+          <img src={previewImage} alt={t('afterDarkUiSharedMedia')} onClick={event => event.stopPropagation()} className="max-h-[90dvh] max-w-full object-contain" />
+        </div>
+      )}
       {incomingCall && !callToken && (
         <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/85 p-4">
           <div className="w-full max-w-sm border-2 border-zinc-600 bg-zinc-950 p-6 shadow-2xl">

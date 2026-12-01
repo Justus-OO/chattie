@@ -687,6 +687,15 @@ func main() {
 					}
 				}
 				for i := range messages {
+					if messages[i].AvatarURL != "" && uploadService != nil &&
+						strings.HasPrefix(messages[i].AvatarURL, strings.TrimRight(uploadService.PublicURL, "/")+"/") {
+						messages[i].AvatarURL, err = uploadService.ReadURL(r.Context(), messages[i].AvatarURL, 24*time.Hour)
+						if err != nil {
+							log.Printf("[CHAT AVATAR] Could not sign history avatar for target %s: %v", targetID, err)
+							http.Error(w, "Could not prepare chat avatars", http.StatusBadGateway)
+							return
+						}
+					}
 					if messages[i].Media == "" || uploadService == nil ||
 						!strings.HasPrefix(messages[i].Media, strings.TrimRight(uploadService.PublicURL, "/")+"/") {
 						continue

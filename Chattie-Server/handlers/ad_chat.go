@@ -115,6 +115,19 @@ func (h *ADChatHandler) GetConversations(w http.ResponseWriter, r *http.Request)
 		http.Error(w, localized(r.Context(), "ErrFailedToFetchConversations", "Failed to fetch conversations"), http.StatusInternalServerError)
 		return
 	}
+	for i := range conversations {
+		if conversations[i].OtherUser.AvatarURL == "" || h.UploadService == nil {
+			continue
+		}
+		conversations[i].OtherUser.AvatarURL, err = presignMediaURLWithLifetime(
+			r.Context(), h.UploadService, conversations[i].OtherUser.AvatarURL, 24*time.Hour,
+		)
+		if err != nil {
+			log.Printf("[AFTERDARK CHAT] Could not sign avatar for user %s: %v", conversations[i].OtherUserID, err)
+			http.Error(w, localized(r.Context(), "ErrCouldNotLoadMessageAttachment", "Could not load conversation avatar"), http.StatusBadGateway)
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(conversations)
 }
@@ -550,6 +563,12 @@ func (h *ADChatHandler) GenerateCallToken(w http.ResponseWriter, r *http.Request
 		http.Error(w, localized(r.Context(), "ErrInvalidCallTokenRequest", "Invalid call token request"), http.StatusBadRequest)
 		return
 	}
+	participantName, err := h.Repo.GetChatDisplayName(r.Context(), userID)
+	if err != nil {
+		log.Printf("[AFTERDARK CHAT] Failed to resolve call identity for user %s: %v", userID, err)
+		http.Error(w, localized(r.Context(), "ErrFailedToResolveConversationParticipant3", "Failed to resolve conversation participant"), http.StatusInternalServerError)
+		return
+	}
 
 	participants := []string{userID, otherUserID}
 	sort.Strings(participants)
@@ -564,9 +583,7 @@ func (h *ADChatHandler) GenerateCallToken(w http.ResponseWriter, r *http.Request
 	}
 	token := auth.NewAccessToken(apiKey, apiSecret)
 	token.AddGrant(grant).SetIdentity(userID).SetValidFor(10 * time.Minute)
-	if request.ParticipantName != "" {
-		token.SetName(request.ParticipantName)
-	}
+	token.SetName(participantName)
 	jwt, err := token.ToJWT()
 	if err != nil {
 		log.Printf("[AFTERDARK CHAT] Failed to issue call token for user %s: %v", userID, err)

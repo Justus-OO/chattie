@@ -432,6 +432,7 @@ CREATE INDEX IF NOT EXISTS idx_ad_ledger_user ON ad_ledger_entries(user_id, crea
 CREATE TABLE IF NOT EXISTS ad_viewer_profiles (
                                                   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
                                                   alias VARCHAR(255) UNIQUE NOT NULL,
+                                                  hide_identity_in_chat BOOLEAN NOT NULL DEFAULT FALSE,
                                                   explicit_consent_at TIMESTAMP WITH TIME ZONE,
                                                   age_verified_at TIMESTAMP WITH TIME ZONE,
                                                   created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,

@@ -276,8 +276,15 @@ func (r *ADChatRepository) IsParticipant(ctx context.Context, conversationID str
 func (r *ADChatRepository) GetConversations(ctx context.Context, userID string) ([]models.ADConversationSummary, error) {
 	rows, err := r.DB.QueryContext(ctx, `
 		SELECT c.id::text, other.user_id::text,
-			COALESCE(pp.display_name, other_user.username),
-			COALESCE(avatar.storage_key, ''),
+			CASE
+				WHEN COALESCE(other_viewer.hide_identity_in_chat, FALSE)
+					THEN COALESCE(NULLIF(BTRIM(other_viewer.alias), ''), 'After Dark member')
+				WHEN pp.user_id IS NOT NULL
+					THEN COALESCE(NULLIF(BTRIM(pp.display_name), ''), NULLIF(BTRIM(pp.username), ''), 'Creator')
+				ELSE COALESCE(NULLIF(BTRIM(other_profile.display_name), ''),
+					NULLIF(BTRIM(other_user.username), ''), 'After Dark member')
+			END,
+			COALESCE(NULLIF(avatar.storage_key, ''), NULLIF(other_profile.avatar_url, ''), ''),
 			COALESCE(last_message.content, ''),
 			COALESCE(last_message.created_at, c.updated_at),
 			(SELECT COUNT(*) FROM ad_messages unread
@@ -310,6 +317,8 @@ func (r *ADChatRepository) GetConversations(ctx context.Context, userID string) 
 		  ON other.conversation_id = c.id AND other.user_id <> $1
 		JOIN users other_user ON other_user.id = other.user_id
 		LEFT JOIN performer_profiles pp ON pp.user_id = other.user_id
+		LEFT JOIN user_profiles other_profile ON other_profile.user_id = other.user_id
+		LEFT JOIN ad_viewer_profiles other_viewer ON other_viewer.user_id = other.user_id
 		LEFT JOIN ad_assets avatar ON avatar.id = pp.avatar_asset_id
 		LEFT JOIN LATERAL (
 			SELECT m.content, m.created_at FROM ad_messages m
@@ -347,6 +356,24 @@ func (r *ADChatRepository) GetConversations(ctx context.Context, userID string) 
 		conversations = append(conversations, conversation)
 	}
 	return conversations, rows.Err()
+}
+
+func (r *ADChatRepository) GetChatDisplayName(ctx context.Context, userID string) (string, error) {
+	var displayName string
+	err := r.DB.QueryRowContext(ctx, `
+		SELECT CASE
+			WHEN COALESCE(viewer.hide_identity_in_chat, FALSE)
+				THEN COALESCE(NULLIF(BTRIM(viewer.alias), ''), 'After Dark member')
+			ELSE COALESCE(NULLIF(BTRIM(pp.display_name), ''), NULLIF(BTRIM(pp.username), ''),
+				NULLIF(BTRIM(profile.display_name), ''), NULLIF(BTRIM(u.username), ''), 'After Dark member')
+		END
+		FROM users u
+		LEFT JOIN ad_viewer_profiles viewer ON viewer.user_id = u.id
+		LEFT JOIN performer_profiles pp ON pp.user_id = u.id
+		LEFT JOIN user_profiles profile ON profile.user_id = u.id
+		WHERE u.id = $1
+	`, userID).Scan(&displayName)
+	return displayName, err
 }
 
 // SaveMessage persists the message to the database before broadcast (Invariant #5)

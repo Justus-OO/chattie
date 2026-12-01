@@ -1036,6 +1036,19 @@ func (h *WebSocketHandler) GetInbox(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedFetchInbox", "Failed to fetch inbox")})
 		return
 	}
+	for i := range inbox {
+		if inbox[i].AvatarURL == "" {
+			continue
+		}
+		inbox[i].AvatarURL, err = presignMediaURLWithLifetime(
+			r.Context(), h.Storage, inbox[i].AvatarURL, 24*time.Hour,
+		)
+		if err != nil {
+			log.Printf("[CHAT INBOX] Could not sign avatar for user %s: %v", inbox[i].PartnerID, err)
+			http.Error(w, localized(r.Context(), "ErrCouldNotLoadProfileImages", "Could not load profile images"), http.StatusBadGateway)
+			return
+		}
+	}
 
 	json.NewEncoder(w).Encode(inbox)
 }

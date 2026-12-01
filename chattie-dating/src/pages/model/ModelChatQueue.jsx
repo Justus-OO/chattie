@@ -27,6 +27,7 @@ import { useI18n } from '../../i18n';
 import { useAppDialogs } from '../../components/modals/useAppDialogs';
 import { LIVEKIT_URL, WEBSOCKET_URL } from '../../config/backend';
 import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
+import { playCallRingtone as playRingtone, stopCallRingtone as stopRingtone } from '../../utils/sounds';
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
 
 // ============================================================================
@@ -472,10 +473,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
   
   const notificationSocketRef = useRef(null);
   const [avatarFailed, setAvatarFailed] = useState(false);
-  const ringtoneCtxRef = useRef(null);
-  const ringtonePlayingRef = useRef(false);
   const audioCtxRef = useRef(null);
-  const ringtoneProfile = 'sweet';
   const [micEnabled, setMicEnabled] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
 
@@ -784,7 +782,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
 
   useEffect(() => {
     if (incomingCallData) {
-      playRingtone(ringtoneProfile);
+      playRingtone();
     } else {
       stopRingtone();
     }
@@ -1075,6 +1073,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
   };
 
   const handleCallSignal = (incoming) => {
+    if (String(incoming.room_id || '').startsWith('ad_call_')) return;
     const type = incoming.type;
     const signalRoomId = incoming.room_id;
     const senderId = incoming.from || incoming.sender_id || '';
@@ -1169,59 +1168,6 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
   useEffect(() => () => {
     if (localStream) localStream.getTracks().forEach(track => track.stop());
   }, [localStream]);
-
-  const playRingtone = (profile = 'sweet') => {
-    if (ringtonePlayingRef.current) return;
-    try {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AC();
-      const master = ctx.createGain();
-      master.gain.value = 1.0;
-      master.connect(ctx.destination);
-
-      const scheduleMotif = () => {
-        const now = ctx.currentTime;
-        const playNote = (freq, offset, dur = 0.16, type = 'triangle', vol = 0.05) => {
-          const osc = ctx.createOscillator();
-          const g = ctx.createGain();
-          osc.type = type;
-          osc.frequency.value = freq;
-          const start = now + offset;
-          g.gain.setValueAtTime(0.0001, start);
-          g.gain.exponentialRampToValueAtTime(vol, start + 0.02);
-          g.gain.exponentialRampToValueAtTime(0.0001, start + dur - 0.02);
-          osc.connect(g);
-          g.connect(master);
-          osc.start(start);
-          osc.stop(start + dur + 0.02);
-        };
-        if (profile === 'soft') {
-          playNote(660, 0, 0.22, 'sine', 0.04);
-          playNote(880, 0.32, 0.18, 'sine', 0.035);
-        } else {
-          playNote(880, 0, 0.18, 'triangle', 0.055);
-          playNote(660, 0.22, 0.18, 'triangle', 0.05);
-          playNote(990, 0.46, 0.16, 'triangle', 0.045);
-        }
-      };
-      scheduleMotif();
-      const interval = setInterval(scheduleMotif, 1200);
-      ringtoneCtxRef.current = { ctx, master, interval };
-      ringtonePlayingRef.current = true;
-    } catch (e) {}
-  };
-
-  const stopRingtone = () => {
-    try {
-      if (!ringtonePlayingRef.current || !ringtoneCtxRef.current) return;
-      const { ctx, interval } = ringtoneCtxRef.current;
-      clearInterval(interval);
-      ctx.close();
-    } finally {
-      ringtoneCtxRef.current = null;
-      ringtonePlayingRef.current = false;
-    }
-  };
 
   const ensureAudioPlayback = async () => {
     try {
