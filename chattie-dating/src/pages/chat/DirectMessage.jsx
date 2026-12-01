@@ -21,8 +21,9 @@ import { Track, LocalAudioTrack } from 'livekit-client';
 // Services & Hooks
 import { chatService } from '../../api/chat.service';
 import { useWebSocket } from '../../hooks/useWebSocket';
+import { usePremiumStatus } from '../../hooks/usePremiumStatus';
 import { useAppStore } from '../../store/useAppStore';
-import { apiClient } from '../../api/client';
+import { apiClient, normalizeMediaUrl } from '../../api/client';
 import { useI18n } from '../../i18n';
 import { LIVEKIT_URL } from '../../config/backend';
 import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
@@ -52,6 +53,7 @@ const FALLBACK_PARTNER = {
 export default function DirectMessage() {
   const navigate = useNavigate();
   const { t } = useI18n();
+  const isPremium = usePremiumStatus();
   const fallbackPartnerBio = t('fallbackPartnerBio');
   const { userId } = useParams(); // DM Room ID or Target User ID
   
@@ -68,6 +70,7 @@ export default function DirectMessage() {
   const [messageInput, setMessageInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [chatPartner, setChatPartner] = useState(() => ({ ...FALLBACK_PARTNER, bio: fallbackPartnerBio }));
+  const [imagePreviewUrl, setImagePreviewUrl] = useState('');
 
   useEffect(() => {
     setChatPartner((current) => current.id === FALLBACK_PARTNER.id
@@ -175,14 +178,15 @@ export default function DirectMessage() {
   useEffect(() => {
     const loadHistory = async () => {
       try {
-        const history = await chatService.getChatHistory(userId);
+        const history = await chatService.getChatHistory(userId, 'dm');
         const formatted = history.map(msg => ({
           id: msg.id,
           text: msg.content,
+          media: normalizeMediaUrl(msg.media || msg.media_url) || null,
           time: new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           isMe: msg.sender_id === currentUser?.id,
-          status: msg.status || 'read',
-          type: 'text'
+          status: msg.status || 'sent',
+          type: msg.message_kind || msg.messageKind || 'text'
         }));
         setMessages(formatted);
       } catch (error) {
@@ -436,6 +440,14 @@ export default function DirectMessage() {
                           : 'border-zinc-700 bg-gradient-to-br from-zinc-900 to-black text-zinc-100 shadow-black/30'
                         }
                       `}>
+                        {msg.media && msg.type === 'voice_note' && (
+                          <audio controls src={msg.media} className="mb-2 max-w-full" />
+                        )}
+                        {msg.media && msg.type !== 'voice_note' && (
+                          <button type="button" onClick={() => setImagePreviewUrl(msg.media)} className="mb-2 block cursor-zoom-in" aria-label={t('preview')}>
+                            <img src={msg.media} alt={t('sharedMedia')} className="max-h-72 w-full rounded-none object-contain" />
+                          </button>
+                        )}
                         {msg.text}
                       </div>
                     </div>
@@ -447,9 +459,11 @@ export default function DirectMessage() {
               <div className={`flex items-center gap-1.5 mt-1.5 px-8 ${group.isMe ? 'justify-end' : 'justify-start'}`}>
                 <span className="text-[9px] text-zinc-600 font-bold uppercase tracking-widest">{group.msgs[group.msgs.length - 1].time}</span>
                 {group.isMe && (
-                  group.msgs[group.msgs.length - 1].status === 'read' 
-                    ? <CheckCircle2 className="w-3.5 h-3.5 text-green-400" />
-                    : <CheckCircle2 className="w-3.5 h-3.5 text-zinc-700" />
+                  !isPremium
+                    ? <CheckCircle2 className="w-3.5 h-3.5 text-zinc-800" />
+                    : group.msgs[group.msgs.length - 1].status === 'read'
+                      ? <CheckCircle2 className="w-3.5 h-3.5 text-green-400" />
+                      : <CheckCircle2 className="w-3.5 h-3.5 text-zinc-700" />
                 )}
               </div>
 
@@ -676,6 +690,21 @@ export default function DirectMessage() {
                       source={Track.Source.Camera}
                       className="w-14 h-14 rounded-full flex items-center justify-center border-2 border-zinc-700 text-zinc-200 hover:border-white hover:text-white transition-colors"
                     />
+                  )}
+
+                  {imagePreviewUrl && (
+                    <div
+                      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4"
+                      role="presentation"
+                      onMouseDown={(event) => {
+                        if (event.target === event.currentTarget) setImagePreviewUrl('');
+                      }}
+                    >
+                      <button type="button" onClick={() => setImagePreviewUrl('')} aria-label={t('close')} className="absolute right-4 top-4 border border-zinc-600 bg-black/70 p-3 text-white">
+                        <X className="h-5 w-5" />
+                      </button>
+                      <img src={imagePreviewUrl} alt={t('sharedMedia')} className="max-h-full max-w-full object-contain" />
+                    </div>
                   )}
 
                   <button

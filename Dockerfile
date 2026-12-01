@@ -12,7 +12,9 @@ RUN mkdir -p /out \
 FROM debian:bookworm-slim
 
 ENV PORT=8080 \
-    CHROME_BIN=/usr/bin/chromium
+    CHROME_BIN=/usr/bin/chromium \
+    GEONAMES_CITIES_FILE=/app/data/geo/cities500.zip \
+    GEONAMES_COUNTRIES_FILE=/app/data/geo/countryInfo.txt
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -31,6 +33,7 @@ WORKDIR /app
 COPY --from=build --chown=chattie:chattie /out/chattie-server ./chattie-server
 COPY --from=build --chown=chattie:chattie /src/locales ./locales
 COPY --from=build --chown=chattie:chattie /src/templates ./templates
+COPY --from=build --chown=chattie:chattie /src/data/geo ./data/geo
 
 USER chattie
 

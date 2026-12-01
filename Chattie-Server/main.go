@@ -33,6 +33,23 @@ func main() {
 	if err != nil {
 		log.Fatalf("Invalid server configuration: %v", err)
 	}
+	if err := services.StartPDFBrowser(); err != nil {
+		log.Printf("PDF browser warm-up failed; PDF requests will retry browser startup: %v", err)
+	}
+	defer services.StopPDFBrowser()
+
+	cityArchivePath := strings.TrimSpace(os.Getenv("GEONAMES_CITIES_FILE"))
+	if cityArchivePath == "" {
+		cityArchivePath = filepath.Join("data", "geo", "cities500.zip")
+	}
+	countryInfoPath := strings.TrimSpace(os.Getenv("GEONAMES_COUNTRIES_FILE"))
+	if countryInfoPath == "" {
+		countryInfoPath = filepath.Join("data", "geo", "countryInfo.txt")
+	}
+	locationCatalog, locationCatalogErr := services.LoadGeoNamesCatalog(cityArchivePath, countryInfoPath)
+	if locationCatalogErr != nil {
+		log.Printf("[Location] Local GeoNames catalog unavailable: %v", locationCatalogErr)
+	}
 
 	if err := services.InitI18n(); err != nil {
 		log.Fatalf("Failed to load translations: %v", err)
@@ -157,6 +174,7 @@ func main() {
 	interactionHandler := handlers.NewInteractionHandler(repo, eventHandler, uploadService)
 	roomHandler := handlers.NewRoomHandler(roomRepo, eventHandler)
 	notificationHandler := handlers.NewNotificationHandler(repo, eventHandler.Push)
+	locationHandler := handlers.NewLocationHandler(locationCatalog)
 
 	// Settings & Billing Handlers
 	billingHandler := handlers.NewBillingHandler(repo, billingRouter, eventHandler)
@@ -233,6 +251,7 @@ func main() {
 	r.Group(func(r chi.Router) {
 		r.Use(middlewares.AuthMiddlewareWithDB(db))
 		r.Use(middlewares.RegionalUserMiddleware(db))
+		r.Get("/api/locations/nearest-city", locationHandler.GetNearestCity)
 		r.Get("/api/auth/two-factor", authHandler.GetTwoFactorSettings)
 		r.Post("/api/auth/two-factor/setup", authHandler.RequestTwoFactorChange)
 		r.Post("/api/auth/two-factor/verify", authHandler.VerifyTwoFactorChange)
@@ -457,6 +476,7 @@ func main() {
 		r.Route("/api/admin", func(r chi.Router) {
 			r.Use(middlewares.RequireRole("admin"))
 			r.Use(middlewares.RequireAdminTwoFactor(db))
+			r.Get("/locations/cities", locationHandler.SearchCities)
 
 			r.Route("/support/tickets", func(r chi.Router) {
 				r.Get("/", supportHandler.ListAdminTickets)
@@ -650,6 +670,22 @@ func main() {
 					json.NewEncoder(w).Encode(map[string]string{"error": "Could not fetch chat history"})
 					return
 				}
+				if chatType == "dm" {
+					receiptsEnabled, receiptErr := chatRepo.ReadReceiptsEnabled(userID)
+					if receiptErr != nil {
+						log.Printf("Could not check read-receipt entitlement for %s: %v", userID, receiptErr)
+						w.WriteHeader(http.StatusInternalServerError)
+						json.NewEncoder(w).Encode(map[string]string{"error": "Could not load chat receipt preferences"})
+						return
+					}
+					if !receiptsEnabled {
+						for i := range messages {
+							if messages[i].SenderID == userID && messages[i].Status == "read" {
+								messages[i].Status = "sent"
+							}
+						}
+					}
+				}
 				for i := range messages {
 					if messages[i].Media == "" || uploadService == nil ||
 						!strings.HasPrefix(messages[i].Media, strings.TrimRight(uploadService.PublicURL, "/")+"/") {
@@ -681,7 +717,7 @@ func main() {
 		Addr:         ":" + cfg.Port,
 		Handler:      r,
 		ReadTimeout:  10 * time.Second,
-		WriteTimeout: 10 * time.Second,
+		WriteTimeout: 60 * time.Second,
 		IdleTimeout:  15 * time.Second,
 	}
 

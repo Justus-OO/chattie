@@ -38,12 +38,20 @@ export const useWebSocket = (roomId) => {
         reconnectAttempts = 0;
         setIsConnected(true);
         setSocketStatus(true);
+        socket.send(JSON.stringify({ type: 'read_receipt', target_id: roomId }));
       };
 
       socket.onmessage = (event) => {
         try {
           const incoming = JSON.parse(event.data);
           if (incoming.type !== 'chat' || incoming.sender_id === user?.id) return;
+          if (incoming.id) {
+            socket.send(JSON.stringify({
+              type: 'delivered_receipt',
+              target_id: incoming.sender_id,
+              message_id: incoming.id,
+            }));
+          }
           addMessage({
             id: incoming.id || incoming.client_message_id || `${Date.now()}`,
             text: incoming.content || incoming.text || '',

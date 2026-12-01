@@ -10,6 +10,7 @@ import ChattieLoader from './ChattieLoader';
 import { ChattieService } from '../api/chattie.service';
 import { discoveryService } from '../api/discovery.service';
 import { chatService } from '../api/chat.service';
+import { notificationsService } from '../api/notifications.service';
 import { useAppStore } from '../store/useAppStore';
 import { getUserRole } from '../utils/roles';
 import { useI18n } from '../i18n';
@@ -28,6 +29,8 @@ export default function Sidebar() {
   const [rooms, setRooms] = useState([]);
   const [roomsLoadError, setRoomsLoadError] = useState(false);
   const [matches, setMatches] = useState([]);
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   
   const [isLoadingUser, setIsLoadingUser] = useState(true);
   const [isLoadingList, setIsLoadingList] = useState(true);
@@ -42,7 +45,7 @@ export default function Sidebar() {
         const data = await ChattieService.getSettings();
         setUser({
           name: data.name || 'My Account',
-          avatar: data.avatar || ''
+          avatar: data.avatar || data.avatar_url || data.primary_image || data.primaryImage || ''
         });
       } catch (err) {
         console.error('Failed to load user info in sidebar:', err);
@@ -82,8 +85,27 @@ export default function Sidebar() {
       }
     };
 
+    const fetchUnreadIndicators = async () => {
+      const [inboxResult, notificationsResult] = await Promise.allSettled([
+        chatService.getInbox(),
+        notificationsService.list()
+      ]);
+      if (inboxResult.status === 'fulfilled') {
+        const inbox = Array.isArray(inboxResult.value) ? inboxResult.value : [];
+        setUnreadMessageCount(inbox.reduce((total, item) => total + Number(item.unread_count || item.unreadCount || 0), 0));
+      } else {
+        console.warn('Could not refresh unread inbox count:', inboxResult.reason);
+      }
+      if (notificationsResult.status === 'fulfilled') {
+        setUnreadNotificationCount(notificationsResult.value.filter((item) => !item.read).length);
+      } else {
+        console.warn('Could not refresh unread notification count:', notificationsResult.reason);
+      }
+    };
+
     fetchUserProfile();
     fetchSidebarLists();
+    fetchUnreadIndicators();
 
     // ========================================================================
     // 3. BACKGROUND POLLER: Fetch live participant counts every 10 seconds
@@ -97,6 +119,7 @@ export default function Sidebar() {
         setRoomsLoadError(true);
         console.warn('Could not refresh sidebar rooms; keeping the last available list.', error);
       }
+      fetchUnreadIndicators();
     }, 60000);
 
     return () => clearInterval(intervalId); // Cleanup on unmount
@@ -134,7 +157,9 @@ export default function Sidebar() {
               style={{ color: 'var(--text-secondary)', border: '1px solid var(--border)' }}
             >
               <Bell className="w-4 h-4" />
-              <span className="absolute top-1 right-1 w-1.5 h-1.5" style={{ backgroundColor: 'var(--accent)' }} aria-hidden="true" />
+              {unreadNotificationCount > 0 && (
+                <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-red-500" aria-label={`${unreadNotificationCount} unread notifications`} />
+              )}
             </button>
             <Link to="/upgrade" className="px-2 py-1 text-xs flex items-center gap-1 font-bold transition-colors uppercase" style={{ backgroundColor: 'var(--surface-strong)', color: 'var(--warning)', border: '1px solid rgba(var(--warning-rgb), 0.35)' }}>
               <Zap className="w-3 h-3" /> {t('vip')}
@@ -157,7 +182,10 @@ export default function Sidebar() {
             <span className="text-[9px] font-bold uppercase">{t('browse')}</span>
           </NavLink>
           <NavLink to="/messages" className={({isActive}) => `flex flex-col items-center gap-1 p-2 border transition-colors ${isActive ? 'bg-white text-black border-white' : 'text-zinc-500 hover:text-zinc-300'}`} style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border)' }}>
-            <MessageSquare className="w-5 h-5" />
+            <span className="relative">
+              <MessageSquare className="w-5 h-5" />
+              {unreadMessageCount > 0 && <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border border-[var(--surface-strong)] bg-red-500" aria-label={`${unreadMessageCount} unread messages`} />}
+            </span>
             <span className="text-[9px] font-bold uppercase">{t('inbox')}</span>
           </NavLink>
           <NavLink to="/support" className={({isActive}) => `flex flex-col items-center gap-1 p-2 border transition-colors ${isActive ? 'bg-white text-black border-white' : 'text-zinc-500 hover:text-zinc-300'}`} style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border)' }}>
@@ -255,9 +283,9 @@ export default function Sidebar() {
                 >
                   <div className="flex items-center gap-3">
                     <div className="relative">
-                      {match.avatar || match.avatar_url ? (
+                      {match.avatar || match.avatar_url || match.primary_image || match.primaryImage ? (
                         <img 
-                          src={match.avatar || match.avatar_url} 
+                          src={match.avatar || match.avatar_url || match.primary_image || match.primaryImage}
                           alt={match.name || match.display_name} 
                           className="w-8 h-8 object-cover grayscale border-2 border-zinc-700" 
                         />

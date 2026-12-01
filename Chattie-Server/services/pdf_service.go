@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 
 	"github.com/chromedp/cdproto/page"
@@ -18,23 +19,29 @@ import (
 
 var ErrPDFBrowserUnavailable = errors.New("PDF browser unavailable")
 
-// GeneratePDF takes raw HTML, provisions a headless Chrome instance with server-safe flags,
-// waits for the DOM and styles to stabilize, and returns high-resolution PDF bytes.
-func GeneratePDF(htmlContent string) ([]byte, error) {
-	if len(htmlContent) == 0 {
-		return nil, fmt.Errorf("PDF template output is empty")
-	}
-	if len(htmlContent) > 10<<20 {
-		return nil, fmt.Errorf("PDF template output exceeds 10 MB")
-	}
-	chromePath, err := resolveChromeExecutable()
-	if err != nil {
-		return nil, err
+const pdfBrowserStartupTimeout = 15 * time.Second
+const pdfGenerationTimeout = 45 * time.Second
+
+var pdfBrowser struct {
+	sync.Mutex
+	allocatorContext context.Context
+	cancelAllocator  context.CancelFunc
+	browserContext   context.Context
+	cancelBrowser    context.CancelFunc
+}
+
+// StartPDFBrowser warms a shared headless Chrome instance for all PDF requests.
+func StartPDFBrowser() error {
+	pdfBrowser.Lock()
+	defer pdfBrowser.Unlock()
+	if pdfBrowser.browserContext != nil {
+		return nil
 	}
 
-	// 1. Strict timeout context to prevent hung Chrome processes from leaking RAM
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
+	chromePath, err := resolveChromeExecutable()
+	if err != nil {
+		return err
+	}
 
 	var chromeOutput bytes.Buffer
 	opts := append([]chromedp.ExecAllocatorOption{}, chromedp.DefaultExecAllocatorOptions[:]...)
@@ -42,54 +49,91 @@ func GeneratePDF(htmlContent string) ([]byte, error) {
 		chromedp.ExecPath(chromePath),
 		chromedp.CombinedOutput(&chromeOutput),
 		chromedp.Flag("headless", true),
-		chromedp.Flag("no-sandbox", true), // Mandatory for Docker/Linux root execution
+		chromedp.Flag("no-sandbox", true),
 		chromedp.Flag("disable-gpu", true),
-		chromedp.Flag("disable-dev-shm-usage", true), // Overcomes limited resource constraints in containers
+		chromedp.Flag("disable-dev-shm-usage", true),
 		chromedp.Flag("disable-extensions", true),
 		chromedp.Flag("hide-scrollbars", true),
 		chromedp.Flag("disable-translate", true),
-		chromedp.Flag("remote-debugging-port", "0"),
 	)
 
-	allocCtx, allocCancel := chromedp.NewExecAllocator(ctx, opts...)
-	defer allocCancel()
+	allocatorContext, cancelAllocator := chromedp.NewExecAllocator(context.Background(), opts...)
+	browserContext, cancelBrowser := chromedp.NewContext(allocatorContext)
+	startupContext, cancelStartup := context.WithTimeout(browserContext, pdfBrowserStartupTimeout)
+	err = chromedp.Run(startupContext)
+	cancelStartup()
+	if err != nil {
+		cancelBrowser()
+		cancelAllocator()
+		return fmt.Errorf("start shared PDF browser: %w; Chrome output: %s", err, chromeOutput.String())
+	}
 
-	// Create browser context
-	taskCtx, taskCancel := chromedp.NewContext(allocCtx)
+	pdfBrowser.allocatorContext = allocatorContext
+	pdfBrowser.cancelAllocator = cancelAllocator
+	pdfBrowser.browserContext = browserContext
+	pdfBrowser.cancelBrowser = cancelBrowser
+	return nil
+}
+
+// StopPDFBrowser releases the shared browser during server shutdown.
+func StopPDFBrowser() {
+	pdfBrowser.Lock()
+	defer pdfBrowser.Unlock()
+	if pdfBrowser.cancelBrowser != nil {
+		pdfBrowser.cancelBrowser()
+	}
+	if pdfBrowser.cancelAllocator != nil {
+		pdfBrowser.cancelAllocator()
+	}
+	pdfBrowser.allocatorContext = nil
+	pdfBrowser.cancelAllocator = nil
+	pdfBrowser.browserContext = nil
+	pdfBrowser.cancelBrowser = nil
+}
+
+// GeneratePDF renders raw HTML in a fresh tab on the shared headless Chrome instance.
+func GeneratePDF(htmlContent string) ([]byte, error) {
+	if len(htmlContent) == 0 {
+		return nil, fmt.Errorf("PDF template output is empty")
+	}
+	if len(htmlContent) > 10<<20 {
+		return nil, fmt.Errorf("PDF template output exceeds 10 MB")
+	}
+	if err := StartPDFBrowser(); err != nil {
+		return nil, err
+	}
+
+	pdfBrowser.Lock()
+	browserContext := pdfBrowser.browserContext
+	pdfBrowser.Unlock()
+	if browserContext == nil {
+		return nil, fmt.Errorf("shared PDF browser is not available")
+	}
+
+	taskCtx, taskCancel := chromedp.NewContext(browserContext)
 	defer taskCancel()
+	taskCtx, timeoutCancel := context.WithTimeout(taskCtx, pdfGenerationTimeout)
+	defer timeoutCancel()
 
 	var pdfBuffer []byte
 
-	// 3. Encode HTML into a safe Data URI to bypass frame-tree lookup errors completely
+	// Encode HTML into a data URI so rendering does not depend on remote assets or navigation.
 	encodedHTML := base64.StdEncoding.EncodeToString([]byte(htmlContent))
 	dataURL := fmt.Sprintf("data:text/html;base64,%s", encodedHTML)
 
-	// 4. Execution Pipeline
-	err = chromedp.Run(taskCtx,
-		// Navigate directly to the data URI
+	err := chromedp.Run(taskCtx,
 		chromedp.Navigate(dataURL),
-
-		// Force network idle and wait for body element to ensure all inline assets/styles render
 		chromedp.WaitReady("body", chromedp.ByQuery),
-
-		// Micro-sleep to let CSS engines calculate absolute positions and flexbox layouts
-		chromedp.ActionFunc(func(ctx context.Context) error {
-			time.Sleep(250 * time.Millisecond)
-			return nil
-		}),
-
-		// 5. Generate High-Fidelity PDF
 		chromedp.ActionFunc(func(ctx context.Context) error {
 			buf, _, err := page.PrintToPDF().
-				WithPrintBackground(true).   // Essential for dark-mode or colored themes
-				WithPreferCSSPageSize(true). // Respects CSS @page rules if defined
-				WithMarginTop(0.5).          // Inches
+				WithPrintBackground(true).
+				WithPreferCSSPageSize(true).
+				WithMarginTop(0.5).
 				WithMarginBottom(0.5).
 				WithMarginLeft(0.5).
 				WithMarginRight(0.5).
 				WithScale(1.0).
 				Do(ctx)
-
 			if err != nil {
 				return fmt.Errorf("chromedp print to pdf failed: %w", err)
 			}
@@ -99,7 +143,7 @@ func GeneratePDF(htmlContent string) ([]byte, error) {
 	)
 
 	if err != nil {
-		return nil, fmt.Errorf("pdf generation pipeline failed: %w; Chrome output: %s", err, chromeOutput.String())
+		return nil, fmt.Errorf("pdf generation pipeline failed: %w", err)
 	}
 
 	if len(pdfBuffer) == 0 {

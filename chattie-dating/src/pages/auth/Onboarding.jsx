@@ -12,6 +12,7 @@ import { useAppStore } from '../../store/useAppStore';
 // IMPORT THE SMART CROPPER
 import { getCroppedImg, compressImageFile, smartFaceCrop } from '../../utils/cropImage'; 
 import { profileService } from '../../api/profile.service'; 
+import { locationService } from '../../api/location.service';
 import AIDraftAssistant from '../../components/AIDraftAssistant';
 import { useI18n } from '../../i18n';
 
@@ -216,17 +217,33 @@ export default function Onboarding() {
 
     setIsLocating(true);
     navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
+      async ({ coords }) => {
         setProfileData(prev => ({
           ...prev,
+          location: '',
+          countryCode: '',
           locationCoordinates: {
             latitude: coords.latitude,
             longitude: coords.longitude,
             accuracy: coords.accuracy,
           },
         }));
-        setIsLocating(false);
-        toast.success(t('locationUpdated'));
+        try {
+          const nearestCity = await locationService.getNearestCity(coords.latitude, coords.longitude);
+          if (!nearestCity?.name || !/^[A-Z]{2}$/.test(nearestCity.country_code || '')) {
+            throw new Error(t('locationUnavailable'));
+          }
+          setProfileData(prev => ({
+            ...prev,
+            location: nearestCity.name,
+            countryCode: nearestCity.country_code,
+          }));
+          toast.success(t('locationUpdated'));
+        } catch (error) {
+          toast.error(error.response?.data?.error || error.message || t('locationUnavailable'));
+        } finally {
+          setIsLocating(false);
+        }
       },
       (error) => {
         setIsLocating(false);
@@ -622,8 +639,8 @@ export default function Onboarding() {
                     <MapPin className="w-4 h-4 absolute left-4 text-zinc-500" />
                     <input 
                       type="text" value={profileData.location}
-                      onChange={(e) => setProfileData({...profileData, location: e.target.value})}
-                      placeholder={t('locationPlaceholder')}
+                      readOnly
+                      aria-readonly="true"
                       className="w-full bg-black border-2 border-zinc-800 rounded-none pl-11 pr-28 py-3 text-[10px] text-white font-bold uppercase tracking-widest focus:outline-none focus:border-white transition-colors placeholder:text-zinc-700"
                     />
                     <button
@@ -660,7 +677,8 @@ export default function Onboarding() {
                     autoComplete="off"
                     maxLength={2}
                     value={profileData.countryCode}
-                    onChange={(event) => setProfileData((previous) => ({ ...previous, countryCode: event.target.value.toUpperCase().replace(/[^A-Z]/g, '') }))}
+                    readOnly
+                    aria-readonly="true"
                     placeholder="KE"
                     aria-describedby="onboarding-country-help"
                     className="w-full bg-black border-2 border-zinc-800 rounded-none px-4 py-3 text-xs text-white font-bold uppercase tracking-widest focus:outline-none focus:border-white transition-colors placeholder:text-zinc-700"

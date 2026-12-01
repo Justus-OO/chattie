@@ -4,7 +4,7 @@ import {
   MessageSquare, Search, MoreVertical, BellOff, 
   Trash2, CheckCircle2, Flame,
   Loader2, RefreshCw, Send, ArrowLeft, Bot, Sparkles, Check, CheckCheck, X, Heart, Info,
-  Image as ImageIcon, Smile, Upload, Video, PhoneOff, Phone,
+  Image as ImageIcon, Smile, Upload, Video, PhoneOff, Phone, MapPin,
   Pin, PinOff, PhoneCall
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,6 +19,7 @@ import { ChattieService } from '../../api/chattie.service';
 import { MediaVaultModal, DeleteConfirmModal, BlockUserModal } from '../../components/chat/ChatModals';
 import { useI18n } from '../../i18n';
 import { WEBSOCKET_URL } from '../../config/backend';
+import { usePremiumStatus } from '../../hooks/usePremiumStatus';
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
 const PrivateInboxCall = lazy(() => import('../../components/chat/PrivateInboxCall'));
@@ -48,6 +49,7 @@ export default function PrivateInbox() {
   const location = useLocation();
   const { setIsInboxConversationOpen } = useOutletContext();
   const { t, formatCurrency } = useI18n();
+  const isPremium = usePremiumStatus();
   const theme = useAppStore((state) => state.userPreferences.theme);
 
   // --- STATE ---
@@ -80,6 +82,8 @@ export default function PrivateInbox() {
   const [activeCallPeerId, setActiveCallPeerId] = useState('');
   const [pinningMessageId, setPinningMessageId] = useState(null);
   const [profilePreview, setProfilePreview] = useState(null);
+  const [profileImageIndex, setProfileImageIndex] = useState(0);
+  const [imagePreviewUrl, setImagePreviewUrl] = useState('');
   
   // Incoming call / ringing state
   const [incomingCallData, setIncomingCallData] = useState(null); 
@@ -421,8 +425,8 @@ export default function PrivateInbox() {
   // ============================================================================
   // EFFECTS & DATA FETCHING
   // ============================================================================
-  const fetchInboxData = async () => {
-    setIsLoading(true);
+  const fetchInboxData = async ({ silent = false } = {}) => {
+    if (!silent) setIsLoading(true);
     try {
       const [inboxRes, matchesRes] = await Promise.allSettled([
         chatService.getInbox(),
@@ -447,10 +451,11 @@ export default function PrivateInbox() {
             finalName = matchRecord?.name || matchRecord?.display_name || finalName;
           }
 
-          let finalAvatar = chat.avatar || chat.avatar_url || '';
+          let finalAvatar = chat.avatar || chat.avatar_url || chat.primary_image || chat.primaryImage || '';
           if (!finalAvatar) {
-            finalAvatar = matchRecord?.avatar || matchRecord?.avatar_url || '';
+            finalAvatar = matchRecord?.avatar || matchRecord?.avatar_url || matchRecord?.primary_image || matchRecord?.primaryImage || '';
           }
+          finalAvatar = normalizeMediaUrl(finalAvatar);
 
           return {
             id: chat.type === 'room' ? chat.room_id : partnerId,
@@ -461,7 +466,8 @@ export default function PrivateInbox() {
             timestamp: chat.last_message_time || chat.created_at
               ? new Date(chat.last_message_time || chat.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
               : t('justNow'),
-            unreadCount: chat.unread_count || chat.unreadCount || 0,
+            unreadCount: Number(chat.unread_count ?? chat.unreadCount ?? 0),
+            missedCallCount: Number(chat.missed_call_count ?? chat.missedCallCount ?? 0),
             isTyping: false,
             status: chat.status || 'offline',
             isMuted: chat.is_muted || false,
@@ -475,12 +481,24 @@ export default function PrivateInbox() {
     } catch (error) {
       console.error("Failed to load inbox data:", error);
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   };
 
   useEffect(() => {
     fetchInboxData();
+  }, []);
+
+  useEffect(() => {
+    const refreshInbox = () => {
+      if (document.visibilityState === 'visible') fetchInboxData({ silent: true });
+    };
+    const intervalId = window.setInterval(refreshInbox, 30000);
+    document.addEventListener('visibilitychange', refreshInbox);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', refreshInbox);
+    };
   }, []);
 
   useEffect(() => {
@@ -493,7 +511,7 @@ export default function PrivateInbox() {
       id: selectedUserId,
       type: 'dm',
       name: location.state?.selectedMatchName || match?.name || match?.display_name || t('matchedUser'),
-      avatar: match?.avatar || match?.avatar_url || '',
+      avatar: match?.avatar || match?.avatar_url || match?.primary_image || match?.primaryImage || '',
       lifetimeSpend: match?.lifetime_spend || match?.lifetimeSpend || 0,
       flagged: false,
       bio: ''
@@ -581,6 +599,13 @@ export default function PrivateInbox() {
                 setMessages(prev => prev.map(msg => msg.sender === 'me' ? { ...msg, status: 'read' } : msg));
                 return;
               }
+              if (incoming.type === 'delivery_receipt') {
+                const messageId = incoming.message_id || incoming.id;
+                setMessages((previous) => previous.map((message) => message.id === messageId && message.status !== 'read'
+                  ? { ...message, status: 'delivered' }
+                  : message));
+                return;
+              }
 
               if (incoming.type === 'presence') {
                 const isMatching = incoming.target_id === activeChatRef.current?.id || incoming.room_id === activeChatRef.current?.id;
@@ -654,15 +679,19 @@ export default function PrivateInbox() {
                 sender: String(incoming.sender_id || '') === String(activeChatRef.current?.id) ? 'partner' : 'me',
                 text: incoming.content || incoming.text || '',
                 media: normalizeMediaUrl(incoming.media) || null,
+                messageKind: incoming.message_kind || incoming.messageKind || 'chat',
                 nsfw: incoming.nsfw || incoming.is_flagged || incoming.flagged || false,
                 flagged: incoming.flagged || incoming.is_flagged || incoming.isFlagged || false,
                 isPinned: incoming.is_pinned || false,
                 isAIGenerated: Boolean(incoming.is_ai_generated),
                 messageKind: incoming.message_kind || 'chat',
                 callMode: incoming.call_mode || '',
-                status: 'delivered',
+                status: incoming.status || 'sent',
                 time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
               };
+              setConversations((previous) => previous.map((chat) => chat.id === activeChatRef.current?.id
+                ? { ...chat, lastMessage: newMsg.text || (newMsg.media ? t('attachment') : chat.lastMessage), timestamp: newMsg.time }
+                : chat));
               setMessages(prev => {
                 if (prev.some(m => m.id === newMsg.id)) return prev;
                 const optimisticIndex = incoming.client_message_id
@@ -676,6 +705,15 @@ export default function PrivateInbox() {
                 const next = [...prev, newMsg];
                 if (activeChatRef.current?.type === 'dm' &&
                   String(incoming.sender_id || '') === String(activeChatRef.current?.id)) {
+                  try {
+                    socketRef.current?.send(JSON.stringify({
+                      type: 'delivered_receipt',
+                      target_id: incoming.sender_id,
+                      message_id: newMsg.id
+                    }));
+                  } catch (error) {
+                    console.warn('Could not acknowledge message delivery:', error);
+                  }
                   setTimeout(() => {
                     if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
                       try { socketRef.current.send(JSON.stringify({ type: 'read_receipt', target_id: activeChatRef.current.id })); } catch (e) {}
@@ -719,12 +757,12 @@ export default function PrivateInbox() {
           id: msg.id || Math.random().toString(),
           sender: (String(msg.sender_id || '') === String(activeChat.id) || msg.sender === 'partner') ? 'partner' : 'me',
           text: msg.content || msg.text || '',
-          media: msg.media || null,
+          media: normalizeMediaUrl(msg.media || msg.media_url) || null,
           nsfw: msg.nsfw || msg.is_flagged || msg.isFlagged || false,
           flagged: msg.flagged || msg.is_flagged || msg.isFlagged || false,
           isPinned: msg.is_pinned || false,
           isAIGenerated: Boolean(msg.is_ai_generated),
-          messageKind: msg.message_kind || 'chat',
+          messageKind: msg.message_kind || msg.messageKind || 'chat',
           callMode: msg.call_mode || '',
           status: (msg.status || (msg.read === false ? 'unread' : undefined)) || 'delivered',
           time: formatChatTimestamp(msg.created_at || msg.timestamp || msg.createdAt || msg.sent_at || Date.now()) || t('justNow')
@@ -1253,6 +1291,7 @@ export default function PrivateInbox() {
       sender: 'me',
       text: textToSend,
       media: attachedMedia,
+      messageKind: attachedMediaType?.startsWith('audio/') ? 'voice_note' : 'chat',
       status: 'sending',
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
@@ -1272,7 +1311,8 @@ export default function PrivateInbox() {
         content: textToSend,
         text: textToSend,
         reply_to_id: replyingTo?.id,
-        media: attachedMedia
+        media: attachedMedia,
+        message_kind: attachedMediaType?.startsWith('audio/') ? 'voice_note' : 'chat'
       };
 
       try {
@@ -1293,6 +1333,10 @@ export default function PrivateInbox() {
 
     try {
       await sendPayload();
+      const previewText = textToSend || (attachedMedia ? t('attachment') : '');
+      setConversations((previous) => previous.map((chat) => chat.id === activeChat?.id
+        ? { ...chat, lastMessage: previewText, timestamp: newMsg.time, unreadCount: 0 }
+        : chat));
       if (overrideText === null) setInputText('');
       setAttachedMedia(null);
       setAttachedFile(null);
@@ -1458,6 +1502,7 @@ export default function PrivateInbox() {
 
   const handleViewProfile = async () => {
     if (!activeChat?.id) return;
+    setProfileImageIndex(0);
     setProfilePreview({ loading: true, profile: null, error: '' });
     try {
       const profile = await discoveryService.getFullProfile(activeChat.id);
@@ -1539,12 +1584,12 @@ export default function PrivateInbox() {
                     <button
                       type="button"
                       key={match.id || match.user_id}
-                      onClick={() => handleOpenChatModal(matchId, match.name || match.display_name, match.avatar || match.avatar_url, 'dm', match)}
+                      onClick={() => handleOpenChatModal(matchId, match.name || match.display_name, match.avatar || match.avatar_url || match.primary_image || match.primaryImage, 'dm', match)}
                       className="flex min-w-[clamp(4rem,9vw,5rem)] max-w-[clamp(4.5rem,10vw,5.25rem)] shrink-0 cursor-pointer flex-col items-center gap-2 border-0 bg-transparent p-0 text-inherit group"
                     >
                       <div className="relative">
-                        {match.avatar || match.avatar_url ? (
-                          <img src={match.avatar || match.avatar_url} alt={t('match')} className="size-[clamp(3.5rem,9vw,4rem)] object-cover border-2 border-transparent group-hover:border-white transition-all" />
+                        {match.avatar || match.avatar_url || match.primary_image || match.primaryImage ? (
+                          <img src={match.avatar || match.avatar_url || match.primary_image || match.primaryImage} alt={t('match')} className="size-[clamp(3.5rem,9vw,4rem)] object-cover border-2 border-transparent group-hover:border-white transition-all" />
                         ) : (
                           <div className="flex size-[clamp(3.5rem,9vw,4rem)] items-center justify-center border-2 border-zinc-700 bg-black text-lg font-bold text-white transition-all group-hover:border-white">
                             {(match.name || match.display_name || 'U').charAt(0).toUpperCase()}
@@ -1558,6 +1603,26 @@ export default function PrivateInbox() {
                 })
               )}
             </div>
+          </div>
+        )}
+
+        {imagePreviewUrl && (
+          <div
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/90 p-4"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setImagePreviewUrl('');
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setImagePreviewUrl('')}
+              aria-label={t('close')}
+              className="absolute right-4 top-4 border border-zinc-600 bg-black/70 p-3 text-white"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            <img src={imagePreviewUrl} alt={t('attachment')} className="max-h-full max-w-full object-contain" />
           </div>
         )}
 
@@ -1626,13 +1691,21 @@ export default function PrivateInbox() {
                         <span className={`text-[10px] whitespace-nowrap uppercase tracking-wider ${chat.unreadCount > 0 ? 'font-bold text-white' : 'font-medium text-zinc-600'}`}>
                           {chat.timestamp}
                         </span>
-                        {chat.unreadCount > 0 ? (
-                          <span className="min-w-[22px] h-[22px] px-1.5 flex items-center justify-center bg-yellow-400 text-black text-xs font-black">
-                            {chat.unreadCount}
-                          </span>
-                        ) : (
-                          <CheckCircle2 className="w-4 h-4 text-zinc-700" />
-                        )}
+                        <div className="flex items-center gap-2">
+                          {chat.missedCallCount > 0 && (
+                            <span className="flex items-center gap-1 text-[10px] font-bold text-red-400" title={`${chat.missedCallCount} missed calls`}>
+                              <PhoneCall className="h-3.5 w-3.5" />
+                              {chat.missedCallCount}
+                            </span>
+                          )}
+                          {chat.unreadCount > 0 ? (
+                            <span className="min-w-[22px] h-[22px] px-1.5 flex items-center justify-center bg-yellow-400 text-black text-xs font-black">
+                              {chat.unreadCount}
+                            </span>
+                          ) : (
+                            <CheckCircle2 className="w-4 h-4 text-zinc-700" />
+                          )}
+                        </div>
                       </div>
                     </button>
 
@@ -1886,12 +1959,31 @@ export default function PrivateInbox() {
                               )}
                               {msg.media && (
                                 <div className="relative overflow-hidden rounded-xl" style={{ backgroundColor: 'var(--surface-muted)' }}>
-                                  <img
-                                    src={msg.media}
-                                    alt={t('attachment')}
-                                    className="h-auto w-full max-w-[min(70vw,16rem)] object-cover rounded-xl"
-                                    style={{ filter: (msg.nsfw || msg.flagged) && !revealedMediaIds.has(msg.id) ? 'blur(8px) grayscale(40%)' : 'none' }}
-                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => setImagePreviewUrl(msg.media)}
+                                    className="block cursor-zoom-in disabled:cursor-not-allowed"
+                                    disabled={Boolean((msg.nsfw || msg.flagged) && !revealedMediaIds.has(msg.id))}
+                                    aria-label={t('preview')}
+                                  >
+                                  {msg.messageKind === 'voice_note' ? (
+                                    <audio controls src={msg.media} className="max-w-[min(70vw,20rem)]" />
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setImagePreviewUrl(msg.media)}
+                                      className="block cursor-zoom-in"
+                                      aria-label={t('preview')}
+                                    >
+                                      <img
+                                        src={msg.media}
+                                        alt={t('attachment')}
+                                        className="h-auto w-full max-w-[min(70vw,16rem)] object-cover rounded-xl"
+                                        style={{ filter: (msg.nsfw || msg.flagged) && !revealedMediaIds.has(msg.id) ? 'blur(8px) grayscale(40%)' : 'none' }}
+                                      />
+                                    </button>
+                                  )}
+                                  </button>
                                   {(msg.nsfw || msg.flagged) && (
                                     <div className="absolute top-2 left-2 px-2 py-1 rounded-full text-xs font-bold" style={{ backgroundColor: 'rgba(var(--shadow-rgb), 0.6)', color: 'var(--warning-bright)' }}>
                                       NSFW
@@ -1946,9 +2038,11 @@ export default function PrivateInbox() {
                                   ? <X className="w-3 h-3 text-red-500" aria-label={t('sendMessageFailed')} />
                                   : msg.status === 'sending'
                                     ? <Loader2 className="w-3 h-3 animate-spin text-zinc-400" aria-label={t('connecting')} />
-                                    : msg.status === 'sent'
-                                      ? <Check className="w-3 h-3 text-zinc-400" />
-                                      : <CheckCheck className={`w-3 h-3 ${msg.status === 'read' ? 'text-green-400' : 'text-zinc-500'}`} />
+                                    : !isPremium
+                                      ? <CheckCheck className="w-3 h-3 text-zinc-800" />
+                                      : msg.status === 'sent'
+                                        ? <Check className="w-3 h-3 text-zinc-400" />
+                                        : <CheckCheck className={`w-3 h-3 ${msg.status === 'read' ? 'text-green-400' : 'text-zinc-500'}`} />
                               )}
                             </span>
                             {!isSystem && (
@@ -2052,7 +2146,9 @@ export default function PrivateInbox() {
                     {attachedMedia && (
                       <div className="flex items-center gap-4 p-2.5 w-max border border-zinc-700 bg-zinc-950">
                         <div className="relative">
-                          {attachedMediaType && attachedMediaType.startsWith && attachedMediaType.startsWith('video') ? (
+                          {attachedMediaType?.startsWith('audio/') ? (
+                            <audio src={attachedMedia} controls className="max-w-[min(60vw,16rem)]" />
+                          ) : attachedMediaType && attachedMediaType.startsWith && attachedMediaType.startsWith('video') ? (
                             <video src={attachedMedia} className="aspect-video w-[clamp(6rem,20vw,8rem)] border border-zinc-700 object-cover" controls muted />
                           ) : (
                             <img src={attachedMedia} alt={t('preview')} className="size-[clamp(3rem,8vw,3.5rem)] border border-zinc-700 object-cover" />
@@ -2073,7 +2169,7 @@ export default function PrivateInbox() {
 
                     <div className="flex items-end gap-2 border border-zinc-700 bg-zinc-950 p-1.5 transition-colors">
                       <div className="flex items-center gap-1 shrink-0 mb-1 pl-1">
-                        <input ref={fileInputRef} onChange={handleFilePicked} type="file" accept="image/*,video/*" className="hidden" />
+                        <input ref={fileInputRef} onChange={handleFilePicked} type="file" accept="image/*,video/*,audio/*" className="hidden" />
                         <button onClick={() => fileInputRef.current?.click()} className="p-2.5 border border-transparent text-zinc-400 hover:border-zinc-700 hover:text-white transition-colors" title={t('attachMedia')} aria-label={t('attachMedia')}>
                           <ImageIcon className="w-5 h-5" />
                         </button>
@@ -2209,50 +2305,97 @@ export default function PrivateInbox() {
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-4" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setProfilePreview(null);
         }}>
-          <section className="relative max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-zinc-700 bg-zinc-950 p-5 pb-8 text-zinc-200 shadow-2xl sm:rounded-2xl" role="dialog" aria-modal="true" aria-labelledby="inbox-profile-title">
-            <button type="button" onClick={() => setProfilePreview(null)} aria-label={t('close')} className="absolute right-3 top-3 border border-zinc-700 p-2 text-zinc-300 hover:text-white">
+          <section className="relative max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-[rgba(var(--highlight-rgb),0.45)] bg-gradient-to-br from-zinc-900 via-zinc-950 to-black p-5 pb-8 text-zinc-200 shadow-[0_20px_80px_rgba(0,0,0,0.65)] sm:rounded-2xl" role="dialog" aria-modal="true" aria-labelledby="inbox-profile-title">
+            <button type="button" onClick={() => setProfilePreview(null)} aria-label={t('close')} className="absolute right-3 top-3 z-10 rounded-full border border-zinc-700 bg-black/70 p-2 text-zinc-300 transition hover:border-white hover:text-white">
               <X className="h-4 w-4" />
             </button>
             {profilePreview.loading ? (
               <div className="flex min-h-48 items-center justify-center" role="status">
-                <Loader2 className="h-6 w-6 animate-spin text-yellow-400" />
+                <Loader2 className="h-6 w-6 animate-spin text-[rgb(var(--highlight-rgb))]" />
               </div>
             ) : profilePreview.error ? (
               <p className="pr-10 text-sm text-red-300" role="alert">{profilePreview.error}</p>
             ) : profilePreview.profile && (
               <div className="space-y-5">
-                {profilePreview.profile.images?.[0] && (
-                  <img src={profilePreview.profile.images[0]} alt={t('profilePhotoAlt')} className="max-h-80 w-full object-cover" />
-                )}
-                <div>
-                  <h2 id="inbox-profile-title" className="text-xl font-black uppercase tracking-wide text-white">
-                    {profilePreview.profile.display_name || activeChat?.name}
-                    {profilePreview.profile.age > 0 && <span className="ml-2 font-medium text-zinc-400">{profilePreview.profile.age}</span>}
-                  </h2>
-                  {(profilePreview.profile.city || profilePreview.profile.country_code) && (
-                    <p className="mt-1 text-sm text-zinc-400">
-                      {[profilePreview.profile.city, profilePreview.profile.country_code].filter(Boolean).join(', ')}
-                    </p>
-                  )}
-                </div>
-                {profilePreview.profile.bio && (
+                {profilePreview.profile.images?.length > 0 ? (
                   <div>
-                    <h3 className="mb-1 text-xs font-bold uppercase tracking-widest text-zinc-500">{t('about')}</h3>
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed">{profilePreview.profile.bio}</p>
+                    <button
+                      type="button"
+                      onClick={() => setImagePreviewUrl(normalizeMediaUrl(profilePreview.profile.images[profileImageIndex] || profilePreview.profile.images[0]))}
+                      className="block w-full"
+                      aria-label={t('attachment')}
+                    >
+                      <img
+                        src={normalizeMediaUrl(profilePreview.profile.images[profileImageIndex] || profilePreview.profile.images[0])}
+                        alt={t('profilePhotoAlt')}
+                        className="max-h-[55dvh] w-full rounded-xl border border-zinc-800 object-cover"
+                      />
+                    </button>
+                    {profilePreview.profile.images.length > 1 && (
+                      <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+                        {profilePreview.profile.images.map((image, index) => (
+                          <button
+                            key={`${image}-${index}`}
+                            type="button"
+                            onClick={() => setProfileImageIndex(index)}
+                            aria-label={`${t('profilePhotoAlt')} ${index + 1}`}
+                            aria-pressed={profileImageIndex === index}
+                            className={`h-14 w-14 shrink-0 overflow-hidden rounded-lg border-2 transition ${profileImageIndex === index ? 'border-[rgb(var(--highlight-rgb))]' : 'border-zinc-800 opacity-70 hover:opacity-100'}`}
+                          >
+                            <img src={normalizeMediaUrl(image)} alt="" className="h-full w-full object-cover" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex h-48 items-center justify-center rounded-xl border border-zinc-800 bg-black">
+                    <img src={activeChat?.avatar} alt={t('profilePhotoAlt')} className="h-32 w-32 rounded-full border-2 border-zinc-700 object-cover" />
                   </div>
                 )}
-                {profilePreview.profile.intent && (
+                <div className="space-y-3">
                   <div>
-                    <h3 className="mb-1 text-xs font-bold uppercase tracking-widest text-zinc-500">{t('datingIntent')}</h3>
-                    <p className="text-sm">{profilePreview.profile.intent}</p>
+                    <h2 id="inbox-profile-title" className="text-2xl font-black uppercase tracking-wide text-white">
+                      {profilePreview.profile.display_name || activeChat?.name}
+                      {profilePreview.profile.age > 0 && <span className="ml-2 font-medium text-zinc-400">{profilePreview.profile.age}</span>}
+                    </h2>
+                    {(profilePreview.profile.city || profilePreview.profile.country_code) && (
+                      <p className="mt-1 flex items-center gap-1.5 text-sm text-zinc-400">
+                        <MapPin className="h-4 w-4 shrink-0 text-[rgb(var(--highlight-rgb))]" />
+                        {[profilePreview.profile.city, profilePreview.profile.country_code].filter(Boolean).join(', ')}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {Number.isFinite(Number(profilePreview.profile.match_pct)) && (
+                      <span className="rounded-full border border-[rgba(var(--highlight-rgb),0.35)] bg-[rgba(var(--highlight-rgb),0.08)] px-3 py-1 text-xs font-bold text-[rgb(var(--highlight-rgb))]">
+                        <Sparkles className="mr-1 inline h-3.5 w-3.5" />{profilePreview.profile.match_pct}% {t('match')}
+                      </span>
+                    )}
+                    {Number.isFinite(Number(profilePreview.profile.distance_km)) && profilePreview.profile.distance_km < 9999 && (
+                      <span className="rounded-full border border-zinc-700 bg-black/40 px-3 py-1 text-xs text-zinc-300">
+                        {Math.round(Number(profilePreview.profile.distance_km))} km
+                      </span>
+                    )}
+                    {profilePreview.profile.intent && (
+                      <span className="rounded-full border border-zinc-700 bg-black/40 px-3 py-1 text-xs text-zinc-300">
+                        {profilePreview.profile.intent}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {profilePreview.profile.bio && (
+                  <div className="rounded-xl border border-zinc-800 bg-black/40 p-4">
+                    <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-zinc-500">{t('about')}</h3>
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-200">{profilePreview.profile.bio}</p>
                   </div>
                 )}
                 {profilePreview.profile.tags?.length > 0 && (
-                  <div>
+                  <div className="rounded-xl border border-zinc-800 bg-black/40 p-4">
                     <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-zinc-500">{t('interests')}</h3>
                     <div className="flex flex-wrap gap-2">
                       {profilePreview.profile.tags.map((tag) => (
-                        <span key={tag} className="border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300">{tag}</span>
+                        <span key={tag} className="rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1 text-xs text-zinc-300">{tag}</span>
                       ))}
                     </div>
                   </div>

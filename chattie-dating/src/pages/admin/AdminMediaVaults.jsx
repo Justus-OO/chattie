@@ -4,7 +4,7 @@ import {
   Search, Filter, CheckCircle2, XCircle, Trash2, Star, 
   Eye, Lock, Camera, Activity, RefreshCcw, FileImage, 
   AlertTriangle, Terminal, X, ChevronRight, Upload,
-  Zap, Database, Link2
+  Zap, Database, Link2, Music
 } from 'lucide-react';
 import ChattieLoader from '../../components/ChattieLoader';
 import { toast } from 'sonner';
@@ -388,7 +388,7 @@ const handleSetPrimary = async (imageId) => {
                     ref={fileInputRef}
                     type="file" 
                     multiple 
-                    accept="image/*,video/*"
+                    accept="image/*,video/*,audio/*"
                     className="hidden"
                     onChange={(e) => handleFiles(Array.from(e.target.files || []))}
                   />
@@ -412,7 +412,14 @@ const handleSetPrimary = async (imageId) => {
                     <div className="grid max-h-[60dvh] grid-cols-2 gap-4 overflow-y-auto pr-2 custom-scrollbar sm:grid-cols-4">
                       {uploadFiles.map(file => (
                         <div key={file.id} className="relative group border-2 border-zinc-800 bg-zinc-950 aspect-square">
-                          <img src={file.preview} alt={t('adminUiAssetPreview')} className="w-full h-full object-cover opacity-60 group-hover:opacity-100 transition-opacity" />
+                          {file.file.type.startsWith('audio/') ? (
+                            <div className="flex h-full flex-col items-center justify-center gap-3 p-3 text-purple-300">
+                              <Music className="h-8 w-8" />
+                              <audio controls src={file.preview} className="w-full" aria-label={file.file.name} />
+                            </div>
+                          ) : (
+                            <img src={file.preview} alt={t('adminUiAssetPreview')} className="w-full h-full object-cover opacity-60 group-hover:opacity-100 transition-opacity" />
+                          )}
                           <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-2">
                             <button 
                               onClick={(e) => { e.stopPropagation(); setUploadFiles(prev => prev.filter(f => f.id !== file.id)); }}
@@ -584,7 +591,14 @@ const handleSetPrimary = async (imageId) => {
                               previewImage?.id === img.id ? 'border-white ring-4 ring-white/20' : 'border-zinc-800 hover:border-zinc-500'
                             }`}
                           >
-                            <img src={img.url} alt={t('adminUiVaultAsset')} className="w-full h-full object-cover" />
+                            {img.type?.startsWith('audio/') ? (
+                              <div className="flex h-full flex-col items-center justify-center gap-3 p-3 text-purple-300">
+                                <Music className="h-8 w-8" />
+                                <audio controls src={img.url} className="w-full" aria-label={t('adminUiVaultAsset')} onClick={(event) => event.stopPropagation()} />
+                              </div>
+                            ) : (
+                              <img src={img.url} alt={t('adminUiVaultAsset')} className="w-full h-full object-cover" />
+                            )}
                             
                             {/* Badges */}
                             <div className="absolute top-2 left-2 flex gap-1">
@@ -653,7 +667,14 @@ const handleSetPrimary = async (imageId) => {
                   
                   <div className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-6">
                     <div className="aspect-square border-2 border-zinc-800 bg-black">
-                      <img src={previewImage.url} alt={t('adminUiAssetPreview')} className="w-full h-full object-contain" />
+                      {previewImage.type?.startsWith('audio/') ? (
+                        <div className="flex h-full flex-col items-center justify-center gap-5 p-4 text-purple-300">
+                          <Music className="h-12 w-12" />
+                          <audio controls src={previewImage.url} className="w-full" aria-label={t('adminUiAssetPreview')} />
+                        </div>
+                      ) : (
+                        <img src={previewImage.url} alt={t('adminUiAssetPreview')} className="w-full h-full object-contain" />
+                      )}
                     </div>
 
                     <div className="space-y-3 font-mono text-xs uppercase font-bold bg-black p-4 border-2 border-zinc-800 text-zinc-400">
@@ -676,7 +697,7 @@ const handleSetPrimary = async (imageId) => {
                     </div>
 
                     <div className="space-y-3 pt-4 border-t-2 border-zinc-800">
-                      {!previewImage.isPrimary && (
+                      {!previewImage.isPrimary && !previewImage.type?.startsWith('audio/') && (
                         <button 
                           onClick={() => handleSetPrimary(previewImage.id)}
                           className="w-full py-3 bg-black border-2 border-green-500 text-green-500 hover:bg-green-500 hover:text-black font-black text-[10px] uppercase tracking-widest transition-colors flex items-center justify-center gap-2"

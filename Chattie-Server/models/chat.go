@@ -18,10 +18,11 @@ type Message struct {
 	PinnedBy          string                `json:"pinned_by,omitempty"`
 	PinnedAt          *time.Time            `json:"pinned_at,omitempty"`
 	MessageKind       string                `json:"message_kind,omitempty"`
-	IsAIGenerated    bool                  `json:"is_ai_generated,omitempty"`
+	IsAIGenerated     bool                  `json:"is_ai_generated,omitempty"`
 	CallMode          string                `json:"call_mode,omitempty"`
 	Reactions         []RoomMessageReaction `json:"reactions,omitempty"`
 	ClientMessageID   string                `json:"client_message_id,omitempty"`
+	MessageID         string                `json:"message_id,omitempty"`
 	EarnedByCreatorID string                `json:"-"`
 
 	Type     string `json:"type,omitempty"`      // 'chat', 'notification', 'incoming_call', 'call_answered', 'reaction'
@@ -45,6 +46,7 @@ type InboxItem struct {
 	LastMessage     string    `json:"last_message"`
 	LastMessageTime time.Time `json:"last_message_time"`
 	UnreadCount     int       `json:"unread_count"`
+	MissedCallCount int       `json:"missed_call_count"`
 	Status          string    `json:"status"`
 	IsMuted         bool      `json:"is_muted"`
 }

@@ -8,6 +8,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"chattie-backend/middlewares"
@@ -123,25 +124,24 @@ func (h *ChatMediaHandler) UploadChatMedia(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	// 4. Run the NSFW Check
-	isNSFW, err := CheckNSFW(fileBytes, handler.Filename)
-	if err != nil {
-		fmt.Printf("[MODERATION WARNING] API call failed: %v\n", err)
-		// Decide if you want to block or allow if the 3rd party API goes down.
-		// We'll allow it to pass in this example so chat doesn't break.
-	}
-
-	if isNSFW {
-		// Log the violation using the action logger we built earlier
-		ActionLogQueue <- models.ActionLog{
-			UserID:     userID,
-			ActionType: "NSFW_FLAG",
-			IP:         r.RemoteAddr,
-			Metadata:   `{"reason": "Explicit image blocked before upload"}`,
+	// Audio notes are not visual media and should not be sent to image moderation.
+	if !strings.HasPrefix(strings.ToLower(handler.Header.Get("Content-Type")), "audio/") {
+		isNSFW, err := CheckNSFW(fileBytes, handler.Filename)
+		if err != nil {
+			fmt.Printf("[MODERATION WARNING] API call failed: %v\n", err)
 		}
 
-		http.Error(w, localized(r.Context(), "ErrExplicitContentGuidelines", "Image violates community guidelines regarding explicit content."), http.StatusUnprocessableEntity)
-		return
+		if isNSFW {
+			ActionLogQueue <- models.ActionLog{
+				UserID:     userID,
+				ActionType: "NSFW_FLAG",
+				IP:         r.RemoteAddr,
+				Metadata:   `{"reason": "Explicit image blocked before upload"}`,
+			}
+
+			http.Error(w, localized(r.Context(), "ErrExplicitContentGuidelines", "Image violates community guidelines regarding explicit content."), http.StatusUnprocessableEntity)
+			return
+		}
 	}
 
 	if h.Storage == nil {

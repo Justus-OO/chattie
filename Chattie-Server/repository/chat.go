@@ -467,8 +467,18 @@ func (r *ChatRepository) GetInbox(userID string) ([]models.InboxItem, error) {
                 sender_id AS partner_id,
                 COUNT(*) as unread_count
             FROM messages
-            WHERE recipient_id = $1 AND status = 'sent'
+            WHERE recipient_id = $1 AND status IN ('sent', 'delivered')
             GROUP BY sender_id
+        ),
+        missed_calls AS (
+            SELECT
+                CASE WHEN sender_id = $1 THEN recipient_id ELSE sender_id END AS partner_id,
+                COUNT(*) AS missed_call_count
+            FROM messages
+            WHERE (sender_id = $1 OR recipient_id = $1)
+              AND message_kind = 'call_event'
+              AND LOWER(content) LIKE '%call missed%'
+            GROUP BY CASE WHEN sender_id = $1 THEN recipient_id ELSE sender_id END
         ),
         lifetime_spend AS (
             SELECT client_id, COALESCE(SUM(amount), 0) AS total
@@ -486,11 +496,13 @@ func (r *ChatRepository) GetInbox(userID string) ([]models.InboxItem, error) {
             rm.last_message,
             rm.last_message_time,
             COALESCE(uc.unread_count, 0) as unread_count,
+            COALESCE(mc.missed_call_count, 0) as missed_call_count,
             COALESCE(u.status, 'offline')
         FROM recent_messages rm
         JOIN users u ON u.id = rm.partner_id
         LEFT JOIN user_profiles up ON up.user_id = rm.partner_id
         LEFT JOIN unread_counts uc ON uc.partner_id = rm.partner_id
+        LEFT JOIN missed_calls mc ON mc.partner_id = rm.partner_id
         LEFT JOIN lifetime_spend spend ON spend.client_id = rm.partner_id
         WHERE rm.rn = 1
         ORDER BY rm.last_message_time DESC;
@@ -506,7 +518,7 @@ func (r *ChatRepository) GetInbox(userID string) ([]models.InboxItem, error) {
 		var item models.InboxItem
 		if err := rows.Scan(
 			&item.RoomID, &item.PartnerID, &item.PartnerName, &item.AvatarURL, &item.Bio, &item.LifetimeSpend,
-			&item.LastMessage, &item.LastMessageTime, &item.UnreadCount, &item.Status,
+			&item.LastMessage, &item.LastMessageTime, &item.UnreadCount, &item.MissedCallCount, &item.Status,
 		); err != nil {
 			return nil, err
 		}
@@ -614,19 +626,42 @@ func (r *ChatRepository) MarkMessagesAsRead(userID string, partnerID string) err
 	_, err := r.DB.Exec(`
 		UPDATE messages 
 		SET status = 'read' 
-		WHERE recipient_id = $1 AND sender_id = $2 AND status = 'sent'
+		WHERE recipient_id = $1 AND sender_id = $2 AND status IN ('sent', 'delivered')
 	`, userID, partnerID)
 	return err
+}
+
+func (r *ChatRepository) MarkMessageDelivered(messageID, senderID, recipientID string) (bool, error) {
+	result, err := r.DB.Exec(`
+		UPDATE messages
+		SET status = 'delivered'
+		WHERE id = $1 AND sender_id = $2 AND recipient_id = $3 AND status = 'sent'
+	`, messageID, senderID, recipientID)
+	if err != nil {
+		return false, err
+	}
+	rowsAffected, err := result.RowsAffected()
+	return rowsAffected > 0, err
 }
 
 func (r *ChatRepository) ReadReceiptsEnabled(userID string) (bool, error) {
 	var enabled bool
 	err := r.DB.QueryRow(`
-		SELECT COALESCE(privacy_read_receipts, TRUE)
-		FROM user_settings WHERE user_id = $1
+		SELECT
+			COALESCE((
+				SELECT privacy_read_receipts
+				FROM user_settings
+				WHERE user_id = $1
+			), TRUE)
+			AND EXISTS (
+				SELECT 1
+				FROM user_subscriptions s
+				JOIN subscription_tiers t ON t.id = s.tier_id
+				WHERE s.user_id = $1
+				  AND s.status = 'active'
+				  AND (s.expires_at IS NULL OR s.expires_at > CURRENT_TIMESTAMP)
+				  AND LOWER(t.name) IN ('premium', 'vip')
+			)
 	`, userID).Scan(&enabled)
-	if err == sql.ErrNoRows {
-		return true, nil
-	}
 	return enabled, err
 }

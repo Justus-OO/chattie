@@ -54,4 +54,5 @@ type MediaItem struct {
 	URL       string    `json:"url"`
 	IsPrimary bool      `json:"is_primary"`
 	CreatedAt time.Time `json:"created_at"`
+	Type      string    `json:"type"`
 }

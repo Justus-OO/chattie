@@ -331,7 +331,7 @@ func (r *Repository) GetProfileMedia(ctx context.Context, profileID string, crea
 	}
 
 	query := `
-       SELECT id::text, url, is_primary, created_at 
+       SELECT id::text, url, is_primary, created_at, COALESCE(mime_type, '')
        FROM user_media 
        WHERE user_id = $1 
        ORDER BY created_at DESC
@@ -345,7 +345,7 @@ func (r *Repository) GetProfileMedia(ctx context.Context, profileID string, crea
 	mediaList := make([]models.MediaItem, 0)
 	for rows.Next() {
 		var m models.MediaItem
-		if err := rows.Scan(&m.ID, &m.URL, &m.IsPrimary, &m.CreatedAt); err != nil {
+		if err := rows.Scan(&m.ID, &m.URL, &m.IsPrimary, &m.CreatedAt, &m.Type); err != nil {
 			continue
 		}
 		mediaList = append(mediaList, m)

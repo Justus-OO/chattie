@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useState, useEffect, useMemo, useRef, useCallbac
 import { Link, useOutletContext } from 'react-router-dom';
 import {
   X, MessageSquare, Activity, ArrowLeft, Send, Image as ImageIcon, Video,
-  Sparkles, Loader2, RefreshCw, Smile, Phone, PhoneOff, Mic, MicOff, Pin, PinOff, Ban, Flag
+  Sparkles, Loader2, RefreshCw, Smile, Phone, PhoneOff, Mic, MicOff, Pin, PinOff, Ban, Flag, Music
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore } from '../../store/useAppStore';
@@ -456,6 +456,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
   const [showMediaVault, setShowMediaVault] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [attachedMedia, setAttachedMedia] = useState(null);
+  const [attachedMediaType, setAttachedMediaType] = useState('');
   const [vaultImages, setVaultImages] = useState([]);
   const [isLoadingVault, setIsLoadingVault] = useState(false);
 
@@ -1307,7 +1308,8 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
       target_id: roomId, // Send to specific user_id
       content: textToSend, 
       text: textToSend,    
-      media: attachedMedia
+      media: attachedMedia,
+      message_kind: attachedMediaType.startsWith('audio/') ? 'voice_note' : 'chat'
     };
 
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
@@ -1332,6 +1334,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
       sender: 'model',
       text: textToSend,
       media: attachedMedia,
+      messageKind: attachedMediaType.startsWith('audio/') ? 'voice_note' : 'chat',
       status: 'sending',
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }]);
@@ -1347,6 +1350,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
     
     if (overrideText === null) setInputText('');
     setAttachedMedia(null);
+    setAttachedMediaType('');
     setShowEmojiPicker(false);
   };
 
@@ -1570,7 +1574,11 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
                     <div className={`flex max-w-full flex-col gap-2 text-sm leading-relaxed ${bubbleStyle}`}>
                       {msg.media && (
                         <div className="w-full max-w-[min(70vw,22rem)] overflow-hidden rounded-xl border border-black/10">
-                          <img src={msg.media} alt={t('coreUiChatAttachment')} className="max-h-80 w-full object-cover" />
+                          {msg.messageKind === 'voice_note' ? (
+                            <audio controls src={msg.media} className="w-full" />
+                          ) : (
+                            <img src={msg.media} alt={t('coreUiChatAttachment')} className="max-h-80 w-full object-cover" />
+                          )}
                         </div>
                       )}
                       {msg.text && <div className="whitespace-pre-wrap break-words">{msg.text}</div>}
@@ -1671,13 +1679,17 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
             <div className="flex flex-col gap-2">
               {attachedMedia && (
                 <div className="flex items-center gap-4 bg-black border-2 border-zinc-700 p-2 w-max">
-                  <img src={attachedMedia} alt={t('coreUiPreview')} className="w-12 h-12 object-cover border-2 border-zinc-800" />
+                  {attachedMediaType.startsWith('audio/') ? (
+                    <audio controls src={attachedMedia} className="max-w-48" />
+                  ) : (
+                    <img src={attachedMedia} alt={t('coreUiPreview')} className="w-12 h-12 object-cover border-2 border-zinc-800" />
+                  )}
                   <div className="flex flex-col pr-2">
                     <span className="text-[9px] font-black uppercase text-zinc-400">{t('coreUiAttachedFile')}</span>
                     <span className="text-[10px] font-bold text-white uppercase">{t('coreUiReadyToSend')}</span>
                   </div>
                   <button 
-                    onClick={() => setAttachedMedia(null)} 
+                    onClick={() => { setAttachedMedia(null); setAttachedMediaType(''); }}
                     className="p-1 bg-red-500 text-black hover:bg-red-600 transition-colors border-2 border-black"
                   >
                     <X className="w-3 h-3" />
@@ -1763,11 +1775,19 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
                       key={mediaObj.id}
                       onClick={() => {
                         setAttachedMedia(mediaObj.url || mediaObj.media_url); 
+                        setAttachedMediaType(mediaObj.type || '');
                         setShowMediaVault(false);
                       }}
                       className="aspect-square bg-zinc-950 border-2 border-zinc-800 hover:border-white transition-all overflow-hidden group relative"
                     >
-                      <img src={mediaObj.url || mediaObj.media_url} alt={t('coreUiMediaVaultItem')} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                      {mediaObj.type?.startsWith('audio/') ? (
+                        <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-purple-300">
+                          <Music className="h-8 w-8" />
+                          <span className="text-[9px] font-black uppercase tracking-wide">Voice note</span>
+                        </div>
+                      ) : (
+                        <img src={mediaObj.url || mediaObj.media_url} alt={t('coreUiMediaVaultItem')} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                      )}
                       <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                         <span className="text-[10px] font-black text-white uppercase tracking-widest border-2 border-white px-3 py-1">{t('coreUiSelect')}</span>
                       </div>

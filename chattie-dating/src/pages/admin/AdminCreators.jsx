@@ -12,6 +12,7 @@ import {
 import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
 import { adminService } from '../../api/admin.service';
+import { locationService } from '../../api/location.service';
 import { useI18n } from '../../i18n';
 
 // ============================================================================
@@ -65,6 +66,11 @@ export default function AdminCreators() {
     longitude: '',
     interests: ''
   });
+  const [citySearch, setCitySearch] = useState('');
+  const [cityOptions, setCityOptions] = useState([]);
+  const [selectedCityId, setSelectedCityId] = useState('');
+  const [isSearchingCities, setIsSearchingCities] = useState(false);
+  const [citySearchError, setCitySearchError] = useState('');
 
   // Derived State
   const [activeOperators, setActiveOperators] = useState(0);
@@ -143,6 +149,40 @@ export default function AdminCreators() {
     setActiveChats(creators.reduce((acc, curr) => acc + (curr.performance?.activeSessions || 0), 0));
   }, [creators]);
 
+  useEffect(() => {
+    let active = true;
+    const query = citySearch.trim();
+    if (!showCreatePersonaModal || query.length < 2) {
+      setCityOptions([]);
+      setIsSearchingCities(false);
+      setCitySearchError('');
+      return () => { active = false; };
+    }
+
+    const timeout = setTimeout(async () => {
+      setIsSearchingCities(true);
+      setCitySearchError('');
+      try {
+        const results = await locationService.searchCities(query);
+        if (active) {
+          setCityOptions(Array.isArray(results) ? results : []);
+        }
+      } catch (error) {
+        if (active) {
+          console.error('Failed to search local city catalog', error);
+          setCitySearchError(error.response?.data?.error || t('adminUiSyncOperatorEngineError'));
+        }
+      } finally {
+        if (active) setIsSearchingCities(false);
+      }
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+    };
+  }, [citySearch, showCreatePersonaModal, t]);
+
   // ============================================================================
   // OPERATOR / PERSONA ACTIONS
   // ============================================================================
@@ -205,10 +245,27 @@ export default function AdminCreators() {
         longitude: '',
         interests: ''
       });
+      setCitySearch('');
+      setCityOptions([]);
+      setSelectedCityId('');
       await refreshPersonas();
     } catch (error) {
       toast.error(error.response?.data?.error || t('adminUiCreatePersonaError'));
     }
+  };
+
+  const handleCitySelection = (cityId) => {
+    setSelectedCityId(cityId);
+    const city = cityOptions.find(option => String(option.id) === cityId);
+    if (!city) return;
+    setNewPersonaForm(previous => ({
+      ...previous,
+      city: city.name,
+      country: city.country,
+      countryCode: city.country_code,
+      latitude: String(city.latitude),
+      longitude: String(city.longitude),
+    }));
   };
 
   const handleUpdateCommission = async (id, newRate) => {
@@ -1458,28 +1515,61 @@ export default function AdminCreators() {
                     type="text"
                     maxLength={100}
                     placeholder={t('adminUiPersonaCity')}
-                    value={newPersonaForm.city}
-                    onChange={(e) => setNewPersonaForm({ ...newPersonaForm, city: e.target.value })}
+                    value={citySearch}
+                    onChange={(event) => {
+                      setCitySearch(event.target.value);
+                      setSelectedCityId('');
+                      setNewPersonaForm(previous => ({
+                        ...previous,
+                        city: '',
+                        country: '',
+                        countryCode: '',
+                        latitude: '',
+                        longitude: '',
+                      }));
+                    }}
                     aria-label={t('adminUiPersonaCity')}
                     className="w-full bg-black border-2 border-zinc-800 p-3 text-xs text-white outline-none focus:border-white"
                   />
+                  <select
+                    value={selectedCityId}
+                    onChange={(event) => handleCitySelection(event.target.value)}
+                    aria-label={t('adminUiPersonaCity')}
+                    disabled={isSearchingCities || cityOptions.length === 0}
+                    className="w-full bg-black border-2 border-zinc-800 p-3 text-xs text-white outline-none focus:border-white disabled:opacity-50"
+                  >
+                    <option value="">
+                      {isSearchingCities
+                        ? 'Searching cities...'
+                        : cityOptions.length
+                          ? 'Select a city...'
+                          : citySearch.trim().length >= 2
+                            ? 'No matching cities found'
+                            : 'Type at least two characters'}
+                    </option>
+                    {cityOptions.map(city => (
+                      <option key={city.id} value={city.id}>
+                        {city.name}{city.region ? ` (${city.region})` : ''}, {city.country}
+                      </option>
+                    ))}
+                  </select>
                   <input
                     type="text"
                     maxLength={100}
                     placeholder={t('adminUiPersonaCountry')}
                     value={newPersonaForm.country}
-                    onChange={(e) => setNewPersonaForm({ ...newPersonaForm, country: e.target.value })}
                     aria-label={t('adminUiPersonaCountry')}
-                    className="w-full bg-black border-2 border-zinc-800 p-3 text-xs text-white outline-none focus:border-white"
+                    readOnly
+                    className="w-full bg-black border-2 border-zinc-800 p-3 text-xs text-white outline-none"
                   />
                   <input
                     type="text"
                     maxLength={2}
                     placeholder={t('adminUiCountryCodeKenya')}
                     value={newPersonaForm.countryCode}
-                    onChange={(e) => setNewPersonaForm({ ...newPersonaForm, countryCode: e.target.value.toUpperCase() })}
                     aria-label={t('adminUiPersonaCountryCode')}
-                    className="w-full bg-black border-2 border-zinc-800 p-3 text-xs text-white uppercase outline-none focus:border-white"
+                    readOnly
+                    className="w-full bg-black border-2 border-zinc-800 p-3 text-xs text-white uppercase outline-none"
                   />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -1490,9 +1580,9 @@ export default function AdminCreators() {
                     step="any"
                     placeholder={t('adminUiLatitude')}
                     value={newPersonaForm.latitude}
-                    onChange={(e) => setNewPersonaForm({ ...newPersonaForm, latitude: e.target.value })}
                     aria-label={t('adminUiPersonaLatitude')}
-                    className="w-full bg-black border-2 border-zinc-800 p-3 text-xs text-white outline-none focus:border-white"
+                    readOnly
+                    className="w-full bg-black border-2 border-zinc-800 p-3 text-xs text-white outline-none"
                   />
                   <input
                     type="number"
@@ -1501,11 +1591,12 @@ export default function AdminCreators() {
                     step="any"
                     placeholder={t('adminUiLongitude')}
                     value={newPersonaForm.longitude}
-                    onChange={(e) => setNewPersonaForm({ ...newPersonaForm, longitude: e.target.value })}
                     aria-label={t('adminUiPersonaLongitude')}
-                    className="w-full bg-black border-2 border-zinc-800 p-3 text-xs text-white outline-none focus:border-white"
+                    readOnly
+                    className="w-full bg-black border-2 border-zinc-800 p-3 text-xs text-white outline-none"
                   />
                 </div>
+                {citySearchError && <p className="text-[9px] text-red-400" role="alert">{citySearchError}</p>}
                 <p className="text-[9px] text-zinc-600">{t('adminUiPersonaDiscoveryLocationHelp')}</p>
               </div>
 

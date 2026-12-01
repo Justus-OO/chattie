@@ -686,6 +686,45 @@ func (c *Client) readPump(repo *repository.ChatRepository) {
 			continue
 		}
 
+		if msg.Type == "delivered_receipt" {
+			partnerID := c.TargetID
+			if partnerID == "" {
+				partnerID = msg.RecipientID
+			}
+			messageID := msg.MessageID
+			if messageID == "" {
+				messageID = msg.ID
+			}
+			if partnerID == "" || messageID == "" {
+				continue
+			}
+			delivered, err := repo.MarkMessageDelivered(messageID, partnerID, c.ChatUserID)
+			if err != nil {
+				log.Printf("[CHAT] Could not mark message %s delivered to %s: %v", messageID, c.ChatUserID, err)
+				continue
+			}
+			if !delivered {
+				continue
+			}
+			receiptsEnabled, err := repo.ReadReceiptsEnabled(partnerID)
+			if err != nil {
+				log.Printf("[CHAT] Could not check delivery-receipt entitlement for %s: %v", partnerID, err)
+				continue
+			}
+			if receiptsEnabled {
+				receipt := models.Message{
+					Type:      "delivery_receipt",
+					ID:        messageID,
+					MessageID: messageID,
+					Status:    "delivered",
+				}
+				if err := c.Hub.SendToUser(context.Background(), partnerID, receipt); err != nil {
+					log.Printf("[CHAT] Message %s was delivered, but its sender is not connected: %v", messageID, err)
+				}
+			}
+			continue
+		}
+
 		if msg.Type == "read_receipt" {
 			partnerID := c.TargetID
 			if partnerID == "" {
@@ -694,9 +733,9 @@ func (c *Client) readPump(repo *repository.ChatRepository) {
 
 			if partnerID != "" {
 				go repo.MarkMessagesAsRead(c.ChatUserID, partnerID)
-				receiptsEnabled, err := repo.ReadReceiptsEnabled(c.ChatUserID)
+				receiptsEnabled, err := repo.ReadReceiptsEnabled(partnerID)
 				if err != nil {
-					log.Printf("[CHAT] Could not load read-receipt preference for %s: %v", c.UserID, err)
+					log.Printf("[CHAT] Could not check read-receipt entitlement for %s: %v", partnerID, err)
 					continue
 				}
 				if !receiptsEnabled {
