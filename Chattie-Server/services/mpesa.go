@@ -112,6 +112,19 @@ func (m *MpesaGateway) CreateADSTKPush(ctx context.Context, phoneNumber, account
 	return m.createSTKPush(ctx, phoneNumber, accountReference, amountKES, m.AfterDarkCallbackURL)
 }
 
+func (m *MpesaGateway) ValidateADCheckoutConfig() error {
+	if m == nil {
+		return fmt.Errorf("M-Pesa is not configured")
+	}
+	if err := m.validateConfig(); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(strings.ToLower(m.AfterDarkCallbackURL), "https://") {
+		return fmt.Errorf("After Dark M-Pesa callback URL must be a publicly reachable HTTPS URL")
+	}
+	return nil
+}
+
 func (m *MpesaGateway) SendB2C(ctx context.Context, phoneNumber, reference string, amountKES int64) (*MpesaB2CTransfer, error) {
 	if err := m.ValidateB2CConfig(); err != nil {
 		return nil, &PayoutNotSubmittedError{Err: err}

@@ -46,6 +46,7 @@ export default function CheckoutModal({
   const isLivePassPurchase = postItem?.id?.startsWith('live-pass-');
   const isLiveSubscriptionPurchase = postItem?.id?.startsWith('live-subscription-');
   const isChatPurchase = postItem?.id?.startsWith('chat-');
+  const isDepositPurchase = postItem?.paymentType === 'deposit';
   const isPostPurchase = !isChatPurchase && !isLivePassPurchase && !isLiveSubscriptionPurchase
     && (!postItem?.paymentType || postItem.paymentType === 'ppv');
   const isWalletPurchase = isChatPurchase;
@@ -77,6 +78,7 @@ export default function CheckoutModal({
   const pollIntervalRef = useRef(null);
   const timerRef = useRef(null);
   const pollInFlightRef = useRef(false);
+  const paymentTimeoutRef = useRef(false);
   const translateRef = useRef(t);
   translateRef.current = t;
 
@@ -134,6 +136,7 @@ export default function CheckoutModal({
     setCheckoutProvider('');
     setStripePromise(null);
     setStripeCheckout(null);
+    paymentTimeoutRef.current = false;
     clearInterval(pollIntervalRef.current);
     clearInterval(timerRef.current);
   };
@@ -150,6 +153,7 @@ export default function CheckoutModal({
     setCheckoutProvider('');
     setStripePromise(null);
     setStripeCheckout(null);
+    paymentTimeoutRef.current = false;
     clearInterval(pollIntervalRef.current);
     clearInterval(timerRef.current);
     setActiveTab(isWalletPurchase ? 'wallet' : defaultProvider === 'paystack' ? 'card' : 'mpesa');
@@ -194,9 +198,10 @@ export default function CheckoutModal({
         }
         setCheckoutConfig(config);
         setChargeCurrency(config.currency || 'KES');
-        setActiveTab(config.default_provider === 'stripe'
-          ? 'card'
-          : defaultProvider === 'paystack' ? 'card' : 'mpesa');
+        const selectedProvider = config.supported_providers.includes(defaultProvider)
+          ? defaultProvider
+          : config.default_provider;
+        setActiveTab(selectedProvider === 'stripe' || selectedProvider === 'paystack' ? 'card' : 'mpesa');
       })
       .catch((error) => {
         if (active) {
@@ -263,8 +268,9 @@ export default function CheckoutModal({
     const actualProvider = checkout.provider;
     setCheckoutProvider(actualProvider);
     setTransactionRef(intentId);
+    paymentTimeoutRef.current = false;
     setStep('polling');
-    setCountdown(actualProvider === 'stripe' ? 600 : 180);
+    setCountdown(actualProvider === 'stripe' ? 2100 : 180);
 
     if (actualProvider === 'paystack') {
       await loadPaystackScript();
@@ -288,7 +294,7 @@ export default function CheckoutModal({
       pollInFlightRef.current = true;
       try {
         const result = await afterDarkService.getPaymentStatus(intentId);
-        setErrorMessage('');
+        if (!paymentTimeoutRef.current) setErrorMessage('');
         const nextStatus = String(result?.status || '').toLowerCase();
         
         if (nextStatus === 'completed') {
@@ -305,7 +311,9 @@ export default function CheckoutModal({
           await refreshWalletBalance();
         }
       } catch (error) {
-        setErrorMessage(error?.response?.data?.error || (error instanceof Error ? error.message : t('afterDarkUiPaymentStatusCheckFailed')));
+        if (!paymentTimeoutRef.current) {
+          setErrorMessage(error?.response?.data?.error || (error instanceof Error ? error.message : t('afterDarkUiPaymentStatusCheckFailed')));
+        }
       } finally {
         pollInFlightRef.current = false;
       }
@@ -389,8 +397,7 @@ export default function CheckoutModal({
         setCountdown((prev) => {
           if (prev <= 1) {
             clearInterval(timerRef.current);
-            clearInterval(pollIntervalRef.current);
-            setStep('failed');
+            paymentTimeoutRef.current = true;
             setErrorMessage(t('afterDarkUiPaymentStillPending'));
             return 0;
           }
@@ -461,7 +468,7 @@ export default function CheckoutModal({
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 md:p-12">
       <div 
         className="absolute inset-0 bg-black/90 backdrop-blur-md transition-opacity duration-300" 
-        onClick={() => (step === 'checkout' || step === 'failed' || step === 'success') && handleClose()} 
+        onClick={() => (step === 'checkout' || step === 'failed' || step === 'success' || (step === 'polling' && countdown === 0)) && handleClose()}
       />
       
       <div className="relative flex h-[90dvh] min-h-0 w-full max-w-4xl flex-col border-2 border-zinc-700 bg-black font-mono shadow-[12px_12px_0px_rgba(var(--highlight-rgb), 0.05)] animate-in fade-in zoom-in-95 duration-200 md:flex-row">
@@ -472,7 +479,7 @@ export default function CheckoutModal({
             <h2 className="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">
               <Receipt className="w-4 h-4 text-zinc-400" /> {t('afterDarkUiOrderSummary')}
             </h2>
-            <button onClick={handleClose} disabled={step === 'processing' || step === 'polling'} className="md:hidden p-2 text-zinc-500 hover:text-white disabled:opacity-0">
+            <button onClick={handleClose} disabled={step === 'processing' || (step === 'polling' && countdown > 0)} className="md:hidden p-2 text-zinc-500 hover:text-white disabled:opacity-0">
               <X className="w-5 h-5" />
             </button>
           </div>
@@ -543,7 +550,7 @@ export default function CheckoutModal({
           <div className="hidden md:block absolute top-4 right-4 z-20">
             <button 
               onClick={handleClose} 
-              disabled={step === 'processing' || step === 'polling'} 
+              disabled={step === 'processing' || (step === 'polling' && countdown > 0)}
               className="p-2 border-2 border-transparent text-zinc-500 hover:text-white hover:border-zinc-700 hover:bg-zinc-900 transition-colors disabled:opacity-0"
             >
               <X className="w-5 h-5" />
@@ -810,6 +817,7 @@ export default function CheckoutModal({
                   <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">
                     {t('afterDarkUiPaymentAutoConfirmed')}
                   </p>
+                  {errorMessage && <p role="status" className="text-xs text-amber-400">{errorMessage}</p>}
                 </div>
               ) : <>
               <div className="relative mb-10 group">
@@ -856,9 +864,11 @@ export default function CheckoutModal({
                   ? t('afterDarkUiPaymentLiveAccessGranted')
                   : isLiveSubscriptionPurchase
                     ? t('afterDarkUiPaymentVipSubscriptionActive')
-                    : isChatPurchase
-                      ? t('afterDarkUiPaymentCreatorChatReady')
-                      : t('afterDarkUiPaymentPostUnlocked')}
+                    : isDepositPurchase
+                      ? t('afterDarkUiWalletDepositConfirmed')
+                      : isChatPurchase
+                        ? t('afterDarkUiPaymentCreatorChatReady')
+                        : t('afterDarkUiPaymentPostUnlocked')}
               </p>
 
               <div className="w-full max-w-sm bg-black border-2 border-green-500/30 p-6 space-y-4">

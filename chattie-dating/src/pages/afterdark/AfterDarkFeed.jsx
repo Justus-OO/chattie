@@ -1901,12 +1901,16 @@ export default function AfterDarkFeed() {
         await afterDarkService.subscribeToCreator(creator.id);
         grantAfterDarkSubscription(creator.id);
       } else {
-        await afterDarkService.unlockPostWithWallet({
-          item_type: 'live_pass',
-          live_session_id: creator.liveSession.sessionId,
-          creator_id: creator.id,
+        const payment = await afterDarkService.startPayment({
+          payment_type: 'live_pass',
+          target_id: creator.liveSession.sessionId,
           amount_cents: Math.round(price * 100),
+          use_wallet: true,
+          wallet_only: true,
         });
+        if (String(payment?.status || '').toLowerCase() !== 'completed') {
+          throw new Error(t('afterDarkUiLiveAccessTransactionFailed'));
+        }
         grantAfterDarkLivePass(creator.id, creator.liveSession.sessionId);
       }
       const walletResponse = await afterDarkService.getWallet();

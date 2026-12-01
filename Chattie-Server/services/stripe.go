@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/stripe/stripe-go/v76"
 	"github.com/stripe/stripe-go/v76/checkout/session"
@@ -14,13 +15,14 @@ import (
 
 type StripeGateway struct {
 	PublishableKey string
+	SecretKey      string
 	ReturnURL      string
 	// REMOVED: PremiumPriceID and VIPPriceID
 }
 
 func NewStripeGateway() *StripeGateway {
-	// 1. Set the global secret key for the Stripe backend SDK
-	stripe.Key = os.Getenv("STRIPE_SECRET_KEY")
+	secretKey := strings.TrimSpace(os.Getenv("STRIPE_SECRET_KEY"))
+	stripe.Key = secretKey
 
 	// 2. Fallback to a default return URL if not explicitly set in the environment
 	returnURL := os.Getenv("STRIPE_RETURN_URL")
@@ -30,6 +32,7 @@ func NewStripeGateway() *StripeGateway {
 
 	return &StripeGateway{
 		PublishableKey: os.Getenv("STRIPE_PUBLISHABLE_KEY"), // Needed for React to mount the modal
+		SecretKey:      secretKey,
 		ReturnURL:      returnURL,
 	}
 }
@@ -115,8 +118,8 @@ func (s *StripeGateway) CreateSubscriptionForCustomer(ctx context.Context, email
 }
 
 func (s *StripeGateway) CreateADCheckout(ctx context.Context, email, userID, intentID string, amountMinor int64, paymentType, returnURL string) (*CheckoutSession, error) {
-	if s == nil || strings.TrimSpace(s.PublishableKey) == "" {
-		return nil, fmt.Errorf("Stripe publishable key is not configured")
+	if err := s.ValidateADCheckoutConfig(); err != nil {
+		return nil, err
 	}
 	if amountMinor < 1 || userID == "" || intentID == "" || strings.TrimSpace(returnURL) == "" {
 		return nil, fmt.Errorf("invalid After Dark Stripe checkout details")
@@ -133,6 +136,7 @@ func (s *StripeGateway) CreateADCheckout(ctx context.Context, email, userID, int
 		ReturnURL:         stripe.String(returnURL),
 		CustomerEmail:     stripe.String(email),
 		CustomerCreation:  stripe.String(string(stripe.CheckoutSessionCustomerCreationAlways)),
+		ExpiresAt:         stripe.Int64(time.Now().Add(35 * time.Minute).Unix()),
 		LineItems: []*stripe.CheckoutSessionLineItemParams{{
 			PriceData: &stripe.CheckoutSessionLineItemPriceDataParams{
 				Currency: stripe.String("usd"),
@@ -164,6 +168,13 @@ func (s *StripeGateway) CreateADCheckout(ctx context.Context, email, userID, int
 	}, nil
 }
 
+func (s *StripeGateway) ValidateADCheckoutConfig() error {
+	if s == nil || strings.TrimSpace(s.SecretKey) == "" || strings.TrimSpace(s.PublishableKey) == "" {
+		return fmt.Errorf("Stripe is not configured")
+	}
+	return nil
+}
+
 func (s *StripeGateway) VerifyPayment(ctx context.Context, sessionID string) (bool, error) {
 	verification, err := s.VerifyPaymentDetails(ctx, sessionID)
 	if err != nil {
@@ -185,6 +196,7 @@ func (s *StripeGateway) VerifyPaymentDetails(ctx context.Context, sessionID stri
 
 	verification := &PaymentVerification{
 		Paid:        sess.PaymentStatus == stripe.CheckoutSessionPaymentStatusPaid,
+		Failed:      strings.EqualFold(string(sess.Status), "expired"),
 		AmountMinor: sess.AmountTotal,
 		Currency:    strings.ToUpper(string(sess.Currency)),
 		UserID:      sess.ClientReferenceID,

@@ -31,6 +31,7 @@ func (r *ADSubscriptionRepository) Subscribe(ctx context.Context, subscriberID s
 		SELECT user_id::text, subscription_price_cents
 		FROM performer_profiles
 		WHERE id::text = $1 AND status = 'active'
+		FOR UPDATE
 	`, creatorProfileID).Scan(&creatorID, &priceCents)
 	if err != nil {
 		return err
@@ -43,6 +44,18 @@ func (r *ADSubscriptionRepository) Subscribe(ctx context.Context, subscriberID s
 	}
 	if priceCents == 0 {
 		return errors.New("creator subscription is not available")
+	}
+	var pendingCheckout bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM ad_payment_intents
+			WHERE user_id = $1 AND creator_id = $2
+			  AND payment_type = 'subscription' AND status = 'pending'
+		)`, subscriberID, creatorID).Scan(&pendingCheckout); err != nil {
+		return err
+	}
+	if pendingCheckout {
+		return errors.New("a subscription checkout for this creator is already pending")
 	}
 
 	// 1. Check buyer balance

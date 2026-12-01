@@ -120,8 +120,8 @@ func (p *PaystackGateway) CreateSubscriptionWithCurrency(ctx context.Context, em
 }
 
 func (p *PaystackGateway) CreateADCheckout(ctx context.Context, email, userID, intentID string, amountMinor int64, paymentType string) (*CheckoutSession, error) {
-	if p.SecretKey == "" || p.PublicKey == "" {
-		return nil, fmt.Errorf("Paystack is not configured")
+	if err := p.ValidateADCheckoutConfig(); err != nil {
+		return nil, err
 	}
 	if amountMinor < 1 || intentID == "" || userID == "" {
 		return nil, fmt.Errorf("invalid After Dark checkout details")
@@ -173,6 +173,13 @@ func (p *PaystackGateway) CreateADCheckout(ctx context.Context, email, userID, i
 		ClientSecret: result.Data.AccessCode,
 		PublicKey:    p.PublicKey,
 	}, nil
+}
+
+func (p *PaystackGateway) ValidateADCheckoutConfig() error {
+	if p == nil || strings.TrimSpace(p.SecretKey) == "" || strings.TrimSpace(p.PublicKey) == "" || p.HTTPClient == nil {
+		return fmt.Errorf("Paystack is not configured")
+	}
+	return nil
 }
 
 func (p *PaystackGateway) ListPayoutBanks(ctx context.Context, recipientType string) ([]PaystackBank, error) {
@@ -365,10 +372,17 @@ func (p *PaystackGateway) VerifyPaymentDetails(ctx context.Context, reference st
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
 		return nil, fmt.Errorf("paystack verify decode error: %w", err)
 	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("paystack verify returned HTTP %d: %s", resp.StatusCode, res.Message)
+	}
+	if !res.Status {
+		return nil, fmt.Errorf("paystack verification failed: %s", res.Message)
+	}
 
 	userID, _ := res.Data.Metadata["user_id"].(string)
 	verification := &PaymentVerification{
 		Paid:        res.Status && res.Data.Status == "success",
+		Failed:      res.Status && (strings.EqualFold(res.Data.Status, "failed") || strings.EqualFold(res.Data.Status, "abandoned")),
 		AmountMinor: res.Data.Amount,
 		Currency:    strings.ToUpper(res.Data.Currency),
 		UserID:      userID,

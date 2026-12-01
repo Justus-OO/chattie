@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"chattie-backend/middlewares"
+	"chattie-backend/services"
 )
 
 func TestGetCheckoutConfigRejectsUnknownCountry(t *testing.T) {
@@ -46,8 +47,31 @@ func TestCreateCheckoutRejectsUnknownCountryBeforeProviderSelection(t *testing.T
 	}
 }
 
-func TestGetCheckoutConfigUsesKenyanProvidersWithoutStripeConfiguration(t *testing.T) {
+func TestGetCheckoutConfigOnlyAdvertisesConfiguredKenyanProviders(t *testing.T) {
 	handler := &ADPaymentsHandler{}
+	request := httptest.NewRequest(http.MethodGet, "/api/afterdark/payments/checkout-config", nil)
+	ctx := context.WithValue(request.Context(), middlewares.CountryCodeKey, "KE")
+	request = request.WithContext(ctx)
+	response := httptest.NewRecorder()
+
+	handler.GetCheckoutConfig(response, request)
+
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusServiceUnavailable, response.Code, response.Body.String())
+	}
+	if !strings.Contains(response.Body.String(), "No Kenyan payment provider is configured") {
+		t.Fatalf("expected missing-provider error, got %q", response.Body.String())
+	}
+}
+
+func TestGetCheckoutConfigDefaultsToConfiguredPaystackWhenMPesaIsUnavailable(t *testing.T) {
+	handler := &ADPaymentsHandler{
+		Paystack: &services.PaystackGateway{
+			SecretKey:  "secret",
+			PublicKey:  "public",
+			HTTPClient: http.DefaultClient,
+		},
+	}
 	request := httptest.NewRequest(http.MethodGet, "/api/afterdark/payments/checkout-config", nil)
 	ctx := context.WithValue(request.Context(), middlewares.CountryCodeKey, "KE")
 	request = request.WithContext(ctx)
@@ -59,7 +83,8 @@ func TestGetCheckoutConfigUsesKenyanProvidersWithoutStripeConfiguration(t *testi
 		t.Fatalf("expected status %d, got %d: %s", http.StatusOK, response.Code, response.Body.String())
 	}
 	if !strings.Contains(response.Body.String(), `"currency":"KES"`) ||
-		!strings.Contains(response.Body.String(), `"default_provider":"mpesa"`) {
-		t.Fatalf("expected Kenyan M-Pesa checkout config, got %q", response.Body.String())
+		!strings.Contains(response.Body.String(), `"default_provider":"paystack"`) ||
+		!strings.Contains(response.Body.String(), `"supported_providers":["paystack"]`) {
+		t.Fatalf("expected configured Paystack checkout config, got %q", response.Body.String())
 	}
 }

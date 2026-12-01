@@ -14,6 +14,7 @@ import (
 
 var ErrADPaymentUnavailable = errors.New("After Dark payment item is unavailable")
 var ErrADWalletCoversPurchase = errors.New("wallet balance now covers the full PPV purchase")
+var ErrADLivePassAlreadyUnlocked = errors.New("live pass is already unlocked")
 
 type ADPaymentIntent struct {
 	ID                    string
@@ -96,19 +97,11 @@ func (r *ADFinanceRepository) CreateADPaymentIntent(ctx context.Context, userID,
 			return nil, err
 		}
 	case "subscription":
-		price, creatorID, err := r.creatorSubscriptionPrice(ctx, userID, intent.TargetID)
-		if err != nil {
-			return nil, err
-		}
-		intent.CreatorID, intent.AmountCents = creatorID, price
+		return r.createADSubscriptionPaymentIntent(ctx, intent, kesPerUSD)
 	case "ppv":
 		// Price and entitlement are rechecked under lock when the PPV intent is created.
 	case "live_pass":
-		price, creatorID, err := r.livePassPrice(ctx, userID, intent.TargetID)
-		if err != nil {
-			return nil, err
-		}
-		intent.CreatorID, intent.AmountCents = creatorID, price
+		return r.createADLivePassPaymentIntent(ctx, intent, kesPerUSD)
 	default:
 		return nil, fmt.Errorf("unsupported After Dark payment type")
 	}
@@ -140,6 +133,158 @@ func (r *ADFinanceRepository) CreateADPaymentIntent(ctx context.Context, userID,
 		intent.SettlementCurrency, intent.ExchangeRate, intent.Provider, intent.Message)
 	if err != nil {
 		return nil, fmt.Errorf("create After Dark payment intent: %w", err)
+	}
+	return intent, nil
+}
+
+func (r *ADFinanceRepository) createADSubscriptionPaymentIntent(ctx context.Context, intent *ADPaymentIntent, kesPerUSD float64) (*ADPaymentIntent, error) {
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var profileID, creatorID string
+	var priceCents int64
+	err = tx.QueryRowContext(ctx, `
+		SELECT id::text, user_id::text, subscription_price_cents
+		FROM performer_profiles
+		WHERE (id::text = $1 OR user_id::text = $1) AND status = 'active'
+		FOR UPDATE`, intent.TargetID).Scan(&profileID, &creatorID, &priceCents)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrADPaymentUnavailable
+		}
+		return nil, err
+	}
+	if creatorID == intent.UserID {
+		return nil, fmt.Errorf("cannot subscribe to yourself")
+	}
+	if priceCents < 1 {
+		return nil, fmt.Errorf("creator subscription is not available")
+	}
+
+	var pendingCheckout bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM ad_payment_intents
+			WHERE user_id = $1 AND creator_id = $2
+			  AND payment_type = 'subscription' AND status = 'pending'
+		)`, intent.UserID, creatorID).Scan(&pendingCheckout); err != nil {
+		return nil, err
+	}
+	if pendingCheckout {
+		return nil, fmt.Errorf("a subscription checkout for this creator is already pending")
+	}
+
+	intent.TargetID = profileID
+	intent.CreatorID = creatorID
+	intent.SettlementAmountCents = priceCents
+	intent.SettlementCurrency = "KES"
+	intent.ExchangeRate = 1
+	if intent.Currency == "USD" {
+		intent.AmountCents, err = usdMinorFromKESMinor(priceCents, kesPerUSD)
+		if err != nil {
+			return nil, err
+		}
+		intent.ExchangeRate = kesPerUSD
+	} else {
+		intent.AmountCents = priceCents
+	}
+	if intent.Provider == "mpesa" && priceCents%100 != 0 {
+		return nil, fmt.Errorf("M-Pesa payments must be in whole Kenyan shillings; choose Paystack for fractional amounts")
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO ad_payment_intents
+			(id, user_id, payment_type, target_id, creator_id, amount_cents, currency,
+			 settlement_amount_cents, settlement_currency, wallet_amount_cents, exchange_rate, provider, status, message)
+		VALUES ($1, $2, 'subscription', $3, $4, $5, $6, $7, 'KES', 0, $8, $9, 'pending', $10)`,
+		intent.ID, intent.UserID, intent.TargetID, intent.CreatorID, intent.AmountCents, intent.Currency,
+		intent.SettlementAmountCents, intent.ExchangeRate, intent.Provider, intent.Message); err != nil {
+		return nil, fmt.Errorf("create After Dark subscription payment intent: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit After Dark subscription checkout: %w", err)
+	}
+	return intent, nil
+}
+
+func (r *ADFinanceRepository) createADLivePassPaymentIntent(ctx context.Context, intent *ADPaymentIntent, kesPerUSD float64) (*ADPaymentIntent, error) {
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var priceCents int64
+	err = tx.QueryRowContext(ctx, `
+		SELECT creator_id::text, price_cents
+		FROM ad_live_sessions
+		WHERE id = $1 AND status = 'live'
+		FOR UPDATE`, intent.TargetID).Scan(&intent.CreatorID, &priceCents)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrADPaymentUnavailable
+		}
+		return nil, err
+	}
+	if intent.CreatorID == intent.UserID {
+		return nil, fmt.Errorf("creators cannot purchase their own live pass")
+	}
+	if priceCents < 1 {
+		return nil, fmt.Errorf("this live session does not require a paid pass")
+	}
+
+	var alreadyEntitled bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM ad_live_entitlements WHERE user_id = $1 AND session_id = $2
+		)`, intent.UserID, intent.TargetID).Scan(&alreadyEntitled); err != nil {
+		return nil, err
+	}
+	if alreadyEntitled {
+		return nil, ErrADLivePassAlreadyUnlocked
+	}
+	var pendingCheckout bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM ad_payment_intents
+			WHERE user_id = $1 AND target_id = $2 AND payment_type = 'live_pass' AND status = 'pending'
+		)`, intent.UserID, intent.TargetID).Scan(&pendingCheckout); err != nil {
+		return nil, err
+	}
+	if pendingCheckout {
+		return nil, fmt.Errorf("a live pass checkout for this session is already pending")
+	}
+
+	intent.SettlementAmountCents = priceCents
+	intent.SettlementCurrency = "KES"
+	intent.ExchangeRate = 1
+	if intent.Currency == "USD" {
+		intent.AmountCents, err = usdMinorFromKESMinor(priceCents, kesPerUSD)
+		if err != nil {
+			return nil, err
+		}
+		intent.ExchangeRate = kesPerUSD
+	} else {
+		intent.AmountCents = priceCents
+	}
+	if intent.Provider == "mpesa" && priceCents%100 != 0 {
+		return nil, fmt.Errorf("M-Pesa payments must be in whole Kenyan shillings; choose Paystack for fractional amounts")
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO ad_payment_intents
+			(id, user_id, payment_type, target_id, creator_id, amount_cents, currency,
+			 settlement_amount_cents, settlement_currency, wallet_amount_cents, exchange_rate, provider, status, message)
+		VALUES ($1, $2, 'live_pass', $3, $4, $5, $6, $7, 'KES', 0, $8, $9, 'pending', $10)`,
+		intent.ID, intent.UserID, intent.TargetID, intent.CreatorID, intent.AmountCents, intent.Currency,
+		intent.SettlementAmountCents, intent.ExchangeRate, intent.Provider, intent.Message); err != nil {
+		return nil, fmt.Errorf("create After Dark live pass payment intent: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit After Dark live pass checkout: %w", err)
 	}
 	return intent, nil
 }
@@ -334,52 +479,6 @@ func (r *ADFinanceRepository) resolveLiveTipCreator(ctx context.Context, senderI
 		return "", fmt.Errorf("you cannot tip yourself")
 	}
 	return creatorID, nil
-}
-
-func (r *ADFinanceRepository) creatorSubscriptionPrice(ctx context.Context, subscriberID, targetID string) (int64, string, error) {
-	var creatorID string
-	var price int64
-	err := r.DB.QueryRowContext(ctx, `
-		SELECT user_id::text, subscription_price_cents
-		FROM performer_profiles
-		WHERE (id::text = $1 OR user_id::text = $1) AND status = 'active'`,
-		targetID).Scan(&creatorID, &price)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, "", ErrADPaymentUnavailable
-		}
-		return 0, "", err
-	}
-	if creatorID == subscriberID {
-		return 0, "", fmt.Errorf("cannot subscribe to yourself")
-	}
-	if price < 1 {
-		return 0, "", fmt.Errorf("creator subscription is not available")
-	}
-	return price, creatorID, nil
-}
-
-func (r *ADFinanceRepository) livePassPrice(ctx context.Context, buyerID, sessionID string) (int64, string, error) {
-	var creatorID string
-	var price int64
-	err := r.DB.QueryRowContext(ctx, `
-		SELECT creator_id::text, price_cents
-		FROM ad_live_sessions
-		WHERE id = $1 AND status = 'live'`,
-		sessionID).Scan(&creatorID, &price)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, "", ErrADPaymentUnavailable
-		}
-		return 0, "", err
-	}
-	if creatorID == buyerID {
-		return 0, "", fmt.Errorf("creators cannot purchase their own live pass")
-	}
-	if price < 1 {
-		return 0, "", fmt.Errorf("this live session does not require a paid pass")
-	}
-	return price, creatorID, nil
 }
 
 func (r *ADFinanceRepository) SetADPaymentProviderSession(ctx context.Context, intentID, sessionID, merchantID string) error {
@@ -680,6 +779,16 @@ func applyADLivePass(ctx context.Context, tx *sql.Tx, intent *ADPaymentIntent) e
 	}
 	if status != "live" {
 		return ErrADPaymentUnavailable
+	}
+	var alreadyEntitled bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM ad_live_entitlements WHERE user_id = $1 AND session_id = $2
+		)`, intent.UserID, intent.TargetID).Scan(&alreadyEntitled); err != nil {
+		return err
+	}
+	if alreadyEntitled {
+		return ErrADLivePassAlreadyUnlocked
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO ad_ledger_entries (user_id, amount_cents, transaction_type, reference_id, description)

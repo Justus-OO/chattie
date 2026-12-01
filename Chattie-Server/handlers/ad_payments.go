@@ -79,8 +79,8 @@ func (h *ADPaymentsHandler) CreateCheckout(w http.ResponseWriter, r *http.Reques
 	if req.PaymentType == "post_unlock" {
 		req.PaymentType = "ppv"
 	}
-	if req.WalletOnly && (!req.UseWallet || req.PaymentType != "ppv") {
-		writeADPaymentError(w, http.StatusBadRequest, "Wallet-only checkout is only available for PPV posts")
+	if req.WalletOnly && (!req.UseWallet || (req.PaymentType != "ppv" && req.PaymentType != "live_pass")) {
+		writeADPaymentError(w, http.StatusBadRequest, "Wallet-only checkout is only available for PPV posts and live passes")
 		return
 	}
 	if req.UseWallet && req.PaymentType == "ppv" {
@@ -124,6 +124,38 @@ func (h *ADPaymentsHandler) CreateCheckout(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	if req.WalletOnly && req.PaymentType == "live_pass" {
+		if h.Billing == nil {
+			writeADPaymentError(w, http.StatusServiceUnavailable, "Wallet checkout is not configured")
+			return
+		}
+		intent, err := h.Billing.PurchaseLivePassWithIntent(r.Context(), userID, req.TargetID)
+		switch {
+		case err == nil:
+			h.notifyADPaymentCompleted(r.Context(), intent)
+			writeADCheckout(w, map[string]interface{}{
+				"id": intent.ID, "provider": "wallet", "status": "completed",
+				"payment_type": "live_pass", "target_id": intent.TargetID,
+				"wallet_amount_cents": intent.WalletAmountCents,
+			})
+		case errors.Is(err, repository.ErrADLivePassAlreadyUnlocked):
+			writeADCheckout(w, map[string]interface{}{
+				"status": "completed", "payment_type": "live_pass", "target_id": req.TargetID,
+			})
+		case errors.Is(err, repository.ErrADPaymentUnavailable):
+			writeADPaymentError(w, http.StatusNotFound, "The selected live pass is unavailable")
+		case err.Error() == "insufficient funds":
+			writeADPaymentError(w, http.StatusPaymentRequired, "Your wallet balance is not enough for this live pass.")
+		case strings.Contains(err.Error(), "already pending"):
+			writeADPaymentError(w, http.StatusConflict, err.Error())
+		case strings.Contains(err.Error(), "your own"), strings.Contains(err.Error(), "does not require"):
+			writeADPaymentError(w, http.StatusBadRequest, err.Error())
+		default:
+			log.Printf("[AFTER DARK PAYMENT] Wallet live pass purchase failed for %s: %v", userID, err)
+			writeADPaymentError(w, http.StatusInternalServerError, "Could not apply wallet balance")
+		}
+		return
+	}
 
 	countryCode := strings.ToUpper(strings.TrimSpace(middlewares.CountryCodeFromContext(r.Context())))
 	if countryCode == "" {
@@ -141,7 +173,12 @@ func (h *ADPaymentsHandler) CreateCheckout(w http.ResponseWriter, r *http.Reques
 		currency = "KES"
 		provider = strings.ToLower(strings.TrimSpace(req.Provider))
 		if provider == "" {
-			provider = "mpesa"
+			providers := h.configuredKenyanProviders()
+			if len(providers) == 0 {
+				writeADPaymentError(w, http.StatusServiceUnavailable, "No Kenyan payment provider is configured")
+				return
+			}
+			provider = providers[0]
 		}
 		if provider != "mpesa" && provider != "paystack" {
 			writeADPaymentError(w, http.StatusBadRequest, "Choose M-Pesa or Paystack for Kenyan checkout")
@@ -149,7 +186,7 @@ func (h *ADPaymentsHandler) CreateCheckout(w http.ResponseWriter, r *http.Reques
 		}
 	}
 	if provider == "mpesa" {
-		if h.Mpesa == nil {
+		if h.Mpesa == nil || h.Mpesa.ValidateADCheckoutConfig() != nil {
 			writeADPaymentError(w, http.StatusServiceUnavailable, "M-Pesa is not configured")
 			return
 		}
@@ -158,7 +195,7 @@ func (h *ADPaymentsHandler) CreateCheckout(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	if provider == "paystack" && h.Paystack == nil {
+	if provider == "paystack" && (h.Paystack == nil || h.Paystack.ValidateADCheckoutConfig() != nil) {
 		writeADPaymentError(w, http.StatusServiceUnavailable, "Paystack is not configured")
 		return
 	}
@@ -167,7 +204,7 @@ func (h *ADPaymentsHandler) CreateCheckout(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if currency == "USD" {
-		if h.Stripe == nil || strings.TrimSpace(h.Stripe.PublishableKey) == "" {
+		if h.Stripe == nil || h.Stripe.ValidateADCheckoutConfig() != nil {
 			writeADPaymentError(w, http.StatusServiceUnavailable, "Stripe checkout is not configured")
 			return
 		}
@@ -210,6 +247,8 @@ func (h *ADPaymentsHandler) CreateCheckout(w http.ResponseWriter, r *http.Reques
 			log.Printf("[AFTER DARK PAYMENT] Full wallet PPV retry failed for %s: %v", userID, purchaseErr)
 			writeADPaymentError(w, http.StatusInternalServerError, "Could not apply wallet balance")
 			return
+		case errors.Is(err, repository.ErrADLivePassAlreadyUnlocked):
+			writeADPaymentError(w, http.StatusConflict, err.Error())
 		case errors.Is(err, repository.ErrADPaymentUnavailable):
 			writeADPaymentError(w, http.StatusNotFound, "The selected After Dark purchase is unavailable")
 		case strings.Contains(err.Error(), "already pending"):
@@ -244,11 +283,16 @@ func (h *ADPaymentsHandler) GetCheckoutConfig(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if countryCode == "KE" {
+		providers := h.configuredKenyanProviders()
+		if len(providers) == 0 {
+			writeADPaymentError(w, http.StatusServiceUnavailable, "No Kenyan payment provider is configured")
+			return
+		}
 		writeADCheckout(w, map[string]interface{}{
 			"country_code":        countryCode,
 			"currency":            "KES",
-			"default_provider":    "mpesa",
-			"supported_providers": []string{"mpesa", "paystack"},
+			"default_provider":    providers[0],
+			"supported_providers": providers,
 		})
 		return
 	}
@@ -260,7 +304,7 @@ func (h *ADPaymentsHandler) GetCheckoutConfig(w http.ResponseWriter, r *http.Req
 		writeADPaymentError(w, http.StatusServiceUnavailable, "USD checkout conversion is not configured correctly")
 		return
 	}
-	if h.Stripe == nil || strings.TrimSpace(h.Stripe.PublishableKey) == "" {
+	if h.Stripe == nil || h.Stripe.ValidateADCheckoutConfig() != nil {
 		writeADPaymentError(w, http.StatusServiceUnavailable, "Stripe checkout is not configured")
 		return
 	}
@@ -277,8 +321,19 @@ func (h *ADPaymentsHandler) GetCheckoutConfig(w http.ResponseWriter, r *http.Req
 	})
 }
 
+func (h *ADPaymentsHandler) configuredKenyanProviders() []string {
+	providers := make([]string, 0, 2)
+	if h.Mpesa != nil && h.Mpesa.ValidateADCheckoutConfig() == nil {
+		providers = append(providers, "mpesa")
+	}
+	if h.Paystack != nil && h.Paystack.ValidateADCheckoutConfig() == nil {
+		providers = append(providers, "paystack")
+	}
+	return providers
+}
+
 func (h *ADPaymentsHandler) startStripe(w http.ResponseWriter, r *http.Request, intent *repository.ADPaymentIntent) {
-	if h.Stripe == nil || strings.TrimSpace(h.Stripe.PublishableKey) == "" {
+	if h.Stripe == nil || h.Stripe.ValidateADCheckoutConfig() != nil {
 		h.failADPaymentIntent(r.Context(), intent, "Stripe checkout is not configured. Please try again.")
 		writeADPaymentError(w, http.StatusServiceUnavailable, "Stripe is not configured")
 		return
@@ -502,7 +557,7 @@ func (h *ADPaymentsHandler) MpesaCallback(w http.ResponseWriter, r *http.Request
 }
 
 func (h *ADPaymentsHandler) PaystackWebhook(w http.ResponseWriter, r *http.Request) {
-	if h.Paystack == nil || h.Paystack.SecretKey == "" {
+	if h.Paystack == nil || strings.TrimSpace(h.Paystack.SecretKey) == "" {
 		http.Error(w, localized(r.Context(), "ErrPaystackWebhookIsNotConfigured", "Paystack webhook is not configured"), http.StatusServiceUnavailable)
 		return
 	}
@@ -553,7 +608,9 @@ func (h *ADPaymentsHandler) PaystackWebhook(w http.ResponseWriter, r *http.Reque
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	if event.Event != "charge.success" || event.Data.Status != "success" || event.Data.Reference == "" {
+	if (event.Event != "charge.success" && event.Event != "charge.failed") ||
+		(event.Event == "charge.success" && event.Data.Status != "success") ||
+		event.Data.Reference == "" {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -654,6 +711,16 @@ func (h *ADPaymentsHandler) reconcile(ctx context.Context, intent *repository.AD
 			return nil, err
 		}
 		if !verified.Paid {
+			if verified.Failed {
+				newlyFailed, err := h.Finance.MarkADPaymentFailed(ctx, intent.ID)
+				if err != nil {
+					return nil, err
+				}
+				intent.Status = "failed"
+				if newlyFailed {
+					h.notifyADActionRequired(ctx, intent, "Your payment expired or failed. Please try again.")
+				}
+			}
 			return intent, nil
 		}
 		payment = providerPayment{
@@ -673,6 +740,16 @@ func (h *ADPaymentsHandler) reconcile(ctx context.Context, intent *repository.AD
 			return nil, err
 		}
 		if !verified.Paid {
+			if verified.Failed {
+				newlyFailed, err := h.Finance.MarkADPaymentFailed(ctx, intent.ID)
+				if err != nil {
+					return nil, err
+				}
+				intent.Status = "failed"
+				if newlyFailed {
+					h.notifyADActionRequired(ctx, intent, "Your payment was declined or abandoned. Please try again.")
+				}
+			}
 			return intent, nil
 		}
 		payment = providerPayment{
@@ -812,7 +889,7 @@ func (h *ADPaymentsHandler) notifyADPaymentCompleted(ctx context.Context, intent
 		RecipientID: intent.CreatorID,
 		WSEventType: "AFTER_DARK_PAYMENT",
 		WSPayload: map[string]interface{}{
-			"title": localized(detachedCtx, "MsgAfterDarkPaymentReceived", "After Dark payment received"),
+			"title":     localized(detachedCtx, "MsgAfterDarkPaymentReceived", "After Dark payment received"),
 			"message":   fmt.Sprintf("A customer completed a %s purchase for %s %s via %s.", strings.ReplaceAll(intent.PaymentType, "_", " "), currency, formattedAmount, paymentMethod),
 			"reference": intent.ID,
 		},

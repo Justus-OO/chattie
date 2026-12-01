@@ -43,6 +43,10 @@ func (h *ADSubscriptionHandler) Subscribe(w http.ResponseWriter, r *http.Request
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if err.Error() == "a subscription checkout for this creator is already pending" {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		http.Error(w, localized(r.Context(), "ErrSubscriptionFailed", "Subscription failed"), http.StatusInternalServerError)
 		return
 	}

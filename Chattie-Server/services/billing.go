@@ -25,6 +25,7 @@ type PaymentGateway interface {
 
 type PaymentVerification struct {
 	Paid          bool
+	Failed        bool
 	AmountMinor   int64
 	Currency      string
 	UserID        string
