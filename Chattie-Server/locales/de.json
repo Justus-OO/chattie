@@ -896,7 +896,7 @@
   "ErrPleaseWait60SecondsBeforeRequestingAnotherCode": "Bitte warten Sie 60 Sekunden, bevor Sie einen weiteren Code anfordern",
   "ErrFailedToProcessOTPRequest": "Die OTP-Anfrage konnte nicht verarbeitet werden",
   "ErrFailedToQueueSMSDelivery": "SMS-Zustellung konnte nicht in die Warteschlange gestellt werden",
-  "ErrFailedToQueueEmailDelivery": "E-Mail-Zustellung konnte nicht in die Warteschlange gestellt werden",
+  "ErrFailedToQueueEmailDelivery": "Verifizierungs-E-Mail konnte nicht gesendet werden",
   "MsgVerificationCodeSentSuccessfully": "Bestätigungscode erfolgreich gesendet",
   "ErrFailedToFetchModerationReport": "Der Moderationsbericht konnte nicht abgerufen werden",
   "ErrInvalidReportParameters": "Ungültige Berichtsparameter",

@@ -896,7 +896,7 @@
   "ErrPleaseWait60SecondsBeforeRequestingAnotherCode": "कृपया दूसरे कोड का अनुरोध करने से पहले 60 सेकंड प्रतीक्षा करें",
   "ErrFailedToProcessOTPRequest": "ओटीपी अनुरोध संसाधित करने में विफल",
   "ErrFailedToQueueSMSDelivery": "एसएमएस डिलीवरी कतारबद्ध करने में विफल",
-  "ErrFailedToQueueEmailDelivery": "ईमेल डिलीवरी कतारबद्ध करने में विफल",
+  "ErrFailedToQueueEmailDelivery": "सत्यापन ईमेल भेजने में विफल",
   "MsgVerificationCodeSentSuccessfully": "सत्यापन कोड सफलतापूर्वक भेजा गया",
   "ErrFailedToFetchModerationReport": "मॉडरेशन रिपोर्ट लाने में विफल",
   "ErrInvalidReportParameters": "अमान्य रिपोर्ट पैरामीटर",

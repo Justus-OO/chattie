@@ -896,7 +896,7 @@
   "ErrPleaseWait60SecondsBeforeRequestingAnotherCode": "別のコードをリクエストする前に 60 秒待ってください",
   "ErrFailedToProcessOTPRequest": "OTPリクエストの処理に失敗しました",
   "ErrFailedToQueueSMSDelivery": "SMS 配信のキューに失敗しました",
-  "ErrFailedToQueueEmailDelivery": "電子メール配信のキューに失敗しました",
+  "ErrFailedToQueueEmailDelivery": "確認メールを送信できませんでした",
   "MsgVerificationCodeSentSuccessfully": "確認コードが正常に送信されました",
   "ErrFailedToFetchModerationReport": "モデレーションレポートの取得に失敗しました",
   "ErrInvalidReportParameters": "無効なレポートパラメータ",

@@ -27,7 +27,31 @@ func NewEmailHandler(repo *repository.Repository, client *services.EmailClient) 
 // INTERNAL HELPER
 // ============================================================================
 
-// processAndQueueEmail DRYs up the boilerplate of fetching, parsing, executing, and queuing emails.
+func (h *EmailHandler) renderEmail(
+	ctx context.Context,
+	templateName string,
+	fallback *repository.EmailTemplate,
+	templateData interface{},
+) (*repository.EmailTemplate, string, error) {
+	dbTmpl, err := h.Repo.GetEmailTemplateByName(ctx, templateName)
+	if err != nil {
+		log.Printf("[EMAIL WARNING] Missing DB template '%s', using fallback. Err: %v", templateName, err)
+		dbTmpl = fallback
+	}
+
+	t, err := template.New(templateName).Parse(dbTmpl.BodyHTML)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to parse %s template HTML: %w", templateName, err)
+	}
+
+	var bodyBuffer bytes.Buffer
+	if err := t.Execute(&bodyBuffer, templateData); err != nil {
+		return nil, "", fmt.Errorf("failed to execute %s template: %w", templateName, err)
+	}
+	return dbTmpl, bodyBuffer.String(), nil
+}
+
+// processAndQueueEmail renders a database template and queues the resulting email.
 func (h *EmailHandler) processAndQueueEmail(
 	ctx context.Context,
 	toEmail string,
@@ -36,30 +60,33 @@ func (h *EmailHandler) processAndQueueEmail(
 	templateData interface{},
 	attachments map[string][]byte,
 ) error {
-	// FIX: Pass ctx to GetEmailTemplateByName
-	dbTmpl, err := h.Repo.GetEmailTemplateByName(ctx, templateName)
+	dbTmpl, body, err := h.renderEmail(ctx, templateName, fallback, templateData)
 	if err != nil {
-		log.Printf("[EMAIL WARNING] Missing DB template '%s', using fallback. Err: %v", templateName, err)
-		dbTmpl = fallback
+		return err
 	}
 
-	// 2. Parse HTML string
-	t, err := template.New(templateName).Parse(dbTmpl.BodyHTML)
-	if err != nil {
-		return fmt.Errorf("failed to parse %s template HTML: %w", templateName, err)
-	}
-
-	// 3. Inject data
-	var bodyBuffer bytes.Buffer
-	if err := t.Execute(&bodyBuffer, templateData); err != nil {
-		return fmt.Errorf("failed to execute %s template: %w", templateName, err)
-	}
-
-	// FIX: Pass ctx to QueueHTML
-	if err := h.Client.QueueHTML(ctx, toEmail, dbTmpl.Subject, bodyBuffer.String(), attachments); err != nil {
+	if err := h.Client.QueueHTML(ctx, toEmail, dbTmpl.Subject, body, attachments); err != nil {
 		return fmt.Errorf("failed to queue %s email: %w", templateName, err)
 	}
 
+	return nil
+}
+
+func (h *EmailHandler) processAndSendEmail(
+	ctx context.Context,
+	toEmail string,
+	templateName string,
+	fallback *repository.EmailTemplate,
+	templateData interface{},
+) error {
+	dbTmpl, body, err := h.renderEmail(ctx, templateName, fallback, templateData)
+	if err != nil {
+		return err
+	}
+
+	if err := h.Client.SendHTMLNow(ctx, toEmail, dbTmpl.Subject, body, nil); err != nil {
+		return fmt.Errorf("failed to send %s email: %w", templateName, err)
+	}
 	return nil
 }
 
@@ -149,10 +176,10 @@ func (h *EmailHandler) SendSecurityCode(ctx context.Context, toEmail, templateNa
 	}
 	fallback := &repository.EmailTemplate{
 		Subject: subject,
-		BodyHTML: "<h1>Your security code</h1><p style=\"font-size:28px;font-weight:bold;letter-spacing:6px\">{{.Code}}</p>" +
+		BodyHTML: "<h1>Your security code</h1><div class=\"email-code\">{{.Code}}</div>" +
 			"<p>This code expires in {{.ExpiresMinutes}} minutes. Do not share it with anyone.</p>",
 	}
-	return h.processAndQueueEmail(ctx, toEmail, templateName, fallback, map[string]interface{}{
+	return h.processAndSendEmail(ctx, toEmail, templateName, fallback, map[string]interface{}{
 		"Code": code, "ExpiresMinutes": 10,
-	}, nil)
+	})
 }

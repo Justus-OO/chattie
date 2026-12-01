@@ -244,7 +244,20 @@ func resolveEmailActionURL(actionURL string) (string, error) {
 
 	baseURLValue := strings.TrimSpace(os.Getenv("FRONTEND_URL"))
 	if baseURLValue == "" {
-		baseURLValue = "https://chattie.app"
+		for _, variable := range []string{"VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL"} {
+			deploymentURL := strings.TrimSpace(os.Getenv(variable))
+			if deploymentURL == "" {
+				continue
+			}
+			if !strings.Contains(deploymentURL, "://") {
+				deploymentURL = "https://" + deploymentURL
+			}
+			baseURLValue = deploymentURL
+			break
+		}
+	}
+	if baseURLValue == "" {
+		baseURLValue = "https://chattie.dpdns.org"
 	}
 	baseURL, err := url.Parse(baseURLValue)
 	if err != nil ||

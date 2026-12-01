@@ -3,7 +3,7 @@ import { useNavigate, useLocation, useOutletContext } from 'react-router-dom';
 import { 
   MessageSquare, Search, MoreVertical, BellOff, 
   Trash2, CheckCircle2, Flame,
-  Loader2, RefreshCw, Send, ArrowLeft, Bot, Sparkles, Check, CheckCheck, X, Heart,
+  Loader2, RefreshCw, Send, ArrowLeft, Bot, Sparkles, Check, CheckCheck, X, Heart, Info,
   Image as ImageIcon, Smile, Upload, Video, PhoneOff, Phone,
   Pin, PinOff, PhoneCall
 } from 'lucide-react';
@@ -647,6 +647,7 @@ export default function PrivateInbox() {
                 applyPinUpdate(incoming);
                 return;
               }
+              if (incoming.type !== 'chat') return;
 
               const newMsg = {
                 id: incoming.id || Date.now().toString(),
@@ -1699,6 +1700,15 @@ export default function PrivateInbox() {
               </div>
               
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleViewProfile}
+                  aria-label={t('viewProfile')}
+                  title={t('viewProfile')}
+                  className="lg:hidden max-md:min-h-11 max-md:min-w-11 flex items-center justify-center border-2 border-zinc-700 bg-black px-2.5 text-zinc-200 hover:border-white hover:text-white"
+                >
+                  <Info className="h-4 w-4" />
+                </button>
                 <button 
                   onClick={() => startCall('audio')}
                   disabled={isConnectingCall || isInCall || Boolean(outgoingCallData)}
@@ -2196,10 +2206,10 @@ export default function PrivateInbox() {
       )}
 
       {profilePreview && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-4" role="presentation" onMouseDown={(event) => {
+        <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-4" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setProfilePreview(null);
         }}>
-          <section className="relative max-h-[90dvh] w-full max-w-xl overflow-y-auto border border-zinc-700 bg-zinc-950 p-5 text-zinc-200 shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="inbox-profile-title">
+          <section className="relative max-h-[88dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-zinc-700 bg-zinc-950 p-5 pb-8 text-zinc-200 shadow-2xl sm:rounded-2xl" role="dialog" aria-modal="true" aria-labelledby="inbox-profile-title">
             <button type="button" onClick={() => setProfilePreview(null)} aria-label={t('close')} className="absolute right-3 top-3 border border-zinc-700 p-2 text-zinc-300 hover:text-white">
               <X className="h-4 w-4" />
             </button>

@@ -896,7 +896,7 @@
   "ErrPleaseWait60SecondsBeforeRequestingAnotherCode": "Tafadhali subiri sekunde 60 kabla ya kuomba msimbo mwingine",
   "ErrFailedToProcessOTPRequest": "Imeshindwa kuchakata ombi la OTP",
   "ErrFailedToQueueSMSDelivery": "Imeshindwa kupanga uwasilishaji wa SMS kwenye foleni",
-  "ErrFailedToQueueEmailDelivery": "Imeshindwa kupanga uwasilishaji wa barua pepe kwenye foleni",
+  "ErrFailedToQueueEmailDelivery": "Imeshindwa kutuma barua pepe ya uthibitishaji",
   "MsgVerificationCodeSentSuccessfully": "Nambari ya kuthibitisha imetumwa kwa mafanikio",
   "ErrFailedToFetchModerationReport": "Imeshindwa kuleta ripoti ya usimamizi",
   "ErrInvalidReportParameters": "Vigezo batili vya ripoti",

@@ -126,9 +126,9 @@ func (h *OTPHandler) RequestOTP(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if payload.Channel == "email" {
 		if err := h.Email.SendOTPEmail(r.Context(), payload.Target, otpCode); err != nil {
-			log.Printf("[EMAIL QUEUE ERROR] Failed to queue OTP for %s: %v", payload.Target, err)
+			log.Printf("[EMAIL DELIVERY ERROR] Failed to send OTP for %s: %v", payload.Target, err)
 			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedToQueueEmailDelivery", "Failed to queue Email delivery")})
+			json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedToQueueEmailDelivery", "Failed to send verification email")})
 			return
 		}
 	}

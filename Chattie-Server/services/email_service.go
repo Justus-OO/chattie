@@ -15,12 +15,13 @@ import (
 )
 
 type EmailClient struct {
-	Host     string
-	Port     int
-	Username string
-	Password string
-	From     string
-	Repo     *repository.Repository
+	Host      string
+	Port      int
+	Username  string
+	Password  string
+	From      string
+	Repo      *repository.Repository
+	queueWake chan struct{}
 }
 
 const emailSenderDisplayName = "Chattie"
@@ -34,11 +35,12 @@ func NewEmailClient() *EmailClient {
 	}
 
 	return &EmailClient{
-		Host:     os.Getenv("SMTP_HOST"),
-		Port:     port,
-		Username: os.Getenv("SMTP_USER"),
-		Password: os.Getenv("SMTP_PASS"),
-		From:     os.Getenv("SMTP_FROM"),
+		Host:      os.Getenv("SMTP_HOST"),
+		Port:      port,
+		Username:  os.Getenv("SMTP_USER"),
+		Password:  os.Getenv("SMTP_PASS"),
+		From:      os.Getenv("SMTP_FROM"),
+		queueWake: make(chan struct{}, 1),
 	}
 }
 
@@ -48,7 +50,7 @@ func (c *EmailClient) ConfigureQueue(repo *repository.Repository) {
 
 // isConfigured quickly checks if we have enough credentials to attempt a real send
 func (c *EmailClient) isConfigured() bool {
-	return c.Host != "" && c.Username != ""
+	return c.Host != "" && c.Username != "" && c.Password != "" && c.From != ""
 }
 
 // ============================================================================
@@ -63,6 +65,11 @@ func (c *EmailClient) buildMessage(to, subject, htmlBody string, attachments map
 	}
 	if err := m.To(to); err != nil {
 		return nil, fmt.Errorf("invalid to address: %w", err)
+	}
+
+	htmlBody, err := renderEmailLayout(subject, htmlBody)
+	if err != nil {
+		return nil, fmt.Errorf("render email layout: %w", err)
 	}
 
 	m.Subject(subject)
@@ -87,6 +94,19 @@ func (c *EmailClient) SendHTML(ctx context.Context, to, subject, htmlBody string
 		return nil
 	}
 
+	return c.sendHTML(ctx, to, subject, htmlBody, attachments)
+}
+
+// SendHTMLNow sends without queueing and errors when SMTP is unavailable.
+func (c *EmailClient) SendHTMLNow(ctx context.Context, to, subject, htmlBody string, attachments map[string][]byte) error {
+	if !c.isConfigured() {
+		return fmt.Errorf("SMTP is not fully configured for immediate email delivery")
+	}
+
+	return c.sendHTML(ctx, to, subject, htmlBody, attachments)
+}
+
+func (c *EmailClient) sendHTML(ctx context.Context, to, subject, htmlBody string, attachments map[string][]byte) error {
 	m, err := c.buildMessage(to, subject, htmlBody, attachments)
 	if err != nil {
 		return err
@@ -117,17 +137,29 @@ func (c *EmailClient) SendHTML(ctx context.Context, to, subject, htmlBody string
 
 // QueueHTML pushes the email payload into the Postgres durable queue
 func (c *EmailClient) QueueHTML(ctx context.Context, to, subject, htmlBody string, attachments map[string][]byte) error {
+	if !c.isConfigured() {
+		return fmt.Errorf("SMTP is not fully configured for queued email delivery")
+	}
+
 	if c.Repo == nil {
 		// Fallback to instant send if queue isn't configured
 		return c.SendHTML(ctx, to, subject, htmlBody, attachments)
 	}
 
-	return c.Repo.EnqueueEmailJob(ctx, &repository.EmailJob{
+	if err := c.Repo.EnqueueEmailJob(ctx, &repository.EmailJob{
 		ToEmail:     to,
 		Subject:     subject,
 		BodyHTML:    htmlBody,
 		Attachments: attachments,
-	})
+	}); err != nil {
+		return err
+	}
+
+	select {
+	case c.queueWake <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 // ProcessQueue claims jobs from DB and sends them using SMTP Connection Pooling
@@ -137,7 +169,12 @@ func (c *EmailClient) ProcessQueue(ctx context.Context) {
 		return
 	}
 
-	ticker := time.NewTicker(10 * time.Second)
+	if !c.isConfigured() {
+		log.Println("[EMAIL QUEUE] SMTP configuration is incomplete. Worker exiting.")
+		return
+	}
+
+	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 
 	// Initialize the client configuration once for the worker
@@ -154,21 +191,20 @@ func (c *EmailClient) ProcessQueue(ctx context.Context) {
 	}
 
 	for {
+		jobs, err := c.Repo.ClaimEmailJobs(ctx, 20)
+		if err != nil {
+			log.Printf("[EMAIL QUEUE] Claim failed: %v", err)
+		} else if len(jobs) > 0 {
+			c.processBatch(ctx, client, jobs)
+			continue
+		}
+
 		select {
 		case <-ctx.Done():
 			log.Println("[EMAIL QUEUE] Shutting down gracefully...")
 			return
+		case <-c.queueWake:
 		case <-ticker.C:
-			// Claim up to 20 jobs from the DB
-			jobs, err := c.Repo.ClaimEmailJobs(ctx, 20)
-			if err != nil {
-				log.Printf("[EMAIL QUEUE] Claim failed: %v", err)
-				continue
-			}
-
-			if len(jobs) > 0 {
-				c.processBatch(ctx, client, jobs)
-			}
 		}
 	}
 }

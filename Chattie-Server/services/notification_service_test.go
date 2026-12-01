@@ -14,6 +14,8 @@ import (
 
 func TestAbsolutizeEmailActionURLUsesConfiguredFrontendURL(t *testing.T) {
 	t.Setenv("FRONTEND_URL", "https://app.example")
+	t.Setenv("VERCEL_PROJECT_PRODUCTION_URL", "")
+	t.Setenv("VERCEL_URL", "")
 	templateData := map[string]interface{}{
 		"ActionURL": "/support?ticket=123&source=email",
 		"Username":  "Alex",
@@ -37,18 +39,50 @@ func TestAbsolutizeEmailActionURLUsesConfiguredFrontendURL(t *testing.T) {
 
 func TestResolveEmailActionURLUsesChattieDefault(t *testing.T) {
 	t.Setenv("FRONTEND_URL", "")
+	t.Setenv("VERCEL_PROJECT_PRODUCTION_URL", "")
+	t.Setenv("VERCEL_URL", "")
 
 	got, err := resolveEmailActionURL("/notifications")
 	if err != nil {
 		t.Fatalf("resolve email action URL: %v", err)
 	}
-	if want := "https://chattie.app/notifications"; got != want {
+	if want := "https://chattie.dpdns.org/notifications"; got != want {
+		t.Errorf("resolved URL = %q, want %q", got, want)
+	}
+}
+
+func TestResolveEmailActionURLUsesVercelDeploymentURL(t *testing.T) {
+	t.Setenv("FRONTEND_URL", "")
+	t.Setenv("VERCEL_PROJECT_PRODUCTION_URL", "")
+	t.Setenv("VERCEL_URL", "chattie-git-preview-team.vercel.app")
+
+	got, err := resolveEmailActionURL("/verify?code=123")
+	if err != nil {
+		t.Fatalf("resolve email action URL: %v", err)
+	}
+	if want := "https://chattie-git-preview-team.vercel.app/verify?code=123"; got != want {
+		t.Errorf("resolved URL = %q, want %q", got, want)
+	}
+}
+
+func TestResolveEmailActionURLPrefersProductionVercelURL(t *testing.T) {
+	t.Setenv("FRONTEND_URL", "")
+	t.Setenv("VERCEL_PROJECT_PRODUCTION_URL", "chattie-production.vercel.app")
+	t.Setenv("VERCEL_URL", "chattie-preview.vercel.app")
+
+	got, err := resolveEmailActionURL("/reset")
+	if err != nil {
+		t.Fatalf("resolve email action URL: %v", err)
+	}
+	if want := "https://chattie-production.vercel.app/reset"; got != want {
 		t.Errorf("resolved URL = %q, want %q", got, want)
 	}
 }
 
 func TestResolveEmailActionURLRejectsUnsafeOrUnrelatedURLs(t *testing.T) {
 	t.Setenv("FRONTEND_URL", "https://app.example")
+	t.Setenv("VERCEL_PROJECT_PRODUCTION_URL", "")
+	t.Setenv("VERCEL_URL", "")
 	tests := []struct {
 		name string
 		url  string

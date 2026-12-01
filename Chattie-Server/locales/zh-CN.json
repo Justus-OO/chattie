@@ -896,7 +896,7 @@
   "ErrPleaseWait60SecondsBeforeRequestingAnotherCode": "请等待 60 秒，然后再请求另一个代码",
   "ErrFailedToProcessOTPRequest": "无法处理 OTP 请求",
   "ErrFailedToQueueSMSDelivery": "无法对 SMS 传送进行排队",
-  "ErrFailedToQueueEmailDelivery": "无法对电子邮件传送进行排队",
+  "ErrFailedToQueueEmailDelivery": "验证邮件发送失败",
   "MsgVerificationCodeSentSuccessfully": "验证码发送成功",
   "ErrFailedToFetchModerationReport": "无法获取审核报告",
   "ErrInvalidReportParameters": "报告参数无效",
