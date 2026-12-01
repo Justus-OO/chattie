@@ -245,6 +245,18 @@ export const chatService = {
     }
   },
 
+  uploadChatMedia: async (file, onUploadProgress) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await apiClient.post('/chats/media', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      onUploadProgress: onUploadProgress
+        ? event => onUploadProgress(event)
+        : undefined,
+    });
+    return response.data;
+  },
+
   getInbox: async () => {
     try {
       const response = await apiClient.get('/chats/inbox');

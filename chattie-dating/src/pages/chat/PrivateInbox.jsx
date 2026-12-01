@@ -3,7 +3,7 @@ import { useNavigate, useLocation, useOutletContext } from 'react-router-dom';
 import { 
   MessageSquare, Search, MoreVertical, BellOff, 
   Trash2, CheckCircle2, Flame,
-  Loader2, RefreshCw, Send, ArrowLeft, Bot, Sparkles, Check, CheckCheck, X, Heart, Info,
+  Loader2, RefreshCw, Send, ArrowLeft, Bot, Sparkles, Check, CheckCheck, X, Heart, Info, Mic, Square,
   Image as ImageIcon, Smile, Upload, Video, PhoneOff, Phone, MapPin,
   Pin, PinOff, PhoneCall
 } from 'lucide-react';
@@ -119,6 +119,10 @@ export default function PrivateInbox() {
   const [uploadProgress, setUploadProgress] = useState(0);
   const [attachedMediaMeta, setAttachedMediaMeta] = useState(null);
   const [attachedMediaType, setAttachedMediaType] = useState(null);
+  const [isRecordingVoiceNote, setIsRecordingVoiceNote] = useState(false);
+  const [isStartingVoiceRecording, setIsStartingVoiceRecording] = useState(false);
+  const [isUploadingVoiceNote, setIsUploadingVoiceNote] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
   const [revealedMediaIds, setRevealedMediaIds] = useState(new Set());
   const [vaultImages, setVaultImages] = useState([]);
   const [isLoadingVault, setIsLoadingVault] = useState(false);
@@ -133,6 +137,12 @@ export default function PrivateInbox() {
   const lastIncomingCallRef = useRef(null);
   const lastTypingTimeRef = useRef(0);
   const typingTimeoutRef = useRef(null);
+  const voiceRecorderRef = useRef(null);
+  const voiceRecordingStreamRef = useRef(null);
+  const voiceRecordingChunksRef = useRef([]);
+  const voiceRecordingTimerRef = useRef(null);
+  const isStartingVoiceRecordingRef = useRef(false);
+  const voiceRecordingRequestRef = useRef(0);
   const [isPartnerTyping, setIsPartnerTyping] = useState(false);
   const [partnerPresence, setPartnerPresence] = useState('offline');
   const [replyingTo, setReplyingTo] = useState(null);
@@ -1270,6 +1280,8 @@ export default function PrivateInbox() {
       if (overrideText === null) setInputText('');
       setAttachedMedia(null);
       setAttachedFile(null);
+      setAttachedMediaMeta(null);
+      setAttachedMediaType(null);
       setShowEmojiPicker(false);
       setReplyingTo(null);
     } catch (err) {
@@ -1289,27 +1301,28 @@ export default function PrivateInbox() {
 
   const fileInputRef = useRef(null);
   const handlePickFileClick = () => fileInputRef.current?.click();
-  const uploadChatFile = async (file) => {
-    const form = new FormData();
-    form.append('file', file);
+  const uploadChatFile = async (file, expectedChatId = activeChatRef.current?.id) => {
     try {
       setUploadProgress(0);
-      const res = await apiClient.post('/chats/media', form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        onUploadProgress: (ev) => {
+      const data = await chatService.uploadChatMedia(file, (ev) => {
           if (ev.total) setUploadProgress(Math.round((ev.loaded / ev.total) * 100));
-        }
       });
-      const data = res.data || {};
-      const url = data.url || data.media_url || data.path || (data.data && data.data.url) || null;
+      if (expectedChatId && activeChatRef.current?.id !== expectedChatId) {
+        const error = new Error('Inbox conversation changed before the media upload completed.');
+        error.code = 'ACTIVE_CHAT_CHANGED';
+        throw error;
+      }
+      const uploadData = data || {};
+      const url = uploadData.url || uploadData.media_url || uploadData.path || (uploadData.data && uploadData.data.url) || null;
+      if (!url) throw new Error('Chat media upload returned no media URL.');
       setAttachedMedia(url);
-      setAttachedMediaMeta(data || null);
+      setAttachedMediaMeta(uploadData || null);
       try {
-        const inferred = file && file.type ? file.type : (data.type || null) || (url && url.endsWith('.mp4') ? 'video/mp4' : null);
+        const inferred = file && file.type ? file.type : (uploadData.type || uploadData.mime_type || null) || (url && url.endsWith('.mp4') ? 'video/mp4' : null);
         setAttachedMediaType(inferred);
       } catch (e) {}
 
-      if (data.nsfw || data.is_flagged) {
+      if (uploadData.nsfw || uploadData.is_flagged) {
         toast.warning(t('mediaFlagged'));
       }
 
@@ -1319,7 +1332,7 @@ export default function PrivateInbox() {
           for (let i = out.length - 1; i >= 0; i--) {
             const m = out[i];
             if (m && String(m.id).startsWith('local-') && m.sender === 'me' && !m.media) {
-              out[i] = { ...m, media: url, nsfw: !!(data.nsfw || data.is_flagged), flagged: !!(data.flagged || data.is_flagged) };
+              out[i] = { ...m, media: url, nsfw: !!(uploadData.nsfw || uploadData.is_flagged), flagged: !!(uploadData.flagged || uploadData.is_flagged) };
               break;
             }
           }
@@ -1348,6 +1361,146 @@ export default function PrivateInbox() {
       toast.error(t('fileUploadFailed'));
     }
     try { e.target.value = ''; } catch (e) {}
+  };
+
+  useEffect(() => {
+    setIsRecordingVoiceNote(false);
+    setRecordingSeconds(0);
+    return () => {
+      const recorder = voiceRecorderRef.current;
+      if (recorder && recorder.state !== 'inactive') {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        recorder.onerror = null;
+        recorder.stop();
+      }
+      voiceRecordingRequestRef.current += 1;
+      voiceRecorderRef.current = null;
+      voiceRecordingChunksRef.current = [];
+      voiceRecordingStreamRef.current?.getTracks().forEach((track) => track.stop());
+      voiceRecordingStreamRef.current = null;
+      if (voiceRecordingTimerRef.current) {
+        window.clearInterval(voiceRecordingTimerRef.current);
+        voiceRecordingTimerRef.current = null;
+      }
+      isStartingVoiceRecordingRef.current = false;
+      setIsStartingVoiceRecording(false);
+      setIsRecordingVoiceNote(false);
+      setRecordingSeconds(0);
+    };
+  }, [activeChat?.id]);
+
+  const startVoiceRecording = async () => {
+    if (isStartingVoiceRecordingRef.current || isRecordingVoiceNote || isUploadingVoiceNote) return;
+    if (!activeChat?.id) return;
+    if (!navigator.mediaDevices?.getUserMedia || typeof window.MediaRecorder === 'undefined') {
+      toast.error(t('voiceRecordingUnsupported'));
+      return;
+    }
+
+    isStartingVoiceRecordingRef.current = true;
+    setIsStartingVoiceRecording(true);
+    const requestId = ++voiceRecordingRequestRef.current;
+    const chatId = activeChat.id;
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (voiceRecordingRequestRef.current !== requestId || activeChatRef.current?.id !== chatId) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+
+      const supportedMimeType = typeof window.MediaRecorder.isTypeSupported === 'function'
+        ? [
+            'audio/webm;codecs=opus',
+            'audio/webm',
+            'audio/ogg;codecs=opus',
+            'audio/mp4',
+        ].find((type) => window.MediaRecorder.isTypeSupported(type))
+        : undefined;
+      const recorder = supportedMimeType
+        ? new window.MediaRecorder(stream, { mimeType: supportedMimeType })
+        : new window.MediaRecorder(stream);
+      let recordingFailed = false;
+      voiceRecordingStreamRef.current = stream;
+      voiceRecordingChunksRef.current = [];
+      voiceRecorderRef.current = recorder;
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) voiceRecordingChunksRef.current.push(event.data);
+      };
+      recorder.onerror = (event) => {
+        recordingFailed = true;
+        console.error('Private inbox voice recording failed:', event.error);
+        toast.error(t('voiceRecordingFailed'));
+        if (recorder.state !== 'inactive') recorder.stop();
+      };
+      recorder.onstop = () => {
+        voiceRecorderRef.current = null;
+        voiceRecordingChunksRef.current = recordingFailed ? [] : voiceRecordingChunksRef.current;
+        stream.getTracks().forEach((track) => track.stop());
+        voiceRecordingStreamRef.current = null;
+        if (voiceRecordingTimerRef.current) {
+          window.clearInterval(voiceRecordingTimerRef.current);
+          voiceRecordingTimerRef.current = null;
+        }
+        setIsRecordingVoiceNote(false);
+        setRecordingSeconds(0);
+        if (recordingFailed) return;
+
+        const recordingType = recorder.mimeType || supportedMimeType || 'audio/webm';
+        const recording = new Blob(voiceRecordingChunksRef.current, { type: recordingType });
+        voiceRecordingChunksRef.current = [];
+        if (!recording.size) {
+          toast.error(t('voiceRecordingEmpty'));
+          return;
+        }
+
+        const extension = recordingType.includes('ogg')
+          ? 'ogg'
+          : recordingType.includes('mp4')
+            ? 'm4a'
+            : 'webm';
+        const file = new File([recording], `voice-note-${Date.now()}.${extension}`, { type: recordingType });
+        setIsUploadingVoiceNote(true);
+        void uploadChatFile(file, chatId)
+          .then(() => toast.success(t('fileAttached')))
+          .catch((error) => {
+            if (error?.code === 'ACTIVE_CHAT_CHANGED') {
+              toast.info(t('voiceNoteConversationChanged'));
+            } else {
+              console.error('Failed to upload private inbox voice note:', error);
+              toast.error(t('fileUploadFailed'));
+            }
+          })
+          .finally(() => setIsUploadingVoiceNote(false));
+      };
+
+      recorder.start();
+      setIsRecordingVoiceNote(true);
+      setRecordingSeconds(0);
+      voiceRecordingTimerRef.current = window.setInterval(() => {
+        setRecordingSeconds((seconds) => seconds + 1);
+      }, 1000);
+    } catch (error) {
+      stream?.getTracks().forEach((track) => track.stop());
+      if (voiceRecordingRequestRef.current === requestId) {
+        voiceRecorderRef.current = null;
+        voiceRecordingChunksRef.current = [];
+        voiceRecordingStreamRef.current = null;
+        console.error('Could not start private inbox voice recording:', error);
+        toast.error(t('microphonePermissionFailed'));
+      }
+    } finally {
+      if (voiceRecordingRequestRef.current === requestId) {
+        isStartingVoiceRecordingRef.current = false;
+        setIsStartingVoiceRecording(false);
+      }
+    }
+  };
+
+  const stopVoiceRecording = () => {
+    const recorder = voiceRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') recorder.stop();
   };
 
   const handleTyping = (event) => {
@@ -2085,11 +2238,22 @@ export default function PrivateInbox() {
                           )}
                         </div>
                         <div className="flex flex-col pr-4">
-                          <span className="text-xs font-bold uppercase tracking-wider text-white">{t(attachedMediaType && attachedMediaType.startsWith && attachedMediaType.startsWith('video') ? 'videoAttached' : 'photoAttached')}</span>
+                          <span className="text-xs font-bold uppercase tracking-wider text-white">
+                            {t(attachedMediaType?.startsWith('audio/')
+                              ? 'voiceNoteAttached'
+                              : attachedMediaType?.startsWith('video/')
+                                ? 'videoAttached'
+                                : 'photoAttached')}
+                          </span>
                           <span className="text-[10px] mt-0.5 text-zinc-500">{t('readyToSend')}</span>
                         </div>
                         <button 
-                          onClick={() => { setAttachedMedia(null); setAttachedFile(null); }} 
+                          onClick={() => {
+                            setAttachedMedia(null);
+                            setAttachedFile(null);
+                            setAttachedMediaMeta(null);
+                            setAttachedMediaType(null);
+                          }}
                           className="p-1.5 border border-zinc-700 bg-black text-zinc-400 hover:text-white transition-colors ml-2"
                         >
                           <X className="w-4 h-4" />
@@ -2102,6 +2266,25 @@ export default function PrivateInbox() {
                         <input ref={fileInputRef} onChange={handleFilePicked} type="file" accept="image/*,video/*,audio/*" className="hidden" />
                         <button onClick={() => fileInputRef.current?.click()} className="p-2.5 border border-transparent text-zinc-400 hover:border-zinc-700 hover:text-white transition-colors" title={t('attachMedia')} aria-label={t('attachMedia')}>
                           <ImageIcon className="w-5 h-5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={isRecordingVoiceNote ? stopVoiceRecording : startVoiceRecording}
+                          disabled={isStartingVoiceRecording || isUploadingVoiceNote || isSending || Boolean(attachedMedia || attachedFile)}
+                          aria-label={t(isRecordingVoiceNote ? 'stopVoiceNote' : 'recordVoiceNote')}
+                          aria-pressed={isRecordingVoiceNote}
+                          title={t(isRecordingVoiceNote ? 'stopVoiceNote' : 'recordVoiceNote')}
+                          className={`p-2.5 border border-transparent transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                            isRecordingVoiceNote
+                              ? 'border-red-500/40 text-red-500 hover:border-red-500'
+                              : 'border-red-500/20 bg-red-500/5 text-red-400 hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300'
+                          }`}
+                        >
+                          {isStartingVoiceRecording || isUploadingVoiceNote
+                            ? <Loader2 className="h-5 w-5 animate-spin" />
+                            : isRecordingVoiceNote
+                              ? <Square className="h-5 w-5 fill-current" />
+                              : <Mic className="h-5 w-5" />}
                         </button>
                         <button onClick={() => setShowMediaVault(true)} className="p-2.5 border border-transparent text-zinc-400 hover:border-zinc-700 hover:text-white transition-colors" style={{ color: 'var(--text-secondary)' }} title={t('vault')} aria-label={t('vault')}>
                           <Upload className="w-5 h-5" />
@@ -2123,13 +2306,23 @@ export default function PrivateInbox() {
                       
                       <button 
                         onClick={() => handleSendMessage()} 
-                        disabled={(!inputText.trim() && !attachedMedia) || isSending}
+                        disabled={(!inputText.trim() && !attachedMedia) || isSending || isRecordingVoiceNote || isStartingVoiceRecording || isUploadingVoiceNote}
                         className="h-[44px] w-[44px] md:w-auto md:px-6 mb-1 mr-1 border-2 border-white bg-white text-black font-black uppercase tracking-widest text-[10px] disabled:opacity-50 transition-colors flex items-center justify-center gap-2 hover:bg-zinc-200"
                       >
                         <span className="hidden md:inline">{t('send')}</span>
                         <Send className="w-4 h-4" />
                       </button>
                     </div>
+                    {isRecordingVoiceNote && (
+                      <div role="status" className="flex items-center gap-2 pl-2 text-xs font-semibold text-red-400">
+                        <span className="size-2 animate-pulse rounded-full bg-red-500" />
+                        <span>{t('recordingVoiceNote')}</span>
+                        <span className="tabular-nums">
+                          {String(Math.floor(recordingSeconds / 60)).padStart(2, '0')}:
+                          {String(recordingSeconds % 60).padStart(2, '0')}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

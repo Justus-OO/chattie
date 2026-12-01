@@ -325,8 +325,7 @@ func (r *Repository) GetChatQueueForProfile(ctx context.Context, profileID strin
 
 // GetProfileMedia fetches media items for a specific managed persona
 func (r *Repository) GetProfileMedia(ctx context.Context, profileID string, creatorID string) ([]models.MediaItem, error) {
-	chatUserID, err := r.ResolveManagedProfileChatIdentity(ctx, profileID, creatorID)
-	if err != nil {
+	if _, err := r.ResolveManagedProfileChatIdentity(ctx, profileID, creatorID); err != nil {
 		return nil, err
 	}
 
@@ -336,7 +335,7 @@ func (r *Repository) GetProfileMedia(ctx context.Context, profileID string, crea
        WHERE user_id = $1 
        ORDER BY created_at DESC
     `
-	rows, err := r.DB.QueryContext(ctx, query, chatUserID)
+	rows, err := r.DB.QueryContext(ctx, query, profileID)
 	if err != nil {
 		return nil, err
 	}

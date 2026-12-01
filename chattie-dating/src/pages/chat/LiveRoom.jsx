@@ -254,9 +254,12 @@ export default function LiveRoom() {
   const [showMediaVault, setShowMediaVault] = useState(false);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [attachedMedia, setAttachedMedia] = useState(null);
+  const [attachedMediaType, setAttachedMediaType] = useState('');
+  const [isUploadingVoiceNote, setIsUploadingVoiceNote] = useState(false);
   const [vaultImages, setVaultImages] = useState([]);
   const [isLoadingVault, setIsLoadingVault] = useState(false);
   const fileInputRef = useRef(null);
+  const voiceNoteInputRef = useRef(null);
 
   // --- CALL AUDIO ---
 
@@ -383,6 +386,7 @@ export default function LiveRoom() {
           role: msg.role || 'member',
           text: msg.content || msg.text,
           media: msg.media || null,
+          messageKind: msg.message_kind || msg.messageKind || 'chat',
           time: new Date(msg.created_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
           isMe: msg.sender_id === currentUser?.id,
           status: 'sent', // History is naturally sent
@@ -506,6 +510,7 @@ export default function LiveRoom() {
                 role: incomingMsg.role || 'member',
                 text: incomingMsg.content || incomingMsg.text,
                 media: incomingMsg.media || null,
+                messageKind: incomingMsg.message_kind || incomingMsg.messageKind || 'chat',
                 time: formatChatTimestamp(incomingMsg.created_at || Date.now()),
                 isMe: false,
                 status: 'sent',
@@ -879,6 +884,40 @@ export default function LiveRoom() {
     setShowMediaVault(true);
   };
 
+  const handleVoiceNoteClick = () => {
+    if (!canSendMedia) {
+      toast.error(t('premiumMediaRequired'));
+      return;
+    }
+    voiceNoteInputRef.current?.click();
+  };
+
+  const handleVoiceNotePicked = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const isAudio = String(file.type || '').toLowerCase().startsWith('audio/')
+      || /\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(file.name);
+    if (!isAudio) {
+      toast.error(t('afterDarkUiChooseAudioFile'));
+      return;
+    }
+
+    setIsUploadingVoiceNote(true);
+    try {
+      const uploaded = await chatService.uploadChatMedia(file);
+      const mediaUrl = uploaded?.url || uploaded?.media_url;
+      if (!mediaUrl) throw new Error('The voice note upload returned no media URL.');
+      setAttachedMedia(mediaUrl);
+      setAttachedMediaType(file.type || uploaded?.type || uploaded?.mime_type || 'audio/mpeg');
+    } catch (error) {
+      console.error('Failed to upload room voice note:', error);
+      toast.error(t('fileUploadFailed'));
+    } finally {
+      setIsUploadingVoiceNote(false);
+    }
+  };
+
   // ============================================================================
   // CHAT HANDLERS
   // ============================================================================
@@ -962,6 +1001,7 @@ export default function LiveRoom() {
 
   const handleSendMessage = (e) => {
     if (e) e.preventDefault();
+    if (isUploadingVoiceNote) return;
     if (!messageInput.trim() && !attachedMedia) return;
 
     if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
@@ -975,12 +1015,14 @@ export default function LiveRoom() {
     }
 
     const uniqueMsgId = `local-${Date.now()}-${Math.random()}`;
+    const messageKind = attachedMediaType.toLowerCase().startsWith('audio/') ? 'voice_note' : 'chat';
     const messagePayload = {
       client_message_id: uniqueMsgId,
       room_id: roomId,
       content: finalContent,
       text: finalContent,
-      media: attachedMedia 
+      media: attachedMedia,
+      message_kind: messageKind,
     };
 
     wsRef.current.send(JSON.stringify(messagePayload));
@@ -991,6 +1033,7 @@ export default function LiveRoom() {
       sender: 'You',
       text: finalContent,
       media: attachedMedia,
+      messageKind,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isMe: true,
       status: 'sending', // Will update to sent visually
@@ -1001,6 +1044,7 @@ export default function LiveRoom() {
     
     setMessageInput('');
     setAttachedMedia(null);
+    setAttachedMediaType('');
     setReplyingTo(null);
     setShowEmojiPicker(false);
   };
@@ -1461,7 +1505,11 @@ export default function LiveRoom() {
                             {quote}
                           </div>
                         )}
-                        {msg.media && <img src={msg.media} alt={t('coreUiAttachedFile')} className="max-w-[min(70vw,16rem)] border-2 border-black/20 overflow-hidden object-cover" />}
+                        {msg.media && msg.messageKind === 'voice_note' ? (
+                          <audio src={msg.media} controls className="max-w-[min(70vw,16rem)]" aria-label={t('afterDarkUiVoiceNote')} />
+                        ) : msg.media ? (
+                          <img src={msg.media} alt={t('coreUiAttachedFile')} className="max-w-[min(70vw,16rem)] border-2 border-black/20 overflow-hidden object-cover" />
+                        ) : null}
                         {text && <div>{text}</div>}
                       </div>
                       <div className="flex flex-wrap items-center gap-1 mt-1">
@@ -1537,22 +1585,30 @@ export default function LiveRoom() {
 
                 {attachedMedia && (
                   <div className="flex items-center gap-4 bg-black border-2 border-zinc-700 p-2 w-max">
-                    <img src={attachedMedia} alt={t('coreUiPreview')} className="w-12 h-12 object-cover border-2 border-zinc-800" />
+                    {attachedMediaType.toLowerCase().startsWith('audio/') ? (
+                      <audio src={attachedMedia} controls className="max-w-48" aria-label={t('afterDarkUiVoiceNote')} />
+                    ) : (
+                      <img src={attachedMedia} alt={t('coreUiPreview')} className="w-12 h-12 object-cover border-2 border-zinc-800" />
+                    )}
                     <div className="flex flex-col pr-2">
-                      <span className="text-[9px] font-black uppercase text-zinc-400">{t('coreUiAttachedFile')}</span>
+                      <span className="text-[9px] font-black uppercase text-zinc-400">{attachedMediaType.toLowerCase().startsWith('audio/') ? t('afterDarkUiVoiceNote') : t('coreUiAttachedFile')}</span>
                       <span className="text-[10px] font-bold text-white uppercase">{t('coreUiReadyToSend')}</span>
                     </div>
-                    <button onClick={() => setAttachedMedia(null)} className="p-1 bg-red-500 text-black hover:bg-red-600 transition-colors border-2 border-black">
+                    <button onClick={() => { setAttachedMedia(null); setAttachedMediaType(''); }} className="p-1 bg-red-500 text-black hover:bg-red-600 transition-colors border-2 border-black">
                       <X className="w-3 h-3" />
                     </button>
                   </div>
                 )}
 
                 <div className="flex gap-3">
+                  <input ref={voiceNoteInputRef} type="file" accept="audio/*" onChange={handleVoiceNotePicked} className="hidden" />
                   <div className="flex items-center gap-0.5 md:gap-1 shrink-0 rounded-2xl bg-white/[0.04] border border-white/10 p-0.5 md:p-1">
                     <button onClick={handleMediaClick} aria-label={t('coreUiAttachMedia')} className={`max-md:min-h-11 max-md:min-w-11 p-1.5 md:p-2 transition-colors border-2 relative ${canSendMedia ? 'text-zinc-500 hover:text-white border-transparent hover:border-zinc-700 hover:bg-zinc-900' : 'text-zinc-800 border-transparent cursor-not-allowed'}`}>
                       <ImageIcon className="w-4 h-4" />
                       {!canSendMedia && <Lock className="w-2.5 h-2.5 absolute top-1 right-1 text-zinc-600" />}
+                    </button>
+                    <button type="button" onClick={handleVoiceNoteClick} disabled={isUploadingVoiceNote} aria-label={t('afterDarkUiVoiceNote')} title={t('afterDarkUiVoiceNote')} className="max-md:min-h-11 max-md:min-w-11 p-1.5 md:p-2 text-zinc-500 transition-colors border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 hover:text-white disabled:opacity-50">
+                      {isUploadingVoiceNote ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
                     </button>
                     <button onClick={() => setShowEmojiPicker(!showEmojiPicker)} aria-label={t('coreUiChooseEmoji')} className="max-md:min-h-11 max-md:min-w-11 p-1.5 md:p-2 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
                       <Smile className="w-4 h-4" />
@@ -1570,7 +1626,7 @@ export default function LiveRoom() {
 
                   <button 
                     onClick={handleSendMessage}
-                    disabled={(!messageInput.trim() && !attachedMedia)}
+                    disabled={(!messageInput.trim() && !attachedMedia) || isUploadingVoiceNote}
                     className="max-md:min-h-11 w-11 shrink-0 md:w-24 rounded-2xl bg-white border border-white text-black flex flex-col items-center justify-center gap-1 font-black uppercase tracking-widest hover:bg-zinc-200 disabled:opacity-50 transition-colors"
                   >
                     <Send className="w-5 h-5" />
@@ -2014,7 +2070,7 @@ export default function LiveRoom() {
                 ) : vaultImages.map((mediaObj) => (
                   <button 
                     key={mediaObj.id}
-                    onClick={() => { setAttachedMedia(mediaObj.url); setShowMediaVault(false); }}
+                    onClick={() => { setAttachedMedia(mediaObj.url); setAttachedMediaType(mediaObj.type || 'image/jpeg'); setShowMediaVault(false); }}
                     className="aspect-square bg-zinc-950 border-2 border-zinc-800 hover:border-white transition-all overflow-hidden group relative"
                   >
                     <img src={mediaObj.url} alt={t('coreUiMediaVaultItem')} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />

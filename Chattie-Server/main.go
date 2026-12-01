@@ -186,7 +186,7 @@ func main() {
 		eventHandler,
 		plaidIdentityVerificationService,
 	)
-	creatorHandler := handlers.NewCreatorHandler(repo, eventHandler)
+	creatorHandler := handlers.NewCreatorHandler(repo, eventHandler, uploadService)
 
 	// After Dark Handlers
 	adPerformerHandler := handlers.NewADPerformerHandler(adPerformerRepo)

@@ -384,7 +384,13 @@ func (r *ADChatRepository) SaveMessage(ctx context.Context, msg *models.ADMessag
 				id, conversation_id, sender_id, content, media_asset_id, is_explicit,
 				message_kind, call_mode, reply_to_message_id, created_at
 			)
-			SELECT $1, $2, $3, $4, NULLIF($5, '')::uuid, $6, $7, NULLIF($8, ''), NULLIF($9, '')::uuid, $10
+			SELECT $1, $2, $3, $4, NULLIF($5, '')::uuid, $6,
+				CASE WHEN EXISTS (
+					SELECT 1 FROM ad_assets
+					WHERE id = NULLIF($5, '')::uuid AND owner_id = $3
+						AND LOWER(mime_type) LIKE 'audio/%'
+				) THEN 'voice_note' ELSE $7 END,
+				NULLIF($8, ''), NULLIF($9, '')::uuid, $10
 			WHERE EXISTS (
 				SELECT 1 FROM ad_conversation_participants
 				WHERE conversation_id = $2 AND user_id = $3

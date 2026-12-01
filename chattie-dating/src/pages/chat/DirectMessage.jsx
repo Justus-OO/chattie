@@ -71,12 +71,19 @@ export default function DirectMessage() {
   const [isTyping, setIsTyping] = useState(false);
   const [chatPartner, setChatPartner] = useState(() => ({ ...FALLBACK_PARTNER, bio: fallbackPartnerBio }));
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
+  const [voiceNote, setVoiceNote] = useState(null);
+  const [isUploadingVoiceNote, setIsUploadingVoiceNote] = useState(false);
+  const voiceNoteInputRef = useRef(null);
 
   useEffect(() => {
     setChatPartner((current) => current.id === FALLBACK_PARTNER.id
       ? { ...current, bio: fallbackPartnerBio }
       : current);
   }, [fallbackPartnerBio]);
+
+  useEffect(() => {
+    setVoiceNote(null);
+  }, [userId]);
   
   // --- UI TOGGLES ---
   const [showDrawer, setShowDrawer] = useState(false);
@@ -269,10 +276,17 @@ export default function DirectMessage() {
 
   const handleSend = (e) => {
     e.preventDefault();
-    if (!messageInput.trim()) return;
+    if ((!messageInput.trim() && !voiceNote) || isUploadingVoiceNote) return;
+    const messageKind = voiceNote ? 'voice_note' : 'chat';
     
     // 1. Send to Go WebSocket Hub
-    if (!publishMessage(messageInput)) {
+    if (!publishMessage({
+      type: 'chat',
+      content: messageInput,
+      text: messageInput,
+      media: voiceNote?.url || '',
+      message_kind: messageKind,
+    })) {
       toast.error(t('webSocketConnectingCannotSend'));
       return;
     }
@@ -281,13 +295,44 @@ export default function DirectMessage() {
     addMessage({
       id: Date.now().toString(),
       text: messageInput,
+      media: voiceNote?.url || null,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       isMe: true,
       status: 'sent',
-      type: 'text'
+      type: messageKind
     });
     
     setMessageInput('');
+    setVoiceNote(null);
+  };
+
+  const handleVoiceNotePicked = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const isAudio = file.type.toLowerCase().startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(file.name);
+    if (!isAudio) {
+      toast.error(t('afterDarkUiChooseAudioFile'));
+      return;
+    }
+
+    setIsUploadingVoiceNote(true);
+    try {
+      const uploaded = await chatService.uploadChatMedia(file);
+      const url = normalizeMediaUrl(uploaded?.url || uploaded?.media_url);
+      if (!url) throw new Error('The voice note upload returned no media URL.');
+      setVoiceNote({
+        url,
+        type: file.type || uploaded?.type || uploaded?.mime_type || 'audio/mpeg',
+        name: file.name,
+      });
+      toast.success(t('fileAttached'));
+    } catch (error) {
+      console.error('Failed to upload direct-message voice note:', error);
+      toast.error(t('fileUploadFailed'));
+    } finally {
+      setIsUploadingVoiceNote(false);
+    }
   };
 
   // Group messages for strict bubble style
@@ -487,16 +532,23 @@ export default function DirectMessage() {
 
         {/* INPUT AREA */}
         <div className="p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:p-4 bg-zinc-950 border-t-2 border-zinc-800 shrink-0">
+          {voiceNote && (
+            <div className="mb-3 flex items-center gap-3 border-2 border-zinc-800 bg-black p-2">
+              <audio controls src={voiceNote.url} className="min-w-0 flex-1" aria-label="Voice note preview" />
+              <span className="max-w-28 truncate text-[9px] font-bold uppercase text-zinc-400">{voiceNote.name}</span>
+              <button type="button" onClick={() => setVoiceNote(null)} aria-label={t('afterDarkUiRemoveAttachment')} className="p-2 text-zinc-500 hover:text-white">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+          <input ref={voiceNoteInputRef} type="file" accept="audio/*" onChange={handleVoiceNotePicked} className="hidden" />
           <form 
             onSubmit={handleSend}
             className="flex items-end gap-2 bg-black border-2 border-zinc-800 focus-within:border-white rounded-none p-1.5 transition-colors shadow-lg"
           >
             <div className="flex items-center gap-1 pb-1 px-1 shrink-0 bg-black">
-              <button type="button" aria-label={t('attachMedia')} className="max-md:min-h-11 max-md:min-w-11 p-2.5 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
+              <button type="button" onClick={() => voiceNoteInputRef.current?.click()} aria-label={t('afterDarkUiVoiceNote')} title={t('afterDarkUiVoiceNote')} disabled={isUploadingVoiceNote} className="max-md:min-h-11 max-md:min-w-11 p-2.5 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors disabled:opacity-50">
                 <Paperclip className="w-4 h-4" />
-              </button>
-              <button type="button" className="hidden sm:block p-2.5 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
-                <ImageIcon className="w-4 h-4" />
               </button>
             </div>
 
@@ -516,15 +568,16 @@ export default function DirectMessage() {
             />
 
             <div className="flex items-center gap-1 pb-1 pr-1 shrink-0 bg-black">
-              {messageInput.trim() ? (
+              {messageInput.trim() || voiceNote ? (
                 <button 
                   type="submit"
+                  disabled={isUploadingVoiceNote}
                   className="p-3 bg-white text-black rounded-none border-2 border-white hover:bg-zinc-200 disabled:opacity-50 disabled:bg-zinc-800 transition-all scale-in flex items-center justify-center"
                 >
                   <Send className="w-4 h-4" />
                 </button>
               ) : (
-                <button type="button" aria-label={t('audio')} className="max-md:min-h-11 max-md:min-w-11 p-2.5 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
+                <button type="button" onClick={() => voiceNoteInputRef.current?.click()} disabled={isUploadingVoiceNote} aria-label={t('afterDarkUiVoiceNote')} className="max-md:min-h-11 max-md:min-w-11 p-2.5 text-zinc-500 hover:text-white rounded-none border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors disabled:opacity-50">
                   <Mic className="w-4 h-4" />
                 </button>
               )}

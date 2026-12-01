@@ -415,6 +415,7 @@ const handleSetPrimary = async (imageId) => {
                           {file.file.type.startsWith('audio/') ? (
                             <div className="flex h-full flex-col items-center justify-center gap-3 p-3 text-purple-300">
                               <Music className="h-8 w-8" />
+                              <span className="text-[8px] font-black uppercase tracking-widest">{t('afterDarkUiVoiceNote')}</span>
                               <audio controls src={file.preview} className="w-full" aria-label={file.file.name} />
                             </div>
                           ) : (
@@ -594,6 +595,7 @@ const handleSetPrimary = async (imageId) => {
                             {img.type?.startsWith('audio/') ? (
                               <div className="flex h-full flex-col items-center justify-center gap-3 p-3 text-purple-300">
                                 <Music className="h-8 w-8" />
+                                <span className="text-[8px] font-black uppercase tracking-widest">{t('afterDarkUiVoiceNote')}</span>
                                 <audio controls src={img.url} className="w-full" aria-label={t('adminUiVaultAsset')} onClick={(event) => event.stopPropagation()} />
                               </div>
                             ) : (

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"time"
 
 	"chattie-backend/middlewares"
 	"chattie-backend/models"
@@ -17,14 +18,16 @@ import (
 )
 
 type CreatorHandler struct {
-	Repo   *repository.Repository
-	Events *services.EventHandler // For creator notifications
+	Repo    *repository.Repository
+	Events  *services.EventHandler // For creator notifications
+	Storage *services.UploadService
 }
 
-func NewCreatorHandler(repo *repository.Repository, events *services.EventHandler) *CreatorHandler {
+func NewCreatorHandler(repo *repository.Repository, events *services.EventHandler, storage *services.UploadService) *CreatorHandler {
 	return &CreatorHandler{
-		Repo:   repo,
-		Events: events,
+		Repo:    repo,
+		Events:  events,
+		Storage: storage,
 	}
 }
 
@@ -376,6 +379,14 @@ func (h *CreatorHandler) GetProfileMedia(w http.ResponseWriter, r *http.Request)
 		log.Printf("Error fetching media for profile %s: %v", profileID, err)
 		sendError(w, http.StatusInternalServerError, localized(r.Context(), "ErrFailedLoadProfileMedia", "Failed to load profile media"))
 		return
+	}
+	for i := range media {
+		media[i].URL, err = presignMediaURLWithLifetime(r.Context(), h.Storage, media[i].URL, 24*time.Hour)
+		if err != nil {
+			log.Printf("Error preparing media %s for profile %s: %v", media[i].ID, profileID, err)
+			sendError(w, http.StatusBadGateway, localized(r.Context(), "ErrCouldNotLoadProfileImages", "Could not load profile media"))
+			return
+		}
 	}
 
 	sendJSON(w, http.StatusOK, media)

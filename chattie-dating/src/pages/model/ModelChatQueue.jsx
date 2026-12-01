@@ -127,7 +127,7 @@ export default function ModelChatQueue() {
     if (activeFilter === 'UNREAD') q = q.filter((conversation) => conversation.unreadCount > 0);
     return q.sort((a, b) => new Date(b.lastMessageTime || 0) - new Date(a.lastMessageTime || 0));
   }, [masterQueue, activeFilter]);
-  
+
   useEffect(() => {
     setActiveChatRoom(null);
     setActiveFilter('ALL');
@@ -459,7 +459,11 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
   const [attachedMedia, setAttachedMedia] = useState(null);
   const [attachedMediaType, setAttachedMediaType] = useState('');
   const [vaultImages, setVaultImages] = useState([]);
+  const [vaultFilter, setVaultFilter] = useState('ALL');
   const [isLoadingVault, setIsLoadingVault] = useState(false);
+  const filteredVaultMedia = useMemo(() => vaultFilter === 'VOICE_NOTES'
+    ? vaultImages.filter((media) => String(media.type || media.mime_type || '').toLowerCase().startsWith('audio/'))
+    : vaultImages, [vaultImages, vaultFilter]);
 
   // --- CALL / WEBRTC STATE ---
   const [callToken, setCallToken] = useState("");
@@ -568,16 +572,17 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
       if (!showMediaVault || !activeProfileId) return;
       setIsLoadingVault(true);
       try {
-        const res = await apiClient.get(`/creator/profiles/${activeProfileId}/media`);
-        setVaultImages(res.data || []);
+        const media = await creatorService.getProfileMedia(activeProfileId);
+        setVaultImages(Array.isArray(media) ? media : []);
       } catch (err) {
         console.error("Failed to fetch profile media vault", err);
+        toast.error(t('coreUiMediaVaultLoadFailed'));
       } finally {
         setIsLoadingVault(false);
       }
     };
     fetchProfileVault();
-  }, [showMediaVault, activeProfileId]);
+  }, [showMediaVault, activeProfileId, t]);
 
   // --- WEBSOCKET CONNECTION SETUP ---
   useEffect(() => {
@@ -1644,11 +1649,26 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
               )}
 
               <div className="flex gap-3">
-                <div className="hidden md:flex items-center gap-1 shrink-0 bg-black border-2 border-zinc-800 p-1">
-                  <button onClick={() => setShowMediaVault(true)} className="p-2 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
+                <div className="flex items-center gap-1 shrink-0 bg-black border-2 border-zinc-800 p-1">
+                    <button
+                      type="button"
+                      onClick={() => { setVaultFilter('VOICE_NOTES'); setShowMediaVault(true); }}
+                      aria-label={t('afterDarkUiVoiceNote')}
+                      title={t('afterDarkUiVoiceNote')}
+                      className="p-2 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors"
+                    >
+                      <Music className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setVaultFilter('ALL'); setShowMediaVault(true); }}
+                      aria-label={t('vault')}
+                      title={t('vault')}
+                      className="p-2 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors"
+                    >
                     <ImageIcon className="w-4 h-4" />
                   </button>
-                  <button onClick={() => setShowEmojiPicker(!showEmojiPicker)} className="p-2 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
+                    <button type="button" onClick={() => setShowEmojiPicker(!showEmojiPicker)} className="p-2 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
                     <Smile className="w-4 h-4" />
                   </button>
                 </div>
@@ -1705,40 +1725,73 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
               </button>
             </div>
             <div className="flex-1 overflow-y-auto custom-scrollbar p-6">
-              <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest mb-6">{t('coreUiSelectApprovedGalleryImage')}</p>
+              <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">
+                  {t('afterDarkUiChoosePersonaAsset')}
+                </p>
+                <div className="flex gap-2">
+                  {['ALL', 'VOICE_NOTES'].map((filter) => (
+                    <button
+                      key={filter}
+                      type="button"
+                      onClick={() => setVaultFilter(filter)}
+                      aria-pressed={vaultFilter === filter}
+                      className={`border px-3 py-2 text-[9px] font-black uppercase tracking-widest ${
+                        vaultFilter === filter ? 'border-white bg-white text-black' : 'border-zinc-700 text-zinc-400 hover:border-white hover:text-white'
+                      }`}
+                    >
+                      {t(filter === 'VOICE_NOTES' ? 'afterDarkUiVoiceNotes' : 'afterDarkUiAllMedia')}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
                 {isLoadingVault ? (
                   <div className="col-span-full flex items-center justify-center py-10">
                     <Loader2 className="w-6 h-6 animate-spin text-zinc-500" />
                   </div>
-                ) : vaultImages.length === 0 ? (
+                ) : filteredVaultMedia.length === 0 ? (
                   <div className="col-span-full text-center py-10 text-[10px] font-black text-zinc-500 tracking-widest uppercase border-2 border-dashed border-zinc-800">
-                    No approved media available in this vault.
+                    {t(vaultFilter === 'VOICE_NOTES' ? 'afterDarkUiNoVoiceNotesInPersonaVault' : 'afterDarkUiNoApprovedPersonaMedia')}
                   </div>
                 ) : (
-                  vaultImages.map((mediaObj) => (
-                    <button 
-                      key={mediaObj.id}
-                      onClick={() => {
-                        setAttachedMedia(mediaObj.url || mediaObj.media_url); 
-                        setAttachedMediaType(mediaObj.type || '');
-                        setShowMediaVault(false);
-                      }}
-                      className="aspect-square bg-zinc-950 border-2 border-zinc-800 hover:border-white transition-all overflow-hidden group relative"
-                    >
-                      {mediaObj.type?.startsWith('audio/') ? (
-                        <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-purple-300">
-                          <Music className="h-8 w-8" />
-                          <span className="text-[9px] font-black uppercase tracking-wide">Voice note</span>
+                  filteredVaultMedia.map((mediaObj) => {
+                    const mediaType = String(mediaObj.type || mediaObj.mime_type || '').toLowerCase();
+                    const mediaUrl = mediaObj.url || mediaObj.media_url || '';
+                    return (
+                      <button
+                        key={mediaObj.id}
+                        type="button"
+                        onClick={() => {
+                          if (!mediaUrl) {
+                            toast.error(t('coreUiMediaVaultLoadFailed'));
+                            return;
+                          }
+                          setAttachedMedia(mediaUrl);
+                          setAttachedMediaType(mediaType);
+                          setShowMediaVault(false);
+                        }}
+                        className="aspect-square bg-zinc-950 border-2 border-zinc-800 hover:border-white transition-all overflow-hidden group relative"
+                      >
+                        {mediaType.startsWith('audio/') ? (
+                          <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-purple-300">
+                            <Music className="h-8 w-8" />
+                            <span className="text-[9px] font-black uppercase tracking-wide">{t('afterDarkUiVoiceNote')}</span>
+                          </div>
+                        ) : mediaType.startsWith('video/') ? (
+                          <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-zinc-300">
+                            <Video className="h-8 w-8" />
+                            <span className="text-[9px] font-black uppercase tracking-wide">{t('video')}</span>
+                          </div>
+                        ) : (
+                          <img src={mediaUrl} alt={t('coreUiMediaVaultItem')} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                        )}
+                        <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                          <span className="text-[10px] font-black text-white uppercase tracking-widest border-2 border-white px-3 py-1">{t('coreUiSelect')}</span>
                         </div>
-                      ) : (
-                        <img src={mediaObj.url || mediaObj.media_url} alt={t('coreUiMediaVaultItem')} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
-                      )}
-                      <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                        <span className="text-[10px] font-black text-white uppercase tracking-widest border-2 border-white px-3 py-1">{t('coreUiSelect')}</span>
-                      </div>
-                    </button>
-                  ))
+                      </button>
+                    );
+                  })
                 )}
               </div>
             </div>

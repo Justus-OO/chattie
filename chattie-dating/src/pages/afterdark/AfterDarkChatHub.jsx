@@ -87,6 +87,8 @@ function MessageBubble({ message, isMine, revealExplicitByDefault, fontSize, the
   const { t } = useI18n();
   const [revealed, setRevealed] = useState(!message.isExplicit || revealExplicitByDefault);
   const hasMedia = Boolean(message.media?.url || message.media?.dataUrl);
+  const mediaUrl = message.media?.url || message.media?.dataUrl;
+  const isAudio = message.messageKind === 'voice_note' || message.media?.type?.startsWith('audio/');
 
   return (
     <div className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}>
@@ -108,13 +110,15 @@ function MessageBubble({ message, isMine, revealExplicitByDefault, fontSize, the
         )}
         {hasMedia && (
           <div className="relative mb-2 overflow-hidden">
-            {message.media.type === 'video' || message.media.type?.startsWith('video/') ? (
-              <video src={message.media.url || message.media.dataUrl} controls={revealed} className={`max-h-[65dvh] max-w-full ${!revealed ? 'blur-xl' : ''}`} />
+            {isAudio ? (
+              <audio src={mediaUrl} controls={revealed} className="max-w-full" aria-label={t('afterDarkUiVoiceNote')} />
+            ) : message.media.type === 'video' || message.media.type?.startsWith('video/') ? (
+              <video src={mediaUrl} controls={revealed} className={`max-h-[65dvh] max-w-full ${!revealed ? 'blur-xl' : ''}`} />
             ) : (
               <button
                 type="button"
                 disabled={!revealed}
-                onClick={() => onImageClick(message.media.url || message.media.dataUrl)}
+                onClick={() => onImageClick(mediaUrl)}
                 aria-label={t('afterDarkUiViewImageFullSize')}
                 className="block cursor-zoom-in disabled:cursor-default"
               >
@@ -563,8 +567,10 @@ export default function AfterDarkChatHub() {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/') && !file.type.startsWith('video/')) {
-      toast.error(t('afterDarkUiChooseImageOrVideo'));
+    const fileType = file.type.toLowerCase();
+    const isAudio = fileType.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac|flac|webm)$/i.test(file.name);
+    if (!fileType.startsWith('image/') && !fileType.startsWith('video/') && !isAudio) {
+      toast.error(t('afterDarkUiChooseChatAttachment'));
       return;
     }
     if (file.size > 20 * 1024 * 1024) {
@@ -575,9 +581,9 @@ export default function AfterDarkChatHub() {
       file,
       previewUrl: URL.createObjectURL(file),
       name: file.name,
-      type: file.type.startsWith('video/') ? 'video' : 'image',
+      type: fileType || (isAudio ? 'audio/mpeg' : 'image'),
     });
-    setIsExplicit(true);
+    if (!isAudio) setIsExplicit(true);
   };
 
   const handleSend = async event => {
@@ -1178,14 +1184,14 @@ export default function AfterDarkChatHub() {
                   )}
                   {attachment && (
                     <div className="mb-3 flex items-center gap-3 border-2 border-zinc-800 bg-zinc-950 p-2">
-                      {attachment.type === 'video' ? <Video className="h-8 w-8 text-zinc-500" /> : <img src={attachment.previewUrl} alt={t('afterDarkUiAttachmentPreview')} className="h-12 w-12 object-cover" />}
-                      <div className="min-w-0 flex-1"><p className="truncate text-xs text-white">{attachment.name}</p><p className="text-[10px] text-zinc-500">{t('afterDarkUiExplicitAttachmentWarning')}</p></div>
+                      {attachment.type.startsWith('audio/') ? <audio controls src={attachment.previewUrl} className="max-w-48" aria-label={t('afterDarkUiVoiceNote')} /> : attachment.type.startsWith('video/') ? <Video className="h-8 w-8 text-zinc-500" /> : <img src={attachment.previewUrl} alt={t('afterDarkUiAttachmentPreview')} className="h-12 w-12 object-cover" />}
+                      <div className="min-w-0 flex-1"><p className="truncate text-xs text-white">{attachment.name}</p><p className="text-[10px] text-zinc-500">{attachment.type.startsWith('audio/') ? t('afterDarkUiVoiceNote') : t('afterDarkUiExplicitAttachmentWarning')}</p></div>
                       <button type="button" onClick={() => setAttachment(null)} aria-label={t('afterDarkUiRemoveAttachment')} className="p-2 text-zinc-500 hover:text-white"><X className="h-4 w-4" /></button>
                     </div>
                   )}
                   <div className="flex items-end gap-2 border-2 border-zinc-800 bg-zinc-950 p-2">
-                    <button type="button" onClick={() => fileInputRef.current?.click()} title={t('afterDarkUiAttachImageVideo')} className="border-2 border-transparent p-2 text-zinc-400 transition-colors hover:border-zinc-700 hover:text-white"><Paperclip className="h-5 w-5" /></button>
-                    <input ref={fileInputRef} type="file" accept="image/*,video/*" onChange={handleAttachment} className="hidden" />
+                    <button type="button" onClick={() => fileInputRef.current?.click()} title={t('afterDarkUiAttachChatMedia')} className="border-2 border-transparent p-2 text-zinc-400 transition-colors hover:border-zinc-700 hover:text-white"><Paperclip className="h-5 w-5" /></button>
+                    <input ref={fileInputRef} type="file" accept="image/*,video/*,audio/*" onChange={handleAttachment} className="hidden" />
                     <textarea value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (chatPreferences.enterToSend && event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form.requestSubmit(); } }} rows={1} placeholder={t('afterDarkUiWriteMessage')} className={`max-h-[35dvh] min-h-[clamp(2.5rem,7vh,4rem)] flex-1 resize-y bg-transparent px-2 py-2 ${fontSizeClass} text-white outline-none placeholder:text-zinc-600`} />
                     <button type="button" onClick={() => setIsExplicit(value => !value)} aria-pressed={isExplicit} title={t('afterDarkUiMarkMessageExplicit')} className={`border-2 border-transparent p-2.5 transition-colors ${isExplicit ? 'border-zinc-600 bg-zinc-900 text-white' : 'text-zinc-500 hover:border-zinc-700 hover:text-white'}`}><AlertTriangle className="h-5 w-5" /></button>
                     <button type="submit" disabled={isSending || (!draft.trim() && !attachment)} aria-label={t('afterDarkUiSendMessage')} className="border-2 border-white bg-white p-2.5 text-black transition-colors hover:bg-zinc-200 disabled:cursor-not-allowed disabled:border-zinc-800 disabled:bg-zinc-800 disabled:text-zinc-500">{isSending ? '…' : <Send className="h-5 w-5" />}</button>
@@ -1211,7 +1217,7 @@ export default function AfterDarkChatHub() {
               <div className="mb-4 border-2 border-zinc-800 bg-black p-4"><MessageCircle className="h-8 w-8 text-white" /></div>
               <h2 className="text-base font-black uppercase tracking-widest text-white">{t('afterDarkUiYourAfterDarkInbox')}</h2>
               <p className="mt-2 max-w-sm text-sm leading-relaxed text-zinc-500">{t(isCreator ? 'afterDarkUiChooseSubscriberPrompt' : 'afterDarkUiChooseCreatorPrompt')}</p>
-              <div className="mt-5 flex items-center gap-2 text-[10px] text-zinc-600"><ImagePlus className="h-4 w-4" /><Smile className="h-4 w-4" /> {t('afterDarkUiTextImagesVideoSupported')}</div>
+              <div className="mt-5 flex items-center gap-2 text-[10px] text-zinc-600"><ImagePlus className="h-4 w-4" /><Smile className="h-4 w-4" /> {t('afterDarkUiTextImagesVideoVoiceNotesSupported')}</div>
             </div>
           )}
         </section>
