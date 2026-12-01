@@ -1518,6 +1518,7 @@ export default function AfterDarkFeed() {
   const [ownLiveSession, setOwnLiveSession] = useState(null);
 
   const observerTarget = useRef(null);
+  const feedColumnRef = useRef(null);
   const feedRequestVersion = useRef(0);
   const loadingMoreRef = useRef(false);
   const searchInitialized = useRef(false);
@@ -1676,6 +1677,7 @@ export default function AfterDarkFeed() {
     const requestVersion = reset ? ++feedRequestVersion.current : feedRequestVersion.current;
 
     if (reset) {
+      if (feedColumnRef.current) feedColumnRef.current.scrollTop = 0;
       loadingMoreRef.current = false;
       setLoading(true);
       setLoadingMore(false);
@@ -1954,7 +1956,7 @@ export default function AfterDarkFeed() {
     <div className="afterdark-feed flex h-full min-h-0 min-w-0 flex-1 bg-zinc-950 w-full relative overflow-hidden text-zinc-300 font-mono">
       
       {/* LEFT/MAIN COLUMN: FEED */}
-      <div className="flex-1 flex flex-col min-w-0 h-full relative z-10 lg:border-r border-zinc-800">
+      <div ref={feedColumnRef} className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto custom-scrollbar relative z-10 lg:border-r border-zinc-800">
         
         <header className="border-b border-zinc-800 bg-black flex flex-col shrink-0 z-20">
           
@@ -2119,9 +2121,9 @@ export default function AfterDarkFeed() {
           </div>
         </header>
 
-        {/* SCROLLABLE FEED BODY */}
-        <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar bg-zinc-950">
-          <div className="mx-auto flex min-h-full w-full max-w-[54rem] flex-col gap-4 px-3 py-4 pb-8 sm:gap-6 sm:px-5 lg:px-7">
+        {/* FEED CONTENT */}
+        <div className="bg-zinc-950">
+          <div className="mx-auto flex w-full max-w-[54rem] flex-col gap-4 px-3 py-4 pb-8 sm:gap-6 sm:px-5 lg:px-7">
 
             {/* Feed Posts or States */}
             {loading && posts.length === 0 ? (

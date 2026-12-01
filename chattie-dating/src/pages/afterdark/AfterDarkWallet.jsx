@@ -219,7 +219,7 @@ export default function AfterDarkWallet() {
   // RENDER BLOCKS
   // ==========================================
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-black font-mono text-zinc-300">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto custom-scrollbar bg-black font-mono text-zinc-300">
       
       {/* HEADER */}
       <header className="z-20 flex shrink-0 flex-col justify-between gap-4 border-b-2 border-zinc-800 bg-zinc-950 p-4 sm:flex-row sm:items-center md:p-6">
@@ -251,9 +251,9 @@ export default function AfterDarkWallet() {
         </div>
       </header>
 
-      {/* SCROLLABLE CONTENT */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-black p-2 custom-scrollbar sm:p-3 lg:p-4">
-        <div className="flex min-h-0 w-full flex-1 flex-col gap-4 md:gap-5">
+      {/* WALLET CONTENT */}
+      <div className="bg-black p-2 sm:p-3 lg:p-4">
+        <div className="flex w-full flex-col gap-4 md:gap-5">
           {loadError && <p role="alert" className="border-2 border-red-900 bg-black p-4 text-xs text-red-500">{loadError}</p>}
           
           {/* BALANCE CARDS */}

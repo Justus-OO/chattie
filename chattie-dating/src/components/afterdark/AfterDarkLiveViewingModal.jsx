@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Heart, Loader2, MessageCircle, Send, Volume2, VolumeX,
-  Wallet, X, Eye, ShieldAlert, Share2, Radio, Gift
+  Wallet, X, Eye, ShieldAlert, Share2, Radio, Gift, Info, Maximize2, Minimize2
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { 
@@ -16,7 +16,7 @@ import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/live
 import AfterDarkAvatar from './AfterDarkAvatar';
 
 // Inner component that renders tracks once connected to LiveKit
-function LiveKitRenderer({ creator, isMuted, onConnectionStateChanged, onViewerCountChanged, onHostDisconnected }) {
+function LiveKitRenderer({ creator, isMuted, isVideoFilling, onConnectionStateChanged, onViewerCountChanged, onHostDisconnected }) {
   const { t } = useI18n();
   const room = useRoomContext();
   const connectionState = useConnectionState();
@@ -51,7 +51,7 @@ function LiveKitRenderer({ creator, isMuted, onConnectionStateChanged, onViewerC
     <>
       {/* Host Video - Full Screen Background */}
       {hostVideoTrack ? (
-        <VideoTrack trackRef={hostVideoTrack} className="absolute inset-0 h-full w-full object-contain md:object-cover" />
+        <VideoTrack trackRef={hostVideoTrack} className={`absolute inset-0 h-full w-full ${isVideoFilling ? 'object-cover' : 'object-contain'}`} />
       ) : hostAudioTrack ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-gradient-to-b from-zinc-900 to-black">
           <div className="flex size-[clamp(5rem,12vw,6rem)] items-center justify-center rounded-full border border-white/15 bg-white/10">
@@ -253,6 +253,9 @@ export default function LiveViewer({
   const [joinState, setJoinState] = useState('idle');
   const [joinError, setJoinError] = useState('');
   const [isMuted, setIsMuted] = useState(false);
+  const [isVideoFilling, setIsVideoFilling] = useState(true);
+  const [showLiveChat, setShowLiveChat] = useState(false);
+  const [showStreamDetails, setShowStreamDetails] = useState(true);
   const [roomGeneration, setRoomGeneration] = useState(0);
   const [tipOpen, setTipOpen] = useState(false);
   const [tipAmount, setTipAmount] = useState('100');
@@ -268,6 +271,7 @@ export default function LiveViewer({
   const tipAlertTimerRef = useRef(null);
   const captionTimerRef = useRef(null);
   const announcementTimerRef = useRef(null);
+  const streamDetailsTimerRef = useRef(null);
   const reconnectAttemptsRef = useRef(0);
   const reconnectGenerationRef = useRef(0);
   const hostStatusCheckRef = useRef(false);
@@ -289,6 +293,9 @@ export default function LiveViewer({
     setStageState('idle');
     setRoomGeneration(0);
     setTipOpen(false);
+    setIsVideoFilling(true);
+    setShowLiveChat(false);
+    setShowStreamDetails(true);
     setTipAlert(null);
     setLiveCaption('');
     setLiveAnnouncement('');
@@ -298,6 +305,7 @@ export default function LiveViewer({
     hostStatusCheckRef.current = false;
     endedSessionHandledRef.current = false;
     if (retryTimerRef.current) window.clearTimeout(retryTimerRef.current);
+    if (streamDetailsTimerRef.current) window.clearTimeout(streamDetailsTimerRef.current);
   }, [creator?.id, creator?.liveSession?.sessionId]);
 
   // Fetch LiveKit Token
@@ -336,6 +344,16 @@ export default function LiveViewer({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+
+  useEffect(() => {
+    if (connectionState !== ConnectionState.Connected) return undefined;
+    setShowStreamDetails(true);
+    if (streamDetailsTimerRef.current) window.clearTimeout(streamDetailsTimerRef.current);
+    streamDetailsTimerRef.current = window.setTimeout(() => setShowStreamDetails(false), 5000);
+    return () => {
+      if (streamDetailsTimerRef.current) window.clearTimeout(streamDetailsTimerRef.current);
+    };
+  }, [connectionState, creator?.id, creator?.liveSession?.sessionId]);
 
   const hostIdentity = creator?.liveSession?.hostId || creator?.liveSession?.host_id || creator?.id;
 
@@ -492,6 +510,7 @@ export default function LiveViewer({
     if (tipAlertTimerRef.current) window.clearTimeout(tipAlertTimerRef.current);
     if (captionTimerRef.current) window.clearTimeout(captionTimerRef.current);
     if (announcementTimerRef.current) window.clearTimeout(announcementTimerRef.current);
+    if (streamDetailsTimerRef.current) window.clearTimeout(streamDetailsTimerRef.current);
   }, []);
 
   if (!creator || isCheckoutOpen) return null;
@@ -591,6 +610,15 @@ export default function LiveViewer({
 
   const toggleCaptions = () => {
     setCaptionsEnabled(enabled => !enabled);
+  };
+
+  const toggleStreamDetails = () => {
+    const shouldShow = !showStreamDetails;
+    setShowStreamDetails(shouldShow);
+    if (streamDetailsTimerRef.current) window.clearTimeout(streamDetailsTimerRef.current);
+    if (shouldShow) {
+      streamDetailsTimerRef.current = window.setTimeout(() => setShowStreamDetails(false), 5000);
+    }
   };
 
   const shareLive = async () => {
@@ -721,7 +749,7 @@ export default function LiveViewer({
           }}
           className="flex h-full w-full flex-col min-h-0 bg-black"
         >
-          <div className="grid h-full w-full lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div className={`grid h-full w-full ${showLiveChat ? 'lg:grid-cols-[minmax(0,1fr)_360px]' : 'grid-cols-1'}`}>
             
             {/* MAIN VIDEO AREA */}
             <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-black">
@@ -729,6 +757,7 @@ export default function LiveViewer({
               <LiveKitRenderer
                 creator={creator}
                 isMuted={isMuted}
+                isVideoFilling={isVideoFilling}
                 onConnectionStateChanged={setConnectionState}
                 onViewerCountChanged={setViewerCount}
                 onHostDisconnected={verifyHostDeparture}
@@ -830,29 +859,58 @@ export default function LiveViewer({
 
               {/* TOP OVERLAY: Creator Info & Stats */}
               <div className="absolute left-0 top-0 z-30 flex w-full items-start justify-between bg-gradient-to-b from-black/60 to-transparent p-4 pt-safe-top">
-                <div className="flex items-center gap-2 rounded-full bg-black/40 p-1 pr-4 backdrop-blur-md">
-                  <AfterDarkAvatar
-                    src={creator.avatar}
-                    name={creator.name}
-                    className="h-8 w-8 rounded-full border border-white/20"
-                    fallbackClassName="text-[10px]"
-                  />
-                  <div className="flex flex-col">
-                    <span className="text-sm font-semibold text-white leading-tight">{creator.name}</span>
-                    <span className="text-[10px] text-zinc-300 flex items-center gap-1">
-                      <span className={`h-1.5 w-1.5 rounded-full ${connectionEnded ? 'bg-zinc-500' : 'animate-pulse bg-[var(--accent)]'}`} />
-                      {connectionEnded || joinState === 'ended' ? t('afterDarkUiEnded') :
-                        connectionState === ConnectionState.Reconnecting || connectionState === ConnectionState.SignalReconnecting
-                          ? t('afterDarkUiReconnecting') : connectionState === ConnectionState.Connected ? t('afterDarkUiLive') : t('afterDarkUiConnecting')}
-                    </span>
+                {showStreamDetails && (
+                  <div className="flex min-w-0 max-w-[35vw] items-center gap-2 rounded-full bg-black/40 p-1 pr-3 backdrop-blur-md sm:max-w-[18rem]">
+                    <AfterDarkAvatar
+                      src={creator.avatar}
+                      name={creator.name}
+                      className="h-8 w-8 shrink-0 rounded-full border border-white/20"
+                      fallbackClassName="text-[10px]"
+                    />
+                    <div className="flex min-w-0 flex-col">
+                      <span className="truncate text-sm font-semibold leading-tight text-white">{creator.name}</span>
+                      <span className="flex items-center gap-1 truncate text-[10px] text-zinc-300">
+                        <span className={`h-1.5 w-1.5 rounded-full ${connectionEnded ? 'bg-zinc-500' : 'animate-pulse bg-[var(--accent)]'}`} />
+                        {connectionEnded || joinState === 'ended' ? t('afterDarkUiEnded') :
+                          connectionState === ConnectionState.Reconnecting || connectionState === ConnectionState.SignalReconnecting
+                            ? t('afterDarkUiReconnecting') : connectionState === ConnectionState.Connected ? t('afterDarkUiLive') : t('afterDarkUiConnecting')}
+                      </span>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 <div className="flex items-center gap-2">
                   <div className="flex items-center gap-1.5 rounded-full bg-black/40 px-3 py-1.5 backdrop-blur-md">
                     <Eye className="h-3.5 w-3.5 text-white/80" />
                     <span className="text-xs font-semibold text-white">{viewerCount}</span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowLiveChat(open => !open)}
+                    aria-label={t(showLiveChat ? 'afterDarkUiHideLiveChat' : 'afterDarkUiShowLiveChat')}
+                    aria-pressed={showLiveChat}
+                    className="flex items-center justify-center rounded-full bg-black/40 p-1.5 text-white backdrop-blur-md transition-colors hover:bg-white/20"
+                  >
+                    <MessageCircle className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsVideoFilling(fill => !fill)}
+                    aria-label={t(isVideoFilling ? 'afterDarkUiFitLiveVideo' : 'afterDarkUiFillLiveVideo')}
+                    title={t(isVideoFilling ? 'afterDarkUiFitLiveVideo' : 'afterDarkUiFillLiveVideo')}
+                    className="hidden items-center justify-center rounded-full bg-black/40 p-1.5 text-white backdrop-blur-md transition-colors hover:bg-white/20 lg:flex"
+                  >
+                    {isVideoFilling ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleStreamDetails}
+                    aria-label={t(showStreamDetails ? 'afterDarkUiHideStreamDetails' : 'afterDarkUiShowStreamDetails')}
+                    aria-expanded={showStreamDetails}
+                    className="flex items-center justify-center rounded-full bg-black/40 p-1.5 text-white backdrop-blur-md transition-colors hover:bg-white/20"
+                  >
+                    <Info className="h-5 w-5" />
+                  </button>
                   <button type="button" onClick={onClose} aria-label={t('afterDarkUiLeaveLiveRoom')} className="flex items-center justify-center rounded-full bg-black/40 p-1.5 text-white backdrop-blur-md transition-colors hover:bg-white/20">
                     <X className="h-5 w-5" />
                   </button>
@@ -863,6 +921,14 @@ export default function LiveViewer({
               <div className="absolute right-3 bottom-24 z-30 flex flex-col items-center gap-4 lg:hidden">
                 <button type="button" onClick={() => setIsMuted(m => !m)} className="flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md">
                   {isMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsVideoFilling(fill => !fill)}
+                  aria-label={t(isVideoFilling ? 'afterDarkUiFitLiveVideo' : 'afterDarkUiFillLiveVideo')}
+                  className="flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md"
+                >
+                  {isVideoFilling ? <Minimize2 className="h-5 w-5" /> : <Maximize2 className="h-5 w-5" />}
                 </button>
                 <button type="button" onClick={shareLive} className="flex h-10 w-10 items-center justify-center rounded-full bg-black/40 text-white backdrop-blur-md">
                   <Share2 className="h-5 w-5" />
@@ -877,7 +943,7 @@ export default function LiveViewer({
               </div>
 
               {/* BOTTOM OVERLAY: Mobile Chat & Inputs */}
-              <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end bg-gradient-to-t from-black/80 via-black/40 to-transparent p-4 pb-safe-bottom lg:hidden">
+              {showLiveChat && <div className="absolute inset-x-0 bottom-0 z-20 flex flex-col justify-end bg-gradient-to-t from-black/80 via-black/40 to-transparent p-4 pb-safe-bottom lg:hidden">
                 
                 {/* Mobile Chat Area - TikTok fade style */}
                 <div 
@@ -907,11 +973,11 @@ export default function LiveViewer({
                     connectionEnded={connectionEnded}
                   />
                 </div>
-              </div>
+              </div>}
             </div>
 
             {/* DESKTOP SIDEBAR CHAT */}
-            <aside className="hidden h-full min-h-0 flex-col border-l border-white/10 bg-zinc-950 lg:flex">
+            {showLiveChat && <aside className="hidden h-full min-h-0 flex-col border-l border-white/10 bg-zinc-950 lg:flex">
               <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
                 <h3 className="flex items-center gap-2 font-semibold text-white">
                   <MessageCircle className="h-5 w-5 text-[var(--accent)]" /> Live Chat
@@ -960,7 +1026,7 @@ export default function LiveViewer({
                     connectionEnded={connectionEnded}
                   />
               </div>
-            </aside>
+            </aside>}
           </div>
         </LiveKitRoom>
       )}

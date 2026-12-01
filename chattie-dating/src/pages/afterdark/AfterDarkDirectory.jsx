@@ -496,7 +496,7 @@ export default function AfterDarkDirectory() {
       )}
 
       {/* MAIN CONTENT AREA */}
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto custom-scrollbar">
         
         {/* Top Action Bar */}
         <header className="relative z-20 flex shrink-0 flex-col gap-4 border-b-2 border-zinc-800 bg-black p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -558,7 +558,7 @@ export default function AfterDarkDirectory() {
         </header>
 
         {/* Directory Content Area */}
-        <div className="min-h-0 flex-1 overflow-y-auto bg-black p-2 custom-scrollbar sm:p-3 lg:p-4">
+        <div className="bg-black p-2 sm:p-3 lg:p-4">
           
           {/* Results Summary */}
           <div className="mb-6 border-b-2 border-zinc-800 pb-5">

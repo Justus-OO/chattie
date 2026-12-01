@@ -273,9 +273,9 @@ export default function SwipeDeck() {
     resetDrag();
 
     if (deltaX > swipeThreshold) {
-      handleAction('right');
-    } else if (deltaX < -swipeThreshold) {
       handleAction('left');
+    } else if (deltaX < -swipeThreshold) {
+      handleAction('right');
     } else if (
       currentDrag.photoNavigationSide &&
       Math.abs(deltaX) < 10 &&
@@ -300,8 +300,8 @@ export default function SwipeDeck() {
     transition: drag.isDragging ? 'none' : 'transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)'
   };
 
-  const likeOpacity = Math.min(Math.max(deltaX / (swipeThreshold * 0.8), 0), 1);
-  const nopeOpacity = Math.min(Math.max(-deltaX / (swipeThreshold * 0.8), 0), 1);
+  const likeOpacity = Math.min(Math.max(-deltaX / (swipeThreshold * 0.8), 0), 1);
+  const nopeOpacity = Math.min(Math.max(deltaX / (swipeThreshold * 0.8), 0), 1);
 
   // ============================================================================
   // ACTION HANDLERS
@@ -325,6 +325,7 @@ export default function SwipeDeck() {
     setHistory(prev => [...prev, targetUser]);
     setDeck(prev => prev.slice(1));
 
+    let shouldReloadAfterAction = false;
     try {
       const response = await discoveryService.sendInteraction(targetUser.id, actionType);
       
@@ -332,11 +333,12 @@ export default function SwipeDeck() {
       if (response.is_match) {
         setMatchModal({ show: true, user: targetUser });
       }
-      if (deck.length <= 6) await loadMoreProfiles();
     } catch (error) {
       setHistory(prev => prev.filter(user => user.id !== targetUser.id));
       if (error.code !== 'ALREADY_INTERACTED') {
         setDeck(prev => prev.some(user => user.id === targetUser.id) ? prev : [targetUser, ...prev]);
+      } else {
+        shouldReloadAfterAction = true;
       }
 
       // Handle Daily Limits or Upgrades
@@ -347,6 +349,9 @@ export default function SwipeDeck() {
         toast.error(error.message || t('interactionFailed'));
       }
     } finally {
+      if (deck.length <= 8 || shouldReloadAfterAction) {
+        void loadMoreProfiles();
+      }
       actionInProgressRef.current = false;
     }
   }, [activeUser, deck.length, loadMoreProfiles, navigate, resetDrag, t]);
@@ -437,10 +442,10 @@ export default function SwipeDeck() {
 
       switch (e.key) {
         case 'ArrowLeft':
-          handleAction('left');
+          handleAction('right');
           break;
         case 'ArrowRight':
-          handleAction('right');
+          handleAction('left');
           break;
         case 'ArrowUp':
           handleAction('super');
@@ -509,6 +514,15 @@ export default function SwipeDeck() {
   // EMPTY STATE RENDER
   // ============================================================================
   if (deck.length === 0) {
+    if (isLoadingMoreProfiles) {
+      return (
+        <div className="flex h-full min-h-0 min-w-0 w-full flex-1 flex-col items-center justify-center gap-3 bg-black p-4 text-center text-zinc-300" role="status">
+          <Loader2 className="h-8 w-8 animate-spin text-zinc-400" />
+          <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-400">{t('coreUiLoadingMoreProfiles')}</p>
+        </div>
+      );
+    }
+
     let emptyDeckReason = isLoadingMoreProfiles
       ? t('coreUiLoadingMoreProfiles')
       : t('coreUiEmptyDeckFiltersHint');
@@ -849,10 +863,10 @@ export default function SwipeDeck() {
 
               {/* Dynamic Action Stamps */}
               <div className="pointer-events-none absolute inset-0 z-10">
-                <div style={{ opacity: nopeOpacity }} className="absolute left-6 top-8 rotate-12 border-4 border-red-500 bg-black p-3 text-4xl font-bold uppercase tracking-widest text-red-500 shadow-lg">
+                <div style={{ opacity: nopeOpacity }} className="absolute right-6 top-8 rotate-12 border-4 border-red-500 bg-black p-3 text-4xl font-bold uppercase tracking-widest text-red-500 shadow-lg">
                   {t('pass')}
                 </div>
-                <div style={{ opacity: likeOpacity }} className="absolute right-6 top-8 -rotate-12 border-4 border-white bg-black p-3 text-4xl font-bold uppercase tracking-widest text-white shadow-lg">
+                <div style={{ opacity: likeOpacity }} className="absolute left-6 top-8 -rotate-12 border-4 border-white bg-black p-3 text-4xl font-bold uppercase tracking-widest text-white shadow-lg">
                   {t('like')}
                 </div>
               </div>
@@ -865,7 +879,7 @@ export default function SwipeDeck() {
                 <Info className="h-5 w-5" />
               </button>
 
-              <div className="discovery-swipe-card-caption pointer-events-none absolute inset-x-0 bottom-5 z-40 flex flex-col items-center gap-2 px-4 text-center">
+              <div className="discovery-swipe-card-caption pointer-events-none absolute inset-x-0 bottom-0 z-40 flex flex-col items-center gap-1 px-4 text-center">
                 <div className="max-w-full">
                   <div className="flex items-center justify-center gap-2">
                     <h2 className="discovery-swipe-profile-accent truncate text-xl font-bold">

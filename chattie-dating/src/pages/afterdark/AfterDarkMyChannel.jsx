@@ -1140,7 +1140,7 @@ export default function AfterDarkMyChannel() {
   if (!isCreator) return <Navigate to="/afterdark/feed" replace />;
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-hidden text-zinc-300 rounded-none font-mono">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-black w-full relative overflow-y-auto custom-scrollbar text-zinc-300 rounded-none font-mono">
       
       {/* HERO HEADER: Cover & Profile Summary */}
       <div className="relative shrink-0 border-b-2 border-zinc-800 bg-zinc-950 rounded-none">
@@ -1243,7 +1243,7 @@ export default function AfterDarkMyChannel() {
       </div>
 
       {/* TAB CONTENT AREA */}
-      <div className="min-h-0 flex-1 overflow-y-auto bg-black p-2 sm:p-3 lg:p-4">
+      <div className="bg-black p-2 sm:p-3 lg:p-4">
         <div className="w-full">
           {channelError && (
             <div role="alert" className="mb-6 border-2 border-red-900 bg-black p-4 text-xs font-bold uppercase tracking-widest text-red-500 rounded-none">

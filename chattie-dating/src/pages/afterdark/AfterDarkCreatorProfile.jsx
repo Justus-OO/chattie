@@ -882,8 +882,8 @@ export default function AfterDarkCreatorProfile() {
       {/* LEFT/MAIN SCROLLABLE AREA */}
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto custom-scrollbar relative lg:border-r-2 border-zinc-800 rounded-none">
         
-        {/* TOP STICKY HEADER BAR (Matches UserSettings Header) */}
-        <header className="p-4 border-b-2 border-zinc-800 bg-zinc-950 flex items-center justify-between sticky top-0 z-30 shrink-0 rounded-none">
+        {/* TOP HEADER BAR (Matches UserSettings Header) */}
+        <header className="p-4 border-b-2 border-zinc-800 bg-zinc-950 flex items-center justify-between shrink-0 rounded-none">
           <div className="flex items-center gap-3 min-w-0">
             <button 
               type="button"
@@ -1130,7 +1130,7 @@ export default function AfterDarkCreatorProfile() {
         </div>
 
         {/* SHARP SEGMENTED MEDIA TABS (Matches UserSettings 'Show Me' group) */}
-        <div className="flex border-b-2 border-zinc-800 bg-black sticky top-[68px] z-20 shrink-0 rounded-none">
+        <div className="flex border-b-2 border-zinc-800 bg-black shrink-0 rounded-none">
           {[
             { id: 'all', labelKey: 'afterDarkUiAllMediaCount', count: posts.length },
             { id: 'photos', labelKey: 'afterDarkUiPhotosCount', count: creator.stats.photos },

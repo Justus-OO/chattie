@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Flame, Menu, MessageCircle, Sparkles, Users, Wallet } from 'lucide-react';
 import AfterDarkSidebar from './AfterDarkSidebar';
@@ -8,6 +8,8 @@ export default function AfterDarkLayout() {
   const { t } = useI18n();
   // Mobile Sidebar State
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isMobileHeaderHidden, setIsMobileHeaderHidden] = useState(false);
+  const lastScrollRef = useRef({ target: null, top: 0 });
   const location = useLocation();
   const channelTab = new URLSearchParams(location.search).get('tab');
   const mobilePageTitle = location.pathname === '/afterdark/feed'
@@ -35,7 +37,26 @@ export default function AfterDarkLayout() {
   // Automatically close the mobile sidebar when the route changes (e.g. clicking a link)
   useEffect(() => {
     setIsMobileMenuOpen(false);
+    setIsMobileHeaderHidden(false);
+    lastScrollRef.current = { target: null, top: 0 };
   }, [location.pathname, location.search]);
+
+  const handleContentScroll = event => {
+    if (window.matchMedia('(min-width: 768px)').matches || isMobileMenuOpen) return;
+    const target = event.target;
+    const scrollTop = target.scrollTop;
+    if (lastScrollRef.current.target !== target) {
+      lastScrollRef.current = { target, top: scrollTop };
+      setIsMobileHeaderHidden(scrollTop > 24);
+      return;
+    }
+    if (scrollTop > lastScrollRef.current.top + 2 && scrollTop > 24) {
+      setIsMobileHeaderHidden(true);
+    } else if (scrollTop < lastScrollRef.current.top - 2 || scrollTop <= 0) {
+      setIsMobileHeaderHidden(false);
+    }
+    lastScrollRef.current.top = scrollTop;
+  };
 
   // Prevent background scrolling when mobile menu is open
   useEffect(() => {
@@ -57,7 +78,15 @@ export default function AfterDarkLayout() {
     <div className="afterdark-shell flex h-dvh min-h-0 w-full flex-col overflow-hidden bg-black font-mono text-zinc-300 md:flex-row">
       
       {/* MOBILE HEADER (Visible only on small screens) */}
-      <header className="md:hidden grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b-2 border-zinc-800 bg-zinc-950 p-2.5 shrink-0 z-20">
+      <header
+        style={{
+          maxHeight: isMobileHeaderHidden ? 0 : 80,
+          padding: isMobileHeaderHidden ? 0 : '0.625rem',
+          opacity: isMobileHeaderHidden ? 0 : 1,
+          borderBottomWidth: isMobileHeaderHidden ? 0 : undefined,
+        }}
+        className="md:hidden grid shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 overflow-hidden border-b-2 border-zinc-800 bg-zinc-950 z-20 transition-[max-height,opacity,padding] duration-200"
+      >
         <Link
           to="/rooms"
           title={t('adExit')}
@@ -105,7 +134,7 @@ export default function AfterDarkLayout() {
       </div>
       
       {/* MAIN CONTENT AREA */}
-      <main className="relative flex h-full min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-black">
+      <main onScrollCapture={handleContentScroll} className="relative flex h-full min-h-0 min-w-0 w-full flex-1 flex-col overflow-hidden bg-black">
         <Outlet />
       </main>
 

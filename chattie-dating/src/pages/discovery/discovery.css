@@ -124,18 +124,18 @@
 }
 
 .discovery-swipe-card-caption {
-  padding: 2rem 0.75rem 0.75rem;
+  padding: 1rem 0.75rem 0.5rem;
   border-top: 1px solid var(--border);
   border-radius: 0 0 1.4rem 1.4rem;
   background: linear-gradient(
     180deg,
     color-mix(in srgb, var(--surface) 0%, transparent),
-    color-mix(in srgb, var(--surface) 90%, transparent) 42%,
-    color-mix(in srgb, var(--surface) 96%, transparent)
+    color-mix(in srgb, var(--surface) 28%, transparent) 42%,
+    color-mix(in srgb, var(--surface) 48%, transparent)
   );
   color: var(--text-primary);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .discovery-swipe-card-caption .text-white {
