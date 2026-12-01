@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, NavLink } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, NavLink, useParams } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { Globe, SunMedium, Moon, MoreHorizontal, X } from 'lucide-react';
 import { useAppStore } from './store/useAppStore';
@@ -26,7 +26,6 @@ const Likes = lazy(() => import('./pages/discovery/Likes'));
 const RoomDirectory = lazy(() => import('./pages/chat/RoomDirectory'));
 const LiveRoom = lazy(() => import('./pages/chat/LiveRoom'));
 const PrivateInbox = lazy(() => import('./pages/chat/PrivateInbox'));
-const DirectMessage = lazy(() => import('./pages/chat/DirectMessage'));
 const MyProfile = lazy(() => import('./pages/profile/MyProfile'));
 const UserSettings = lazy(() => import('./pages/profile/UserSettings'));
 const PaymentMethods = lazy(() => import('./pages/profile/PaymentMethods'));
@@ -71,6 +70,11 @@ const RoutePage = ({ component: Component }) => {
       <Component />
     </Suspense>
   );
+};
+
+const DirectMessageRedirect = () => {
+  const { userId } = useParams();
+  return <Navigate to="/messages" replace state={{ selectedUserId: userId }} />;
 };
 
 export default function App() {
@@ -228,7 +232,7 @@ export default function App() {
                 <Route path="rooms" element={<RoutePage component={RoomDirectory} />} />
                 <Route path="rooms/:roomId" element={<RoutePage component={LiveRoom} />} />
                 <Route path="messages" element={<RoutePage component={PrivateInbox} />} />
-                <Route path="messages/:userId" element={<RoutePage component={DirectMessage} />} />
+                <Route path="messages/:userId" element={<RoutePage component={DirectMessageRedirect} />} />
                 
                 {/* PROFILE & SYSTEM */}
                 <Route path="profile" element={<RoutePage component={MyProfile} />} />

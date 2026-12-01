@@ -2,7 +2,7 @@ import React, { lazy, Suspense, useState, useEffect, useMemo, useRef, useCallbac
 import { Link, useOutletContext } from 'react-router-dom';
 import {
   X, MessageSquare, Activity, ArrowLeft, Send, Image as ImageIcon, Video,
-  Sparkles, Loader2, RefreshCw, Smile, Phone, PhoneOff, Pin, PinOff, Ban, Flag
+  Sparkles, Loader2, RefreshCw, Smile, Phone, PhoneOff, Mic, MicOff, Pin, PinOff, Ban, Flag
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore } from '../../store/useAppStore';
@@ -26,6 +26,7 @@ import { apiClient } from '../../api/client';
 import { useI18n } from '../../i18n';
 import { useAppDialogs } from '../../components/modals/useAppDialogs';
 import { LIVEKIT_URL, WEBSOCKET_URL } from '../../config/backend';
+import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
 
 // ============================================================================
@@ -293,6 +294,135 @@ export default function ModelChatQueue() {
 // ==========================================
 // SUB-COMPONENT: FULL FEATURED LIVE CHAT INTERFACE WITH WEBRTC CALLS
 // ==========================================
+function ModelCallMicPublisher({ micEnabled, setMicEnabled, setMicLevel }) {
+  const { localParticipant } = useLocalParticipant();
+  const { t } = useI18n();
+  const publishedRef = useRef(null);
+  const readyRef = useRef(false);
+  const micEnabledRef = useRef(micEnabled);
+  const streamRef = useRef(null);
+  const audioContextRef = useRef(null);
+  const analyserRef = useRef(null);
+  const gainNodeRef = useRef(null);
+  const animationFrameRef = useRef(null);
+
+  useEffect(() => {
+    micEnabledRef.current = micEnabled;
+    if (!readyRef.current) return;
+    const track = publishedRef.current?.localAudioTrack?.mediaStreamTrack;
+    if (track) {
+      track.enabled = micEnabled;
+    } else if (localParticipant?.setMicrophoneEnabled) {
+      localParticipant.setMicrophoneEnabled(micEnabled).catch((error) => {
+        console.error('Could not update the model call microphone:', error);
+        toast.error(t('microphonePermissionFailed'));
+      });
+    }
+    if (!micEnabled) setMicLevel(0);
+  }, [localParticipant, micEnabled, setMicLevel, t]);
+
+  useEffect(() => {
+    if (!localParticipant) return undefined;
+    let active = true;
+    let lastLevelUpdate = 0;
+
+    const setup = async () => {
+      try {
+        const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextConstructor) throw new Error('Audio capture is not supported by this browser.');
+        const audioContext = new AudioContextConstructor();
+        audioContextRef.current = audioContext;
+        await audioContext.resume();
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (!active) {
+          stream.getTracks().forEach((track) => track.stop());
+          await audioContext.close();
+          return;
+        }
+        streamRef.current = stream;
+        const source = audioContext.createMediaStreamSource(stream);
+        const analyser = audioContext.createAnalyser();
+        analyser.fftSize = 256;
+        analyserRef.current = analyser;
+        const gainNode = audioContext.createGain();
+        gainNode.gain.value = 1;
+        gainNodeRef.current = gainNode;
+        const destination = audioContext.createMediaStreamDestination();
+        source.connect(analyser);
+        analyser.connect(gainNode);
+        gainNode.connect(destination);
+
+        const updateLevel = () => {
+          if (!active || !analyserRef.current) return;
+          const data = new Uint8Array(analyserRef.current.fftSize);
+          analyserRef.current.getByteTimeDomainData(data);
+          const mean = data.reduce((sum, value) => sum + value, 0) / data.length;
+          const rms = Math.sqrt(data.reduce((sum, value) => sum + (value - mean) ** 2, 0) / data.length) / 128;
+          const now = performance.now();
+          if (now - lastLevelUpdate >= 100) {
+            setMicLevel(micEnabledRef.current ? Math.min(1, Math.max(0, rms)) : 0);
+            lastLevelUpdate = now;
+          }
+          animationFrameRef.current = requestAnimationFrame(updateLevel);
+        };
+        updateLevel();
+
+        const localAudioTrack = new LocalAudioTrack(destination.stream.getAudioTracks()[0]);
+        try {
+          const publication = await localParticipant.publishTrack(localAudioTrack);
+          if (!active) {
+            await localParticipant.unpublishTrack(localAudioTrack);
+            return;
+          }
+          publishedRef.current = { publication, localAudioTrack };
+          localAudioTrack.mediaStreamTrack.enabled = true;
+          readyRef.current = true;
+          setMicEnabled(true);
+        } catch (error) {
+          console.warn('Processed microphone publish failed; falling back to LiveKit microphone:', error);
+          if (!localParticipant.setMicrophoneEnabled) throw error;
+          await localParticipant.setMicrophoneEnabled(true);
+          readyRef.current = true;
+          setMicEnabled(true);
+        }
+      } catch (error) {
+        if (active) {
+          console.error('Model call microphone setup failed:', error);
+          setMicEnabled(false);
+          toast.error(t('microphonePermissionFailed'));
+        }
+      }
+    };
+
+    void setup();
+    return () => {
+      active = false;
+      readyRef.current = false;
+      if (publishedRef.current) {
+        localParticipant.unpublishTrack(publishedRef.current.localAudioTrack).catch((error) => {
+          console.warn('Could not unpublish the model call microphone:', error);
+        });
+        publishedRef.current = null;
+      }
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      if (animationFrameRef.current) cancelAnimationFrame(animationFrameRef.current);
+      analyserRef.current?.disconnect();
+      analyserRef.current = null;
+      gainNodeRef.current?.disconnect();
+      gainNodeRef.current = null;
+      audioContextRef.current?.close().catch((error) => {
+        console.warn('Could not close the model call audio context:', error);
+      });
+      audioContextRef.current = null;
+      setMicEnabled(false);
+      setMicLevel(0);
+    };
+  }, [localParticipant, setMicEnabled, setMicLevel, t]);
+
+  return null;
+}
+
 function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBack, onEnd, onBlocked, modelName, aiDraftsEnabled }) {
   const { confirm, prompt } = useAppDialogs();
   const { t } = useI18n();
@@ -316,6 +446,8 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
   const callActionRef = useRef(false);
   const callHistoryEventsRef = useRef(new Set());
   const processedCallSignalsRef = useRef(new Set());
+  const pendingAnswerRef = useRef(null);
+  const endingCallRef = useRef('');
   const callSignalHandlerRef = useRef(null);
   const activeCallRoomRef = useRef('');
   const activeCallPeerRef = useRef('');
@@ -343,14 +475,11 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
   const ringtonePlayingRef = useRef(false);
   const audioCtxRef = useRef(null);
   const ringtoneProfile = 'sweet';
-  const micGain = 1.0;
   const [micEnabled, setMicEnabled] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
-  const micGainRef = useRef(micGain);
-  const analyserRef = useRef(null);
-  const rafRef = useRef(null);
 
   const wsRef = useRef(null);
+  const messageAckTimeoutsRef = useRef(new Map());
   const messagesEndRef = useRef(null);
 
   const theme = useAppStore((state) => state.userPreferences.theme);
@@ -359,6 +488,11 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
   // CRITICAL FIX: Ensure we use target client id, not queue item id
   const roomId = chatData.user_id || chatData.id || "";
   const chatPartnerName = chatData.user || chatData.name || 'Member';
+
+  useEffect(() => () => {
+    messageAckTimeoutsRef.current.forEach((timeout) => window.clearTimeout(timeout));
+    messageAckTimeoutsRef.current.clear();
+  }, []);
 
   useEffect(() => {
     setAvatarFailed(false);
@@ -389,106 +523,6 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
     }
   };
 
-  // Auto-publish microphone helper component
-  function AutoPublishMic() {
-    const { localParticipant } = useLocalParticipant();
-    const publishedRef = useRef(null);
-    const srcStreamRef = useRef(null);
-    const gainNodeRef = useRef(null);
-
-    useEffect(() => {
-      if (!localParticipant) return;
-      let mounted = true;
-      let audioCtx = audioCtxRef.current || new (window.AudioContext || window.webkitAudioContext)();
-      audioCtxRef.current = audioCtx;
-
-      const setup = async () => {
-        try {
-          setMicEnabled(true);
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          if (!mounted) return;
-          srcStreamRef.current = stream;
-          const src = audioCtx.createMediaStreamSource(stream);
-          const analyser = audioCtx.createAnalyser();
-          analyser.fftSize = 256;
-          analyserRef.current = analyser;
-          const gainNode = audioCtx.createGain();
-          gainNode.gain.value = micGainRef.current ?? 1.0;
-          gainNodeRef.current = gainNode;
-          const dest = audioCtx.createMediaStreamDestination();
-          src.connect(analyser);
-          analyser.connect(gainNode);
-          gainNode.connect(dest);
-
-          const processedTrack = dest.stream.getAudioTracks()[0];
-
-          const updateLevel = () => {
-            if (!mounted || !analyserRef.current) return;
-            const data = new Uint8Array(analyserRef.current.fftSize);
-            analyserRef.current.getByteTimeDomainData(data);
-            const mean = data.reduce((sum, v) => sum + v, 0) / data.length;
-            const rms = Math.sqrt(data.reduce((sum, v) => sum + Math.pow(v - mean, 2), 0) / data.length) / 128;
-            const value = Math.min(1, Math.max(0, rms));
-            setMicLevel(value);
-            if (!micEnabled && value > 0.001) {
-              setMicEnabled(true);
-            }
-            rafRef.current = requestAnimationFrame(updateLevel);
-          };
-          updateLevel();
-
-          if (LocalAudioTrack && localParticipant.publishTrack) {
-            try {
-              const localAudioTrack = new LocalAudioTrack(processedTrack);
-              const publication = await localParticipant.publishTrack(localAudioTrack);
-              publishedRef.current = { publication, localAudioTrack };
-              return;
-            } catch (e) {
-              console.warn('publishTrack failed, falling back to setMicrophoneEnabled', e);
-            }
-          }
-
-          if (localParticipant.setMicrophoneEnabled) {
-            await localParticipant.setMicrophoneEnabled(true);
-          }
-        } catch (e) {
-          console.warn('AutoPublishMic setup failed', e);
-        }
-      };
-
-      setup();
-
-      return () => {
-        mounted = false;
-        try {
-          if (publishedRef.current && localParticipant.unpublishTrack) {
-            localParticipant.unpublishTrack(publishedRef.current.localAudioTrack).catch(() => {});
-          }
-        } catch (e) {}
-        if (srcStreamRef.current) {
-          srcStreamRef.current.getTracks().forEach(t => t.stop());
-          srcStreamRef.current = null;
-        }
-        if (rafRef.current) {
-          cancelAnimationFrame(rafRef.current);
-          rafRef.current = null;
-        }
-        if (analyserRef.current) {
-          try { analyserRef.current.disconnect(); } catch (e) {}
-          analyserRef.current = null;
-        }
-        if (gainNodeRef.current) {
-          try { gainNodeRef.current.disconnect(); } catch (e) {}
-          gainNodeRef.current = null;
-        }
-        setMicEnabled(false);
-        setMicLevel(0);
-      };
-    }, [localParticipant]);
-
-    return null;
-  }
-
   // --- FETCH CHAT HISTORY ---
   useEffect(() => {
     const loadHistory = async () => {
@@ -503,7 +537,10 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
         const history = await creatorService.getProfileChatHistory(activeProfileId, roomId);
         if (Array.isArray(history) && history.length > 0) {
           const formatted = history
-            .filter(msg => msg.message_kind !== 'typing' && msg.message_kind !== 'stop_typing')
+            .filter(msg => (msg.message_kind || msg.messageKind) === 'call_event' ||
+              (msg.message_kind !== 'typing' && msg.message_kind !== 'stop_typing' &&
+                (String(msg.content || msg.text || '').trim() ||
+                  String(msg.media || msg.media_url || '').trim())))
             .map(msg => ({
             id: msg.id || msg.message_id || `history-${Date.now()}-${Math.random()}`,
             sender: msg.message_kind === 'call_event' ? 'system' :
@@ -599,6 +636,22 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
           return;
         }
 
+        if (incomingMsg.type === 'error') {
+          const pendingTimeout = messageAckTimeoutsRef.current.get(incomingMsg.client_message_id);
+          if (pendingTimeout) {
+            window.clearTimeout(pendingTimeout);
+            messageAckTimeoutsRef.current.delete(incomingMsg.client_message_id);
+          }
+          if (incomingMsg.client_message_id) {
+            setMessages((previous) => previous.map((message) =>
+              message.id === incomingMsg.client_message_id
+                ? { ...message, status: 'failed' }
+                : message));
+          }
+          toast.error(incomingMsg.reason || t('sendMessageFailed'));
+          return;
+        }
+
         if (incomingMsg.type === 'pin_update') {
           setMessages((previous) => previous.map((message) => message.id === incomingMsg.message_id
             ? { ...message, isPinned: Boolean(incomingMsg.is_pinned) }
@@ -608,10 +661,16 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
 
         if (incomingMsg.type && incomingMsg.type !== 'chat') return;
         if (incomingMsg.message_kind && !['chat', 'call_event'].includes(incomingMsg.message_kind)) return;
-        if (!incomingMsg.content && !incomingMsg.text && !incomingMsg.media && !incomingMsg.media_url) return;
+        if (incomingMsg.message_kind !== 'call_event' && incomingMsg.messageKind !== 'call_event' &&
+          !incomingMsg.content && !incomingMsg.text && !incomingMsg.media && !incomingMsg.media_url) return;
 
         const msgId = incomingMsg.id || incomingMsg.message_id || `msg-${Date.now()}-${Math.random()}`;
         const clientMessageId = incomingMsg.client_message_id;
+        const pendingTimeout = messageAckTimeoutsRef.current.get(clientMessageId);
+        if (pendingTimeout) {
+          window.clearTimeout(pendingTimeout);
+          messageAckTimeoutsRef.current.delete(clientMessageId);
+        }
         setMessages(prev => {
           if (prev.some(m => m.id === msgId)) return prev;
           const optimisticIndex = clientMessageId
@@ -626,6 +685,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
             isPinned: Boolean(incomingMsg.is_pinned || incomingMsg.isPinned),
             flagged: Boolean(incomingMsg.is_flagged || incomingMsg.isFlagged),
             messageKind: incomingMsg.message_kind || incomingMsg.messageKind || 'chat',
+            status: 'delivered',
             time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           };
           if (optimisticIndex >= 0) {
@@ -667,7 +727,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
       if (wsRef.current) wsRef.current.close();
       wsRef.current = null;
     };
-  }, [roomId, activeProfileId, profileChatUserId]);
+  }, [roomId, activeProfileId, profileChatUserId, t]);
 
   // Global notification socket for calls
   useEffect(() => {
@@ -761,12 +821,14 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
     if (callActionRef.current || isInCall || outgoingCallRef.current || incomingCallData) return;
     callActionRef.current = true;
     callHistoryEventsRef.current.clear();
+    endingCallRef.current = '';
+    pendingAnswerRef.current = null;
     setCallMode(mode);
     setIsConnectingCall(true);
     try {
       if (mode === 'video' && navigator?.mediaDevices?.getUserMedia) {
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
           setLocalStream(stream);
         } catch (err) {
           console.warn('Camera permission not granted:', err);
@@ -837,8 +899,24 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
   const endCall = () => {
     const activeRoomId = activeCallRoomRef.current;
     const peerId = activeCallPeerRef.current || roomId;
+    if (!activeRoomId || endingCallRef.current === activeRoomId) return;
+    endingCallRef.current = activeRoomId;
+    const pendingAnswer = pendingAnswerRef.current;
+    pendingAnswerRef.current = null;
     clearCallTimeout();
-    if (activeRoomId) {
+    if (pendingAnswer) {
+      try {
+        sendCallSignal({
+          type: 'call_rejected',
+          from: profileChatUserId,
+          target_id: pendingAnswer.fromId,
+          room_id: activeRoomId,
+          reason: 'connection_failed'
+        });
+      } catch (error) {
+        console.warn('Could not notify the caller that the connection was cancelled:', error);
+      }
+    } else {
       try {
         sendCallSignal({
           type: 'call_ended',
@@ -849,8 +927,8 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
       } catch (error) {
         console.warn('Could not notify the other participant that the call ended:', error);
       }
+      appendSystemMessage('Call ended', 'call_ended');
     }
-    appendSystemMessage('Call ended', 'call_ended');
     activeCallRoomRef.current = '';
     activeCallPeerRef.current = '';
     setIsInCall(false);
@@ -858,6 +936,56 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
     setCallStartedAt(null);
     setCallElapsedSec(0);
     clearLocalStream();
+  };
+
+  const handleLiveKitConnected = () => {
+    const pending = pendingAnswerRef.current;
+    if (!pending) return;
+    try {
+      sendCallSignal({
+        type: 'call_answered',
+        room_id: pending.roomId,
+        from: profileChatUserId,
+        target_id: pending.fromId
+      });
+      pendingAnswerRef.current = null;
+      setCallStartedAt(Date.now());
+    } catch (error) {
+      console.error('Could not confirm the connected profile call:', error);
+      toast.error(t('callConnectionFailed'));
+      handleLiveKitError(error);
+    }
+  };
+
+  const handleLiveKitError = (error) => {
+    console.error('Profile LiveKit call failed:', error);
+    const pending = pendingAnswerRef.current;
+    if (pending) {
+      pendingAnswerRef.current = null;
+      try {
+        sendCallSignal({
+          type: 'call_rejected',
+          from: profileChatUserId,
+          target_id: pending.fromId,
+          room_id: pending.roomId,
+          reason: 'connection_failed'
+        });
+      } catch (signalError) {
+        console.warn('Could not notify the caller about the failed connection:', signalError);
+      }
+      activeCallRoomRef.current = '';
+      activeCallPeerRef.current = '';
+      endingCallRef.current = '';
+      setIsInCall(false);
+      setCallToken('');
+      setCallStartedAt(null);
+      setCallElapsedSec(0);
+      setIncomingCallData(null);
+      clearLocalStream();
+    } else {
+      endCall();
+    }
+    toast.error(error.message || t('callConnectionFailed'));
   };
 
   const acceptCall = async () => {
@@ -870,7 +998,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
     try {
       if ((call.mode || 'video') === 'video' && navigator?.mediaDevices?.getUserMedia) {
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
           setLocalStream(stream);
         } catch (err) {
           console.warn('Camera permission not granted for accept:', err);
@@ -887,18 +1015,13 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
       }
       activeCallRoomRef.current = call.roomId;
       activeCallPeerRef.current = call.fromId;
-      sendCallSignal({
-        type: 'call_answered',
-        room_id: call.roomId,
-        from: profileChatUserId,
-        target_id: call.fromId
-      });
+      endingCallRef.current = '';
+      pendingAnswerRef.current = call;
       setCallToken(res.data.token);
       setIsInCall(true);
-      setCallStartedAt(Date.now());
+      setCallStartedAt(null);
       setIncomingCallData(null);
       stopRingtone();
-      appendSystemMessage('Call connected', 'call_connected');
       await ensureAudioPlayback();
     } catch (err) {
       activeCallRoomRef.current = '';
@@ -990,7 +1113,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
 
     if (type === 'call_answered') {
       const pending = outgoingCallRef.current;
-      if (!pending || pending.roomId !== signalRoomId) return;
+      if (!pending || pending.roomId !== signalRoomId || senderId !== pending.targetId) return;
       clearCallTimeout();
       outgoingCallRef.current = null;
       setOutgoingCallData(null);
@@ -1007,7 +1130,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
 
     if (type === 'call_rejected' || type === 'call_cancelled') {
       const pending = outgoingCallRef.current;
-      if (pending?.roomId === signalRoomId) {
+      if (pending?.roomId === signalRoomId && senderId === pending.targetId) {
         clearCallTimeout();
         outgoingCallRef.current = null;
         setOutgoingCallData(null);
@@ -1018,15 +1141,14 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
           toast.error(incoming.reason === 'busy' ? t('coreUiPersonAlreadyOnCall') : t('callRejected'));
         }
       }
-      if (incomingCallData?.roomId === signalRoomId) {
+      if (incomingCallData?.roomId === signalRoomId && senderId === incomingCallData.fromId) {
         setIncomingCallData(null);
         stopRingtone();
       }
       return;
     }
 
-    if (type === 'call_ended' && activeCallRoomRef.current === signalRoomId) {
-      appendSystemMessage('Call ended', 'call_ended', { mode: callMode });
+    if (type === 'call_ended' && activeCallRoomRef.current === signalRoomId && senderId === activeCallPeerRef.current) {
       activeCallRoomRef.current = '';
       activeCallPeerRef.current = '';
       setIsInCall(false);
@@ -1210,8 +1332,18 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
       sender: 'model',
       text: textToSend,
       media: attachedMedia,
+      status: 'sending',
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }]);
+    const ackTimeout = window.setTimeout(() => {
+      messageAckTimeoutsRef.current.delete(uniqueMsgId);
+      setMessages((previous) => previous.map((message) =>
+        message.id === uniqueMsgId && message.status === 'sending'
+          ? { ...message, status: 'failed' }
+          : message));
+      toast.error(t('sendMessageFailed'));
+    }, 12000);
+    messageAckTimeoutsRef.current.set(uniqueMsgId, ackTimeout);
     
     if (overrideText === null) setInputText('');
     setAttachedMedia(null);
@@ -1381,15 +1513,21 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
             serverUrl={LIVEKIT_URL}
             token={callToken}
             connect={true}
-            audio={true}
+            audio={false}
             video={callMode === 'video'}
+            options={LIVEKIT_ROOM_OPTIONS}
+            connectOptions={LIVEKIT_CONNECT_OPTIONS}
+            onConnected={handleLiveKitConnected}
+            onError={handleLiveKitError}
             className="flex-1 flex flex-col"
           >
             <RoomAudioRenderer />
-            <AutoPublishMic />
+            <ModelCallMicPublisher micEnabled={micEnabled} setMicEnabled={setMicEnabled} setMicLevel={setMicLevel} />
             <InboxCallStage activeChat={chatData} callMode={callMode} callElapsedSec={callElapsedSec} localStream={localStream} micEnabled={micEnabled} micLevel={micLevel} />
             <div className="p-6 pb-10 flex items-center justify-center gap-4 bg-zinc-950 border-t-2 border-zinc-800">
-              <TrackToggle source={Track.Source.Microphone} className="p-4 bg-black border-2 border-zinc-700 text-white" />
+              <button type="button" aria-label={t('toggleMicrophone')} aria-pressed={micEnabled} onClick={() => setMicEnabled(!micEnabled)} className={`p-4 border-2 text-white ${micEnabled ? 'bg-black border-zinc-700' : 'bg-red-950 border-red-500'}`}>
+                {micEnabled ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
+              </button>
               {callMode === 'video' && <TrackToggle source={Track.Source.Camera} className="p-4 bg-black border-2 border-zinc-700 text-white" />}
               <button onClick={endCall} className="px-6 py-3 bg-red-600 border-2 border-red-500 text-black font-black uppercase text-xs flex items-center gap-2">
                 <PhoneOff className="w-4 h-4" /> End Call
@@ -1437,6 +1575,12 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
                       )}
                       {msg.text && <div className="whitespace-pre-wrap break-words">{msg.text}</div>}
                     </div>
+                    {isModel && msg.status === 'failed' && (
+                      <span className="mt-1 text-[10px] text-red-400" role="status">{t('sendMessageFailed')}</span>
+                    )}
+                    {isModel && msg.status === 'sending' && (
+                      <span className="mt-1 text-[10px] text-zinc-500" role="status">{t('connecting')}</span>
+                    )}
                     {!isSystem && (
                       <button
                         onClick={() => handlePinMessage(msg)}
@@ -1640,6 +1784,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
 }
 
 function InboxCallStage({ activeChat, callMode, callElapsedSec, localStream, micEnabled, micLevel }) {
+  const { t } = useI18n();
   const participants = useParticipants();
   const { localParticipant } = useLocalParticipant();
   const cameraTracks = useTracks([Track.Source.Camera], { onlySubscribed: false });
@@ -1726,7 +1871,7 @@ function InboxCallStage({ activeChat, callMode, callElapsedSec, localStream, mic
               </div>
             )}
             <div className="text-sm font-semibold z-10 px-3 py-1.5 rounded-lg bg-black/50 text-white">{activeChat?.user || activeChat?.name}</div>
-            <div className="text-xs z-10 text-zinc-400">{t('coreUiRinging')}</div>
+            <div className="text-xs z-10 text-zinc-400">{t('connecting')}</div>
           </>
         )}
       </div>

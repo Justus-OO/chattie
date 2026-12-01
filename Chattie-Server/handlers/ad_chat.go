@@ -192,6 +192,14 @@ func (h *ADChatHandler) UploadAttachment(w http.ResponseWriter, r *http.Request)
 		http.Error(w, localized(r.Context(), "ErrFailedToUploadAttachment", "Failed to upload attachment"), http.StatusInternalServerError)
 		return
 	}
+	previewURL, err := presignMediaURLWithLifetime(r.Context(), h.UploadService, uploadURL, 24*time.Hour)
+	if err != nil {
+		if deleteErr := h.UploadService.DeleteFile(uploadURL); deleteErr != nil {
+			log.Printf("[AFTERDARK CHAT] Failed to clean up attachment after signing error: %v", deleteErr)
+		}
+		http.Error(w, localized(r.Context(), "ErrCouldNotPrepareAttachmentForDisplay", "Could not prepare attachment for display"), http.StatusBadGateway)
+		return
+	}
 	asset := &models.ADAsset{
 		ID: uuid.New().String(), OwnerID: userID, StorageKey: uploadURL,
 		MimeType: mimeType, SizeBytes: size, Status: "ready",
@@ -205,10 +213,11 @@ func (h *ADChatHandler) UploadAttachment(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"media_asset_id": asset.ID,
-		"url":            asset.StorageKey,
+		"url":            previewURL,
 		"mime_type":      asset.MimeType,
 		"size_bytes":     asset.SizeBytes,
 	})
@@ -297,6 +306,14 @@ func (h *ADChatHandler) SendMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, localized(r.Context(), "ErrFailedToSaveMessage", "Failed to save message"), http.StatusInternalServerError)
 		return
 	}
+	if msg.MediaURL != "" {
+		msg.MediaURL, err = presignMediaURLWithLifetime(r.Context(), h.UploadService, msg.MediaURL, 24*time.Hour)
+		if err != nil {
+			log.Printf("[AFTERDARK CHAT] Message %s was saved but its media URL could not be signed: %v", msg.ID, err)
+			http.Error(w, localized(r.Context(), "ErrCouldNotPrepareAttachmentForDisplay", "Could not prepare attachment for display"), http.StatusBadGateway)
+			return
+		}
+	}
 
 	recipientID, err := h.Repo.GetOtherParticipant(r.Context(), convID, userID)
 	if err != nil {
@@ -328,6 +345,7 @@ func (h *ADChatHandler) SendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(msg)
 }
@@ -364,7 +382,19 @@ func (h *ADChatHandler) GetMessages(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, localized(r.Context(), "ErrFailedToFetchMessages", "Failed to fetch messages"), http.StatusInternalServerError)
 		return
 	}
+	for i := range messages {
+		if messages[i].MediaURL == "" {
+			continue
+		}
+		messages[i].MediaURL, err = presignMediaURLWithLifetime(r.Context(), h.UploadService, messages[i].MediaURL, 24*time.Hour)
+		if err != nil {
+			log.Printf("[AFTERDARK CHAT] Could not sign media for conversation %s message %s: %v", convID, messages[i].ID, err)
+			http.Error(w, localized(r.Context(), "ErrCouldNotLoadMessageAttachment", "Could not load message attachment"), http.StatusBadGateway)
+			return
+		}
+	}
 
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(messages)
 }

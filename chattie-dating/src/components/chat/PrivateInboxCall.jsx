@@ -9,14 +9,18 @@ import {
   useTracks,
   VideoTrack,
 } from '@livekit/components-react';
-import { PhoneOff } from 'lucide-react';
+import { Mic, MicOff, PhoneOff } from 'lucide-react';
 import { toast } from 'sonner';
 import { useI18n } from '../../i18n';
 import { LIVEKIT_URL } from '../../config/backend';
+import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
 
-function AutoPublishMic({ micGain, setMicEnabled, setMicLevel }) {
+function AutoPublishMic({ micGain, micEnabled, setMicEnabled, setMicLevel }) {
   const { localParticipant } = useLocalParticipant();
+  const { t } = useI18n();
   const publishedRef = useRef(null);
+  const readyRef = useRef(false);
+  const micEnabledRef = useRef(micEnabled);
   const srcStreamRef = useRef(null);
   const analyserRef = useRef(null);
   const gainNodeRef = useRef(null);
@@ -25,6 +29,21 @@ function AutoPublishMic({ micGain, setMicEnabled, setMicLevel }) {
   useEffect(() => {
     micGainRef.current = micGain;
   }, [micGain]);
+
+  useEffect(() => {
+    micEnabledRef.current = micEnabled;
+    if (!readyRef.current) return;
+    const track = publishedRef.current?.localAudioTrack?.mediaStreamTrack;
+    if (track) {
+      track.enabled = micEnabled;
+    } else if (localParticipant?.setMicrophoneEnabled) {
+      localParticipant.setMicrophoneEnabled(micEnabled).catch((error) => {
+        console.error('Could not update the private call microphone:', error);
+        toast.error(t('microphonePermissionFailed'));
+      });
+    }
+    if (!micEnabled) setMicLevel(0);
+  }, [localParticipant, micEnabled, setMicLevel, t]);
 
   useEffect(() => {
     if (!localParticipant) return undefined;
@@ -78,6 +97,7 @@ function AutoPublishMic({ micGain, setMicEnabled, setMicLevel }) {
               return;
             }
             publishedRef.current = { publication, localAudioTrack };
+            readyRef.current = true;
             setMicEnabled(true);
             return;
           } catch (error) {
@@ -87,6 +107,7 @@ function AutoPublishMic({ micGain, setMicEnabled, setMicLevel }) {
 
         if (localParticipant.setMicrophoneEnabled) {
           await localParticipant.setMicrophoneEnabled(true);
+          readyRef.current = true;
           setMicEnabled(true);
         }
       } catch (error) {
@@ -102,6 +123,7 @@ function AutoPublishMic({ micGain, setMicEnabled, setMicLevel }) {
 
     return () => {
       mounted = false;
+      readyRef.current = false;
       if (publishedRef.current) {
         localParticipant.unpublishTrack(publishedRef.current.localAudioTrack).catch((error) => {
           console.warn('Could not unpublish the private call microphone:', error);
@@ -123,7 +145,7 @@ function AutoPublishMic({ micGain, setMicEnabled, setMicLevel }) {
       setMicEnabled(false);
       setMicLevel(0);
     };
-  }, [localParticipant, setMicEnabled, setMicLevel]);
+  }, [localParticipant, setMicEnabled, setMicLevel, t]);
 
   useEffect(() => {
     if (gainNodeRef.current) gainNodeRef.current.gain.value = micGain;
@@ -142,7 +164,7 @@ function InboxCallStage({ activeChat, callMode, callElapsedSec, micEnabled, micL
   const localCameraTrack = cameraTracks.find((track) => track.participant.identity === localParticipant?.identity);
   const remoteCameraTrack = cameraTracks.find((track) => track.participant.identity !== localParticipant?.identity);
   const connectedCount = remoteParticipants.length + 1;
-  const microphoneEnabled = localParticipant?.isMicrophoneEnabled ?? micEnabled;
+  const microphoneEnabled = micEnabled;
 
   return (
     <div className="flex min-h-0 flex-1 grid-cols-1 grid w-full items-center justify-center gap-3 p-2 sm:gap-4 sm:p-3 md:grid-cols-2 lg:p-4">
@@ -215,7 +237,7 @@ function InboxCallStage({ activeChat, callMode, callElapsedSec, micEnabled, micL
               </div>
             )}
             <div className="text-[10px] font-black uppercase tracking-widest z-10 px-3 py-1.5 bg-black/70 text-white">{activeChat?.name}</div>
-            <div className="text-xs z-10 text-yellow-400">{t('ringing')}</div>
+            <div className="text-xs z-10 text-yellow-400">{t('connecting')}</div>
           </>
         )}
       </div>
@@ -242,6 +264,7 @@ export default function PrivateInboxCall({
   setMicLevel,
   endCall,
   onConnected,
+  onError,
 }) {
   const { t } = useI18n();
 
@@ -253,19 +276,19 @@ export default function PrivateInboxCall({
         connect={true}
         audio={false}
         video={callMode === 'video'}
+        options={LIVEKIT_ROOM_OPTIONS}
+        connectOptions={LIVEKIT_CONNECT_OPTIONS}
         onConnected={onConnected}
-        onError={(error) => {
-          console.error('Private LiveKit call failed:', error);
-          toast.error(error.message || t('callConnectionFailed'));
-          endCall();
-        }}
+        onError={onError}
         className="flex-1 flex flex-col"
       >
         <RoomAudioRenderer />
-        <AutoPublishMic micGain={micGain} setMicEnabled={setMicEnabled} setMicLevel={setMicLevel} />
+        <AutoPublishMic micGain={micGain} micEnabled={micEnabled} setMicEnabled={setMicEnabled} setMicLevel={setMicLevel} />
         <InboxCallStage activeChat={activeChat} callMode={callMode} callElapsedSec={callElapsedSec} micEnabled={micEnabled} micLevel={micLevel} />
         <div className="flex flex-wrap items-center justify-center gap-3 border-t-2 border-zinc-800 bg-black px-4 py-5 shrink-0 relative">
-          <TrackToggle source={Track.Source.Microphone} aria-label={t('toggleMicrophone')} className="w-12 h-12 border-2 border-zinc-700 bg-zinc-950 flex items-center justify-center text-white hover:border-white" />
+          <button type="button" aria-label={t('toggleMicrophone')} aria-pressed={micEnabled} onClick={() => setMicEnabled(!micEnabled)} className={`w-12 h-12 border-2 flex items-center justify-center text-white hover:border-white ${micEnabled ? 'border-zinc-700 bg-zinc-950' : 'border-red-500 bg-red-950'}`}>
+            {micEnabled ? <Mic className="h-5 w-5" /> : <MicOff className="h-5 w-5" />}
+          </button>
           {callMode === 'video' && <TrackToggle source={Track.Source.Camera} aria-label={t('toggleCamera')} className="w-12 h-12 border-2 border-zinc-700 bg-zinc-950 flex items-center justify-center text-white hover:border-white" />}
           <div className="flex items-center gap-2">
             <label className="text-[10px] text-zinc-400">{t('microphoneGain')}</label>

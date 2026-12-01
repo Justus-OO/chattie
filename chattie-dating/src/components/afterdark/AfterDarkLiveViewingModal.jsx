@@ -12,6 +12,7 @@ import { ConnectionState, DisconnectReason, RoomEvent, Track } from 'livekit-cli
 import { afterDarkService } from '../../api/afterdark.service';
 import { useI18n } from '../../i18n';
 import { LIVEKIT_URL } from '../../config/backend';
+import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
 
 // Inner component that renders tracks once connected to LiveKit
 function LiveKitRenderer({ creator, isMuted, onConnectionStateChanged, onViewerCountChanged }) {
@@ -653,8 +654,8 @@ export default function LiveViewer({
           serverUrl={LIVEKIT_URL}
           token={liveKitToken}
           connect={!!liveKitToken}
-          options={{ adaptiveStream: true, dynacast: true }}
-          connectOptions={{ maxRetries: 5 }}
+          options={LIVEKIT_ROOM_OPTIONS}
+          connectOptions={LIVEKIT_CONNECT_OPTIONS}
           onConnected={handleConnected}
           onDisconnected={handleDisconnected}
           onError={error => {

@@ -92,8 +92,12 @@ export default function PrivateInbox() {
   const callTimeoutRef = useRef(null);
   const outgoingCallRef = useRef(null);
   const incomingCallRef = useRef(null);
+  const pendingAnswerRef = useRef(null);
+  const endingCallRef = useRef('');
+  const callConnectedRef = useRef(false);
   const isInCallRef = useRef(false);
   const callRoomRef = useRef('');
+  const activeCallPeerRef = useRef('');
   const notificationReconnectAttempts = useRef(0);
   const notificationIntentionalClose = useRef(false);
 
@@ -118,6 +122,7 @@ export default function PrivateInbox() {
   const [isLoadingVault, setIsLoadingVault] = useState(false);
   
   const socketRef = useRef(null);
+  const pendingMessageTimeoutsRef = useRef(new Map());
   const messagesEndRef = useRef(null);
   const messageRefs = useRef(new Map());
   const socketMetaRef = useRef({ reconnectAttempts: 0, manuallyClosed: false, reconnectTimer: null });
@@ -140,6 +145,12 @@ export default function PrivateInbox() {
   incomingCallRef.current = incomingCallData;
   isInCallRef.current = isInCall;
   callRoomRef.current = callRoomId;
+  activeCallPeerRef.current = activeCallPeerId;
+
+  useEffect(() => () => {
+    pendingMessageTimeoutsRef.current.forEach((timeout) => window.clearTimeout(timeout));
+    pendingMessageTimeoutsRef.current.clear();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -215,12 +226,13 @@ export default function PrivateInbox() {
   };
 
   const appendCallEventMessage = (message) => {
-    const partnerId = message.sender_id === currentUserRef.current?.id
+    const isFromCurrentUser = String(message.sender_id || '') === String(currentUserRef.current?.id || '');
+    const partnerId = isFromCurrentUser
       ? message.recipient_id
       : message.sender_id;
     const chatMessage = {
       id: message.id,
-      sender: message.sender_id === currentUserRef.current?.id ? 'me' : 'partner',
+      sender: isFromCurrentUser ? 'me' : 'partner',
       text: message.content || message.text || '',
       messageKind: message.message_kind || 'call_event',
       callMode: message.call_mode || 'audio',
@@ -228,7 +240,7 @@ export default function PrivateInbox() {
       time: formatChatTimestamp(message.created_at || Date.now())
     };
 
-    if (activeChatRef.current?.id === partnerId) {
+    if (String(activeChatRef.current?.id || '') === String(partnerId || '')) {
       setMessages((previous) => previous.some((item) => item.id === chatMessage.id)
         ? previous
         : [...previous, chatMessage]);
@@ -306,7 +318,8 @@ export default function PrivateInbox() {
 
   const handleCallAnswered = (incoming) => {
     const pending = outgoingCallRef.current;
-    if (!pending || pending.roomId !== incoming.room_id) return;
+    const senderId = incoming.sender_id || incoming.from;
+    if (!pending || pending.roomId !== incoming.room_id || senderId !== pending.targetId) return;
     clearCallTimeout();
     outgoingCallRef.current = null;
     setOutgoingCallData(null);
@@ -316,17 +329,6 @@ export default function PrivateInbox() {
     setActiveCallPeerId(pending.targetId);
     setIsInCall(true);
     setCallStartedAt(Date.now());
-    try {
-      localStorage.setItem('chattie.activeCall', JSON.stringify({
-        chatId: pending.targetId,
-        roomId: pending.roomId,
-        token: pending.token,
-        mode: pending.mode,
-        startedAt: Date.now()
-      }));
-    } catch (error) {
-      console.warn('Could not persist active call state:', error);
-    }
     recordCallEvent(pending.targetId, 'connected', pending.mode)
       .catch((error) => {
         console.error('Could not save call history:', error);
@@ -337,7 +339,8 @@ export default function PrivateInbox() {
 
   const handleCallRejected = (incoming) => {
     const pending = outgoingCallRef.current;
-    if (!pending || pending.roomId !== incoming.room_id) return;
+    const senderId = incoming.sender_id || incoming.from;
+    if (!pending || pending.roomId !== incoming.room_id || senderId !== pending.targetId) return;
     clearCallTimeout();
     outgoingCallRef.current = null;
     setOutgoingCallData(null);
@@ -353,15 +356,18 @@ export default function PrivateInbox() {
   };
 
   const finishCallFromSignal = (incoming) => {
-    if (callRoomRef.current && incoming.room_id !== callRoomRef.current) return;
+    const senderId = incoming.sender_id || incoming.from;
+    if (!callRoomRef.current || incoming.room_id !== callRoomRef.current ||
+      senderId !== activeCallPeerRef.current) return;
+    pendingAnswerRef.current = null;
+    callConnectedRef.current = false;
+    endingCallRef.current = '';
     setIsInCall(false);
     setCallToken('');
     setCallStartedAt(null);
     setCallElapsedSec(0);
     setCallRoomId('');
-    try { localStorage.removeItem('chattie.activeCall'); } catch (error) {
-      console.warn('Could not clear active call state:', error);
-    }
+    setActiveCallPeerId('');
   };
 
   const handleCallSignal = (incoming) => {
@@ -374,7 +380,8 @@ export default function PrivateInbox() {
     } else if (incoming.type === 'call_ended') {
       finishCallFromSignal(incoming);
     } else if (incoming.type === 'call_cancelled') {
-      if (incomingCallRef.current?.roomId === incoming.room_id) {
+      if (incomingCallRef.current?.roomId === incoming.room_id &&
+        (incoming.sender_id || incoming.from) === incomingCallRef.current.fromId) {
         setIncomingCallData(null);
         lastIncomingCallRef.current = null;
         stopRingtone();
@@ -606,9 +613,35 @@ export default function PrivateInbox() {
                 return;
               }
 
+              if (incoming.type === 'error') {
+                const pendingTimeout = pendingMessageTimeoutsRef.current.get(incoming.client_message_id);
+                if (pendingTimeout) {
+                  window.clearTimeout(pendingTimeout);
+                  pendingMessageTimeoutsRef.current.delete(incoming.client_message_id);
+                }
+                if (incoming.client_message_id) {
+                  setMessages((previous) => previous.map((message) =>
+                    message.id === incoming.client_message_id
+                      ? { ...message, status: 'failed' }
+                      : message));
+                }
+                toast.error(incoming.reason || t('sendMessageFailed'));
+                return;
+              }
+
               if (incoming.type === 'chat' && incoming.message_kind === 'call_event') {
                 appendCallEventMessage(incoming);
                 return;
+              }
+              if (incoming.type === 'chat' &&
+                !String(incoming.content || incoming.text || '').trim() &&
+                !String(incoming.media || incoming.media_url || '').trim()) return;
+              if (incoming.client_message_id) {
+                const pendingTimeout = pendingMessageTimeoutsRef.current.get(incoming.client_message_id);
+                if (pendingTimeout) {
+                  window.clearTimeout(pendingTimeout);
+                  pendingMessageTimeoutsRef.current.delete(incoming.client_message_id);
+                }
               }
               if (incoming.type === 'pin_update') {
                 applyPinUpdate(incoming);
@@ -617,7 +650,7 @@ export default function PrivateInbox() {
 
               const newMsg = {
                 id: incoming.id || Date.now().toString(),
-                sender: incoming.sender_id === activeChatRef.current?.id ? 'partner' : 'me',
+                sender: String(incoming.sender_id || '') === String(activeChatRef.current?.id) ? 'partner' : 'me',
                 text: incoming.content || incoming.text || '',
                 media: normalizeMediaUrl(incoming.media) || null,
                 nsfw: incoming.nsfw || incoming.is_flagged || incoming.flagged || false,
@@ -626,7 +659,7 @@ export default function PrivateInbox() {
                 isAIGenerated: Boolean(incoming.is_ai_generated),
                 messageKind: incoming.message_kind || 'chat',
                 callMode: incoming.call_mode || '',
-                status: incoming.sender_id === activeChatRef.current?.id ? 'delivered' : 'sent',
+                status: 'delivered',
                 time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
               };
               setMessages(prev => {
@@ -640,7 +673,8 @@ export default function PrivateInbox() {
                   return next;
                 }
                 const next = [...prev, newMsg];
-                if (activeChatRef.current?.type === 'dm' && incoming.sender_id === activeChatRef.current?.id) {
+                if (activeChatRef.current?.type === 'dm' &&
+                  String(incoming.sender_id || '') === String(activeChatRef.current?.id)) {
                   setTimeout(() => {
                     if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
                       try { socketRef.current.send(JSON.stringify({ type: 'read_receipt', target_id: activeChatRef.current.id })); } catch (e) {}
@@ -676,9 +710,13 @@ export default function PrivateInbox() {
     const loadChatHistoryAndConnect = async () => {
       try {
         const history = await chatService.getChatHistory(activeChat.id, activeChat.type || 'dm');
-        const formatted = (Array.isArray(history) ? history : []).map(msg => ({
+        const formatted = (Array.isArray(history) ? history : [])
+          .filter((msg) => (msg.message_kind || msg.messageKind) === 'call_event' ||
+            String(msg.content || msg.text || '').trim() ||
+            String(msg.media || msg.media_url || '').trim())
+          .map(msg => ({
           id: msg.id || Math.random().toString(),
-          sender: (msg.sender_id === activeChat.id || msg.sender === 'partner') ? 'partner' : 'me',
+          sender: (String(msg.sender_id || '') === String(activeChat.id) || msg.sender === 'partner') ? 'partner' : 'me',
           text: msg.content || msg.text || '',
           media: msg.media || null,
           nsfw: msg.nsfw || msg.is_flagged || msg.isFlagged || false,
@@ -818,19 +856,13 @@ export default function PrivateInbox() {
     };
   }, [appToken, currentUser?.id, t]);
 
-  // Rehydrate persisted active call on mount
+  // A LiveKit room cannot be resumed from a saved token after a page reload.
   useEffect(() => {
     try {
-      const raw = localStorage.getItem('chattie.activeCall');
-      if (!raw) return;
-      const obj = JSON.parse(raw);
-      if (obj && obj.token) {
-        setCallToken(obj.token);
-        setIsInCall(true);
-        setCallMode(obj.mode || 'video');
-        setCallStartedAt(obj.startedAt || Date.now());
-      }
-    } catch (e) {}
+      localStorage.removeItem('chattie.activeCall');
+    } catch (error) {
+      console.warn('Could not clear stale call state:', error);
+    }
   }, []);
 
   useEffect(() => {
@@ -873,6 +905,9 @@ export default function PrivateInbox() {
   // ============================================================================
   const startCall = async (mode = 'video') => {
     if (!activeChat?.id || isInCall || outgoingCallData) return;
+    endingCallRef.current = '';
+    pendingAnswerRef.current = null;
+    callConnectedRef.current = false;
     setCallMode(mode);
     setIsConnectingCall(true);
     try {
@@ -934,7 +969,21 @@ export default function PrivateInbox() {
     const peerId = activeCallPeerId || activeChatRef.current?.id;
     const mode = callMode;
     const roomId = callRoomRef.current;
-    if (peerId) {
+    if (!roomId || endingCallRef.current === roomId) return;
+    endingCallRef.current = roomId;
+    const pendingAnswer = pendingAnswerRef.current;
+    pendingAnswerRef.current = null;
+    callConnectedRef.current = false;
+    if (pendingAnswer) {
+      try {
+        sendCallSignal('call_rejected', pendingAnswer.fromId, {
+          room_id: roomId,
+          reason: 'connection_failed'
+        });
+      } catch (error) {
+        console.warn('Could not notify the caller that the connection was cancelled:', error);
+      }
+    } else if (peerId) {
       recordCallEvent(peerId, 'ended', mode).catch((error) => {
         console.error('Could not save ended call history:', error);
         toast.error(t('endedCallHistoryFailed'));
@@ -954,7 +1003,6 @@ export default function PrivateInbox() {
     setCallElapsedSec(0);
     setCallRoomId('');
     setActiveCallPeerId('');
-    try { localStorage.removeItem('chattie.activeCall'); } catch (e) {}
   };
 
   const acceptCall = async () => {
@@ -971,23 +1019,14 @@ export default function PrivateInbox() {
       if (!res?.data?.token || res.data.room_id !== incoming.roomId) {
         throw new Error('The caller token did not match the requested room');
       }
-      sendCallSignal('call_answered', incoming.fromId, { room_id: incoming.roomId });
+      endingCallRef.current = '';
+      callConnectedRef.current = false;
+      pendingAnswerRef.current = incoming;
       setCallToken(res.data.token);
       setIsInCall(true);
-      setCallStartedAt(Date.now());
+      setCallStartedAt(null);
       setCallRoomId(incoming.roomId);
       setActiveCallPeerId(incoming.fromId);
-      try {
-        localStorage.setItem('chattie.activeCall', JSON.stringify({
-          chatId: incoming.fromId,
-          roomId: incoming.roomId,
-          token: res.data.token,
-          mode,
-          startedAt: Date.now()
-        }));
-      } catch (error) {
-        console.warn('Could not persist active call state:', error);
-      }
       stopRingtone();
       setIncomingCallData(null);
       lastIncomingCallRef.current = null;
@@ -1000,13 +1039,60 @@ export default function PrivateInbox() {
     }
   };
 
+  const handleCallConnected = () => {
+    if (callConnectedRef.current) return;
+    const pending = pendingAnswerRef.current;
+    if (pending) {
+      try {
+        sendCallSignal('call_answered', pending.fromId, { room_id: pending.roomId });
+      } catch (error) {
+        console.error('Could not confirm the connected call:', error);
+        toast.error(t('callConnectionFailed'));
+        endCall();
+        return;
+      }
+      pendingAnswerRef.current = null;
+    }
+    callConnectedRef.current = true;
+    setCallStartedAt((startedAt) => startedAt || Date.now());
+    toast.success(t('callConnected', { type: t(callMode === 'video' ? 'video' : 'audio') }));
+  };
+
+  const handleCallConnectionError = (error) => {
+    console.error('Private LiveKit call failed:', error);
+    if (pendingAnswerRef.current) {
+      const pending = pendingAnswerRef.current;
+      pendingAnswerRef.current = null;
+      try {
+        sendCallSignal('call_rejected', pending.fromId, {
+          room_id: pending.roomId,
+          reason: 'connection_failed'
+        });
+      } catch (signalError) {
+        console.warn('Could not notify the caller about the failed connection:', signalError);
+      }
+      endingCallRef.current = '';
+      callConnectedRef.current = false;
+      setIsInCall(false);
+      setCallToken('');
+      setCallStartedAt(null);
+      setCallElapsedSec(0);
+      setCallRoomId('');
+      setActiveCallPeerId('');
+    } else {
+      endCall();
+    }
+    toast.error(error.message || t('callConnectionFailed'));
+  };
+
   const rejectCall = (reason = 'rejected') => {
     const incoming = incomingCallRef.current;
     if (!incoming) return;
-    recordCallEvent(incoming.fromId, reason === 'rejected' ? 'declined' : 'missed', incoming.mode || 'audio')
+    const event = reason === 'rejected' ? 'declined' : 'missed';
+    recordCallEvent(incoming.fromId, event, incoming.mode || 'audio')
       .catch((error) => {
         console.error('Could not save declined call history:', error);
-        toast.error(t('declinedCallHistoryFailed'));
+        toast.error(event === 'declined' ? t('declinedCallHistoryFailed') : t('missedCallHistoryFailed'));
       });
     try {
       sendCallSignal('call_rejected', incoming.fromId, {
@@ -1017,10 +1103,6 @@ export default function PrivateInbox() {
       console.error('Could not notify the caller that the call was declined:', error);
       toast.error(t('declineNoticeFailed'));
     }
-    recordCallEvent(incoming.fromId, 'missed', incoming.mode || 'audio').catch((error) => {
-      console.error('Could not save missed call history:', error);
-      toast.error(t('missedCallHistoryFailed'));
-    });
     setIncomingCallData(null);
     lastIncomingCallRef.current = null;
     stopRingtone();
@@ -1170,7 +1252,7 @@ export default function PrivateInbox() {
       sender: 'me',
       text: textToSend,
       media: attachedMedia,
-      status: 'sent',
+      status: 'sending',
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
     setMessages(prev => [...prev, newMsg]);
@@ -1194,6 +1276,15 @@ export default function PrivateInbox() {
 
       try {
         socketRef.current.send(JSON.stringify(payload));
+        const ackTimeout = window.setTimeout(() => {
+          pendingMessageTimeoutsRef.current.delete(localMessageId);
+          setMessages((previous) => previous.map((message) =>
+            message.id === localMessageId && message.status === 'sending'
+              ? { ...message, status: 'failed' }
+              : message));
+          toast.error(t('sendMessageFailed'));
+        }, 12000);
+        pendingMessageTimeoutsRef.current.set(localMessageId, ackTimeout);
       } catch (err) {
         throw err;
       }
@@ -1201,13 +1292,20 @@ export default function PrivateInbox() {
 
     try {
       await sendPayload();
-      setMessages(prev => prev.map(msg => msg.id === localMessageId ? { ...msg, status: 'delivered' } : msg));
       if (overrideText === null) setInputText('');
       setAttachedMedia(null);
       setAttachedFile(null);
       setShowEmojiPicker(false);
       setReplyingTo(null);
     } catch (err) {
+      const pendingTimeout = pendingMessageTimeoutsRef.current.get(localMessageId);
+      if (pendingTimeout) {
+        window.clearTimeout(pendingTimeout);
+        pendingMessageTimeoutsRef.current.delete(localMessageId);
+      }
+      setMessages((previous) => previous.map((message) => message.id === localMessageId
+        ? { ...message, status: 'failed' }
+        : message));
       toast.error(t('sendMessageFailed'));
     } finally {
       setIsSending(false);
@@ -1708,7 +1806,8 @@ export default function PrivateInbox() {
                   micLevel={micLevel}
                   setMicLevel={setMicLevel}
                   endCall={endCall}
-                  onConnected={() => toast.success(t('callConnected', { type: t(callMode === 'video' ? 'video' : 'audio') }))}
+                  onConnected={handleCallConnected}
+                  onError={handleCallConnectionError}
                 />
               </Suspense>
             )}
@@ -1833,9 +1932,13 @@ export default function PrivateInbox() {
                             <span className="text-[10px] font-medium px-1 flex items-center gap-1 text-zinc-600">
                               {msg.time}
                               {isModel && (
-                                msg.status === 'sent'
-                                  ? <Check className="w-3 h-3 text-zinc-400" />
-                                  : <CheckCheck className={`w-3 h-3 ${msg.status === 'read' ? 'text-green-400' : 'text-zinc-500'}`} />
+                                msg.status === 'failed'
+                                  ? <X className="w-3 h-3 text-red-500" aria-label={t('sendMessageFailed')} />
+                                  : msg.status === 'sending'
+                                    ? <Loader2 className="w-3 h-3 animate-spin text-zinc-400" aria-label={t('connecting')} />
+                                    : msg.status === 'sent'
+                                      ? <Check className="w-3 h-3 text-zinc-400" />
+                                      : <CheckCheck className={`w-3 h-3 ${msg.status === 'read' ? 'text-green-400' : 'text-zinc-500'}`} />
                               )}
                             </span>
                             {!isSystem && (

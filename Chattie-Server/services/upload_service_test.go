@@ -1,10 +1,101 @@
 package services
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
+
+func TestSaveFileUploadsToS3CompatibleBucket(t *testing.T) {
+	type uploadedObject struct {
+		method      string
+		path        string
+		contentType string
+		body        []byte
+	}
+	received := make(chan uploadedObject, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("failed to read uploaded object: %v", err)
+		}
+		received <- uploadedObject{
+			method:      r.Method,
+			path:        r.URL.Path,
+			contentType: r.Header.Get("Content-Type"),
+			body:        body,
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := s3.NewFromConfig(aws.Config{
+		Region:      "us-east-1",
+		Credentials: credentials.NewStaticCredentialsProvider("test-key", "test-secret", ""),
+	}, func(options *s3.Options) {
+		options.BaseEndpoint = aws.String(server.URL)
+		options.UsePathStyle = true
+	})
+	storage := &UploadService{
+		Client:    client,
+		Bucket:    "private-bucket",
+		PublicURL: "https://download.example.test/private-bucket",
+	}
+	image := []byte("GIF89a\x01\x00\x01\x00")
+	file, err := os.CreateTemp(t.TempDir(), "avatar-*.gif")
+	if err != nil {
+		t.Fatalf("failed to create test upload: %v", err)
+	}
+	defer file.Close()
+	if _, err := file.Write(image); err != nil {
+		t.Fatalf("failed to write test upload: %v", err)
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		t.Fatalf("failed to rewind test upload: %v", err)
+	}
+
+	fileHeader := &multipart.FileHeader{Filename: "avatar.gif", Size: int64(len(image))}
+	storageURL, size, err := storage.SaveFile(file, fileHeader, "profiles")
+	if err != nil {
+		t.Fatalf("SaveFile returned an error: %v", err)
+	}
+	if size != int64(len(image)) {
+		t.Fatalf("expected uploaded size %d, got %d", len(image), size)
+	}
+	if !strings.HasPrefix(storageURL, storage.PublicURL+"/profiles/") {
+		t.Fatalf("unexpected canonical storage URL: %s", storageURL)
+	}
+
+	select {
+	case uploaded := <-received:
+		if uploaded.method != http.MethodPut {
+			t.Fatalf("expected PUT, got %s", uploaded.method)
+		}
+		if !strings.HasPrefix(uploaded.path, "/private-bucket/profiles/") {
+			t.Fatalf("unexpected S3 object path: %s", uploaded.path)
+		}
+		if uploaded.contentType != "image/gif" {
+			t.Fatalf("expected detected image/gif content type, got %s", uploaded.contentType)
+		}
+		if !bytes.Equal(uploaded.body, image) {
+			t.Fatal("uploaded object body did not match the source file")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("S3-compatible endpoint did not receive the uploaded object")
+	}
+}
 
 func TestReadURLReturnsCanonicalURLForPublicBucket(t *testing.T) {
 	storage := &UploadService{PublicBucket: true}
@@ -32,6 +123,36 @@ func TestReadURLDoesNotExposePrivateURLWithoutPresigning(t *testing.T) {
 	}
 	if got == rawURL {
 		t.Fatal("private bucket returned the canonical URL without signing")
+	}
+}
+
+func TestReadURLPresignsPrivateBucketFile(t *testing.T) {
+	client := s3.NewFromConfig(aws.Config{
+		Region:      "us-east-1",
+		Credentials: credentials.NewStaticCredentialsProvider("test-key", "test-secret", ""),
+	}, func(options *s3.Options) {
+		options.BaseEndpoint = aws.String("https://s3.example.test")
+		options.UsePathStyle = true
+	})
+	storage := &UploadService{
+		Client:    client,
+		Bucket:    "private-bucket",
+		PublicURL: "https://download.example.test/private-bucket",
+	}
+
+	got, err := storage.ReadURL(context.Background(), storage.PublicURL+"/chat/photo.jpg", 5*time.Minute)
+	if err != nil {
+		t.Fatalf("ReadURL returned an error: %v", err)
+	}
+	parsed, err := url.Parse(got)
+	if err != nil {
+		t.Fatalf("ReadURL returned an invalid URL: %v", err)
+	}
+	if parsed.Host != "s3.example.test" || parsed.Path != "/private-bucket/chat/photo.jpg" {
+		t.Fatalf("unexpected presigned object URL: %s", got)
+	}
+	if !strings.Contains(parsed.RawQuery, "X-Amz-Signature=") || parsed.Query().Get("X-Amz-Expires") != "300" {
+		t.Fatalf("expected a signed URL with a 5-minute expiry, got %s", got)
 	}
 }
 

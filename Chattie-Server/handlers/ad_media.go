@@ -122,6 +122,14 @@ func (h *ADMediaHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		writeADMediaError(w, http.StatusInternalServerError, "Media upload failed. Check server logs if the problem persists.", requestID)
 		return
 	}
+	previewURL, err := presignMediaURL(r.Context(), h.UploadService, uploadURL)
+	if err != nil {
+		if deleteErr := h.UploadService.DeleteFile(uploadURL); deleteErr != nil {
+			log.Printf("[AFTERDARK MEDIA] Upload cleanup failed after signing error request=%s: %v", requestID, deleteErr)
+		}
+		writeADMediaError(w, http.StatusBadGateway, "Could not prepare uploaded media for display.", requestID)
+		return
+	}
 
 	// 2. Save Asset to DB (Cleaned up formatting to remove hidden invisible spaces)
 	asset := &models.ADAsset{
@@ -156,10 +164,11 @@ func (h *ADMediaHandler) CreatePost(w http.ResponseWriter, r *http.Request) {
 		writeADMediaError(w, http.StatusInternalServerError, "Could not save your post. Check server logs if the problem persists.", requestID)
 		return
 	}
-	post.MediaURL = asset.StorageKey
+	post.MediaURL = previewURL
 	post.MediaType = asset.MimeType
 
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(post)
 }

@@ -189,9 +189,15 @@ func (h *OnboardingHandler) SetupInitialMedia(w http.ResponseWriter, r *http.Req
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	if h.Storage == nil {
+		http.Error(w, localized(r.Context(), "ErrMediaStorageIsUnavailable2", "Media storage is unavailable"), http.StatusServiceUnavailable)
+		return
+	}
 
 	// 1. Parse Multipart Form (e.g., 10MB limit)
-	if err := r.ParseMultipartForm(10 << 20); err != nil {
+	const maxImageSize = 10 << 20
+	r.Body = http.MaxBytesReader(w, r.Body, maxImageSize+(1<<20))
+	if err := r.ParseMultipartForm(maxImageSize); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFileTooLargeOrInvalidFormData", "File too large or invalid form data")})
 		return
@@ -204,6 +210,19 @@ func (h *OnboardingHandler) SetupInitialMedia(w http.ResponseWriter, r *http.Req
 		return
 	}
 	defer file.Close()
+	if header.Size <= 0 || header.Size > maxImageSize {
+		http.Error(w, localized(r.Context(), "ErrImageTooLarge", "Image must be smaller than 10 MB"), http.StatusRequestEntityTooLarge)
+		return
+	}
+	mimeType, err := sniffUploadType(file)
+	if err != nil {
+		http.Error(w, localized(r.Context(), "ErrReadUploadedImage", "Could not read uploaded image"), http.StatusBadRequest)
+		return
+	}
+	if !strings.HasPrefix(mimeType, "image/") {
+		http.Error(w, localized(r.Context(), "ErrOnlyImageFilesSupported", "Only image files are supported"), http.StatusUnsupportedMediaType)
+		return
+	}
 
 	// 2. Stream directly to Backblaze B2 using the injected UploadService
 	fileURL, _, err := h.Storage.SaveFile(file, header, "vault")
@@ -213,18 +232,30 @@ func (h *OnboardingHandler) SetupInitialMedia(w http.ResponseWriter, r *http.Req
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedToUploadImageToStorage", "Failed to upload image to storage")})
 		return
 	}
+	previewURL, err := presignMediaURL(r.Context(), h.Storage, fileURL)
+	if err != nil {
+		if deleteErr := h.Storage.DeleteFile(fileURL); deleteErr != nil {
+			log.Printf("[ONBOARDING CLEANUP] Could not remove media after signing failed for %s: %v", userID, deleteErr)
+		}
+		http.Error(w, localized(r.Context(), "ErrImageUploadedNotDisplayed", "Image uploaded but could not be displayed"), http.StatusBadGateway)
+		return
+	}
 
 	// 3. Save the resulting public URL to the DB as the primary photo (true)
 	if err := h.Repo.SaveUserMedia(userID, fileURL, true); err != nil {
+		if deleteErr := h.Storage.DeleteFile(fileURL); deleteErr != nil {
+			log.Printf("[ONBOARDING CLEANUP] Could not remove unreferenced media for %s: %v", userID, deleteErr)
+		}
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedToLinkImageToProfile", "Failed to link image to profile")})
 		return
 	}
 
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"message": localized(r.Context(), "MsgInitialPhotoUploadedSuccessfully", "Initial photo uploaded successfully"),
-		"url":     fileURL,
+		"url":     previewURL,
 	})
 }
 
@@ -252,7 +283,7 @@ func (h *OnboardingHandler) ActivateAccount(w http.ResponseWriter, r *http.Reque
 	if len(missing) > 0 {
 		w.WriteHeader(http.StatusPreconditionFailed)
 		json.NewEncoder(w).Encode(map[string]interface{}{
-			"error": localized(r.Context(), "ErrCompleteTheRequiredOnboardingFieldsBeforeActivatingYour", "Complete the required onboarding fields before activating your account."),
+			"error":   localized(r.Context(), "ErrCompleteTheRequiredOnboardingFieldsBeforeActivatingYour", "Complete the required onboarding fields before activating your account."),
 			"missing": missing,
 		})
 		return

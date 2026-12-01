@@ -25,6 +25,17 @@ func (r *ADLiveRepository) StartSession(ctx context.Context, session *models.ADL
 	return err
 }
 
+func (r *ADLiveRepository) CanStartSession(ctx context.Context, creatorID string) (bool, error) {
+	var canStart bool
+	err := r.DB.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM performer_profiles
+			WHERE user_id = $1 AND status = 'active'
+		)
+	`, creatorID).Scan(&canStart)
+	return canStart, err
+}
+
 // EndSession safely closes an active broadcast
 func (r *ADLiveRepository) EndSession(ctx context.Context, sessionID string, creatorID string) error {
 	query := `UPDATE ad_live_sessions SET status = 'ended', ended_at = CURRENT_TIMESTAMP WHERE id = $1 AND creator_id = $2 AND status = 'live'`

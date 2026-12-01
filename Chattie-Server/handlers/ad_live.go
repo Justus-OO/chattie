@@ -59,6 +59,15 @@ func (h *ADLiveHandler) StartLive(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, localized(r.Context(), "SupportErrUnauthorized", "Unauthorized"), http.StatusUnauthorized)
 		return
 	}
+	canStart, err := h.Repo.CanStartSession(r.Context(), creatorID)
+	if err != nil {
+		http.Error(w, localized(r.Context(), "ErrFailedToVerifyCreatorProfile", "Failed to verify creator profile"), http.StatusInternalServerError)
+		return
+	}
+	if !canStart {
+		http.Error(w, localized(r.Context(), "ErrActiveCreatorProfileRequiredToGoLive", "An active creator profile is required to go live"), http.StatusForbidden)
+		return
+	}
 	if h.APIKey == "" || h.APISecret == "" || h.RoomClient == nil {
 		http.Error(w, localized(r.Context(), "ErrLiveStreamingIsNotConfigured", "Live streaming is not configured"), http.StatusServiceUnavailable)
 		return

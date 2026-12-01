@@ -11,6 +11,10 @@ import (
 )
 
 func presignMediaURL(ctx context.Context, storage *services.UploadService, mediaURL string) (string, error) {
+	return presignMediaURLWithLifetime(ctx, storage, mediaURL, 10*time.Minute)
+}
+
+func presignMediaURLWithLifetime(ctx context.Context, storage *services.UploadService, mediaURL string, lifetime time.Duration) (string, error) {
 	if mediaURL == "" {
 		return "", nil
 	}
@@ -19,7 +23,7 @@ func presignMediaURL(ctx context.Context, storage *services.UploadService, media
 	}
 
 	if strings.HasPrefix(mediaURL, strings.TrimRight(storage.PublicURL, "/")+"/") {
-		return storage.ReadURL(ctx, mediaURL, 10*time.Minute)
+		return storage.ReadURL(ctx, mediaURL, lifetime)
 	}
 	return mediaURL, nil
 }

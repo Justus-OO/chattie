@@ -18,6 +18,7 @@ import { afterDarkService } from '../../api/afterdark.service';
 import { PagePrivacyShield, usePageFocus } from '../../hooks/usePageFocus';
 import { useI18n } from '../../i18n';
 import { LIVEKIT_URL } from '../../config/backend';
+import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
 import {
   ConnectionQuality, ConnectionState, LocalAudioTrack, LocalVideoTrack, Room, RoomEvent, Track,
 } from 'livekit-client';
@@ -84,7 +85,6 @@ const normalizeFeedPost = post => {
 const liveSessionKey = creatorId => `afterdark-live-session:${creatorId}`;
 const liveChannelName = session => `afterdark-live:${session.creatorId}:${session.sessionId}`;
 const livePassEntitlementKey = (creatorId, sessionId) => `live-pass:${creatorId}:${sessionId}`;
-const liveRoomOptions = { adaptiveStream: true, dynacast: true };
 
 const broadcastLivePresence = message => {
   if (typeof BroadcastChannel === 'undefined') return;
@@ -745,8 +745,8 @@ const LiveStudioModal = ({ isOpen, onClose, creator, initialLiveSession, onLiveS
             : 'Microphone access is required for an audio-only broadcast.');
       }
 
-      publishingRoom = new Room(liveRoomOptions);
-      await publishingRoom.connect(LIVEKIT_URL, hostToken, { maxRetries: 5 });
+      publishingRoom = new Room(LIVEKIT_ROOM_OPTIONS);
+      await publishingRoom.connect(LIVEKIT_URL, hostToken, LIVEKIT_CONNECT_OPTIONS);
       if (videoTrack) {
         await publishingRoom.localParticipant.publishTrack(
           new LocalVideoTrack(videoTrack),
@@ -856,8 +856,8 @@ const LiveStudioModal = ({ isOpen, onClose, creator, initialLiveSession, onLiveS
         throw new Error(t('afterDarkUiHostTokenMissing'));
       }
 
-      room = new Room(liveRoomOptions);
-      await room.connect(LIVEKIT_URL, token, { maxRetries: 5 });
+      room = new Room(LIVEKIT_ROOM_OPTIONS);
+      await room.connect(LIVEKIT_URL, token, LIVEKIT_CONNECT_OPTIONS);
       const videoTrack = stream.getVideoTracks()[0];
       const audioTrack = stream.getAudioTracks()[0];
       if (videoTrack) await room.localParticipant.publishTrack(new LocalVideoTrack(videoTrack), { source: Track.Source.Camera });
@@ -936,8 +936,8 @@ const LiveStudioModal = ({ isOpen, onClose, creator, initialLiveSession, onLiveS
       }
       if (videoTrack) videoTrack.enabled = isCameraEnabled;
       if (audioTrack) audioTrack.enabled = isMicEnabled;
-      reconnectRoom = new Room(liveRoomOptions);
-      await reconnectRoom.connect(LIVEKIT_URL, token, { maxRetries: 5 });
+      reconnectRoom = new Room(LIVEKIT_ROOM_OPTIONS);
+      await reconnectRoom.connect(LIVEKIT_URL, token, LIVEKIT_CONNECT_OPTIONS);
       if (videoTrack) {
         await reconnectRoom.localParticipant.publishTrack(
           new LocalVideoTrack(videoTrack),

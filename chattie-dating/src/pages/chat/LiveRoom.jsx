@@ -26,6 +26,34 @@ import {
 import { Track } from 'livekit-client';
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
 
+function PrivateCallStage({ mode, peerName }) {
+  const participants = useParticipants();
+  const { localParticipant } = useLocalParticipant();
+  const cameraTracks = useTracks([Track.Source.Camera], { onlySubscribed: false });
+  const remoteParticipant = participants.find(participant => participant.identity !== localParticipant?.identity);
+  const localCamera = cameraTracks.find(track => track.participant.identity === localParticipant?.identity);
+  const remoteCamera = cameraTracks.find(track => track.participant.identity !== localParticipant?.identity);
+
+  return (
+    <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 md:grid-cols-2">
+      <div className="relative flex min-h-0 items-center justify-center overflow-hidden border-2 border-zinc-800 bg-black">
+        {mode === 'video' && localCamera
+          ? <VideoTrack trackRef={localCamera} className="absolute inset-0 h-full w-full object-cover" />
+          : <span className="text-sm font-bold text-zinc-400">{localParticipant?.name || 'You'}</span>}
+        <span className="absolute bottom-3 left-3 bg-black/70 px-3 py-1 text-xs text-white">{localParticipant?.name || 'You'}</span>
+      </div>
+      <div className="relative flex min-h-0 items-center justify-center overflow-hidden border-2 border-zinc-800 bg-black">
+        {mode === 'video' && remoteCamera
+          ? <VideoTrack trackRef={remoteCamera} className="absolute inset-0 h-full w-full object-cover" />
+          : <span className="text-sm font-bold text-zinc-400">{remoteParticipant?.name || peerName || 'Connecting…'}</span>}
+        <span className="absolute bottom-3 left-3 bg-black/70 px-3 py-1 text-xs text-white">
+          {remoteParticipant?.name || peerName || 'Connecting…'}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 // Services & Hooks
 import { useAppStore } from '../../store/useAppStore';
 import { chatService } from '../../api/chat.service';
@@ -33,6 +61,7 @@ import { apiClient } from '../../api/client';
 import { ChattieService } from '../../api/chattie.service';
 import { useI18n } from '../../i18n';
 import { LIVEKIT_URL, WEBSOCKET_URL } from '../../config/backend';
+import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
 
 // --- Helper to Parse Quoted Replies ---
 const parseMessageContent = (rawText) => {
@@ -205,11 +234,17 @@ export default function LiveRoom() {
   const isInPrivateCallRef = useRef(isInPrivateCall);
   isInPrivateCallRef.current = isInPrivateCall;
   const [privateCallMode, setPrivateCallMode] = useState('video');
+  const [privateCallPeerName, setPrivateCallPeerName] = useState('');
   const [incomingCallData, setIncomingCallData] = useState(null); 
+  const [isAcceptingPrivateCall, setIsAcceptingPrivateCall] = useState(false);
   const notificationSocketRef = useRef(null);
+  const pendingPrivateCallRef = useRef(null);
+  const activePrivateCallPeerRef = useRef('');
+  const activePrivateCallRoomRef = useRef('');
+  const incomingPrivateCallRef = useRef(incomingCallData);
+  incomingPrivateCallRef.current = incomingCallData;
   const ringtoneCtxRef = useRef(null);
   const ringtonePlayingRef = useRef(false);
-  const [localPrivateStream, setLocalPrivateStream] = useState(null);
 
   // --- UI TOGGLES ---
   const [showSidebar, setShowSidebar] = useState(false);
@@ -581,9 +616,10 @@ export default function LiveRoom() {
           }
           if (incoming.type === 'incoming_call') {
             if (isInPrivateCallRef.current) { stopRingtone(); return; }
-            if (incoming.from === currentUser?.id || incoming.sender_id === currentUser?.id) return;
+            const callerId = incoming.from || incoming.sender_id;
+            if (!callerId || callerId === currentUser?.id || !incoming.room_id) return;
             setIncomingCallData({
-              fromId: incoming.from || incoming.sender_id,
+              fromId: callerId,
               fromName: incoming.from_name || incoming.sender_name || translateRef.current('coreUiCaller'),
               roomId: incoming.room_id,
               mode: incoming.mode || 'video'
@@ -592,16 +628,39 @@ export default function LiveRoom() {
           }
           if (incoming.type === 'call_answered') {
             stopRingtone();
-            setIncomingCallData(null);
-            if (!isInPrivateCallRef.current) setIsInPrivateCall(true);
             return;
           }
-          if (incoming.type === 'call_rejected') {
+          if (incoming.type === 'call_rejected' || incoming.type === 'call_cancelled') {
+            const senderId = incoming.sender_id || incoming.from;
+            const matchesIncoming = incoming.room_id === incomingPrivateCallRef.current?.roomId &&
+              senderId === incomingPrivateCallRef.current.fromId;
+            const matchesPending = incoming.room_id === pendingPrivateCallRef.current?.roomId &&
+              senderId === pendingPrivateCallRef.current.fromId;
+            const matchesActive = incoming.room_id === activePrivateCallRoomRef.current &&
+              senderId === activePrivateCallPeerRef.current;
+            if (!matchesIncoming && !matchesPending && !matchesActive) return;
             stopRingtone();
             setIncomingCallData(null);
-            toast.error(translateRef.current('callRejected'));
+            if (incoming.type === 'call_rejected') toast.error(translateRef.current('callRejected'));
+            if (matchesPending || matchesActive) {
+              setIsInPrivateCall(false);
+              setPrivateCallToken('');
+              setPrivateCallPeerName('');
+              pendingPrivateCallRef.current = null;
+              activePrivateCallPeerRef.current = '';
+              activePrivateCallRoomRef.current = '';
+            }
+            return;
+          }
+          if (incoming.type === 'call_ended' &&
+            incoming.room_id === activePrivateCallRoomRef.current &&
+            (incoming.sender_id || incoming.from) === activePrivateCallPeerRef.current) {
             setIsInPrivateCall(false);
             setPrivateCallToken('');
+            setPrivateCallPeerName('');
+            pendingPrivateCallRef.current = null;
+            activePrivateCallPeerRef.current = '';
+            activePrivateCallRoomRef.current = '';
             return;
           }
         } catch (e) {}
@@ -963,54 +1022,102 @@ export default function LiveRoom() {
   // ============================================================================
   // PRIVATE CALL & RINGTONE HANDLERS
   // ============================================================================
-  // ... (Kept identical to preserve your custom audio logic) ...
+  const sendPrivateCallSignal = (payload) => {
+    const socket = [wsRef.current, notificationSocketRef.current]
+      .find(candidate => candidate?.readyState === WebSocket.OPEN);
+    if (!socket) throw new Error('Call signaling is not connected');
+    socket.send(JSON.stringify(payload));
+  };
+
   const acceptPrivateCall = async () => {
-    if (!incomingCallData) return;
+    if (!incomingCallData || isAcceptingPrivateCall) return;
+    const call = incomingCallData;
+    setIsAcceptingPrivateCall(true);
     if (voiceToken) disconnectVoice();
-    setPrivateCallMode(incomingCallData.mode || 'video');
-    setIncomingCallData(null);
+    setPrivateCallMode(call.mode || 'video');
     stopRingtone();
     try {
-      if ((incomingCallData.mode || 'video') === 'video' && navigator?.mediaDevices?.getUserMedia) {
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-          setLocalPrivateStream(stream);
-        } catch (err) {}
-      }
       const res = await apiClient.post('/rooms/voice-token', {
-        room_id: incomingCallData.roomId,
+        room_id: call.roomId,
         participant_name: currentUser?.name || t('coreUiGuest')
       });
+      if (!res?.data?.token) throw new Error('No private call token was returned');
+      setPrivateCallPeerName(call.fromName || t('coreUiCaller'));
+      pendingPrivateCallRef.current = call;
+      activePrivateCallPeerRef.current = call.fromId;
+      activePrivateCallRoomRef.current = call.roomId;
       setPrivateCallToken(res.data.token);
       setIsInPrivateCall(true);
-      const ack = { type: 'call_answered', room_id: incomingCallData.roomId, from: currentUser?.id, to: incomingCallData.fromId };
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) wsRef.current.send(JSON.stringify(ack));
-      else if (notificationSocketRef.current && notificationSocketRef.current.readyState === WebSocket.OPEN) notificationSocketRef.current.send(JSON.stringify(ack));
+      setIncomingCallData(null);
     } catch (err) {
-      toast.error(t('privateCallJoinFailed'));
+      console.error('Failed to join private room call:', err);
+      toast.error(err.response?.data?.error || err.message || t('privateCallJoinFailed'));
+      setIncomingCallData(call);
+    } finally {
+      setIsAcceptingPrivateCall(false);
     }
   };
 
   const rejectPrivateCall = (reason = 'rejected') => {
-    if (!incomingCallData) return;
-    const rej = { type: 'call_rejected', room_id: incomingCallData.roomId, from: currentUser?.id, to: incomingCallData.fromId, reason };
+    const call = incomingCallData;
+    if (!call) return;
     try {
-      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) wsRef.current.send(JSON.stringify(rej));
-      else if (notificationSocketRef.current && notificationSocketRef.current.readyState === WebSocket.OPEN) notificationSocketRef.current.send(JSON.stringify(rej));
-    } catch (e) {}
+      sendPrivateCallSignal({
+        type: 'call_rejected',
+        room_id: call.roomId,
+        from: currentUser?.id,
+        target_id: call.fromId,
+        reason
+      });
+    } catch (error) {
+      console.error('Could not decline the private call:', error);
+      toast.error(t('declineNoticeFailed'));
+    }
     setIncomingCallData(null);
     stopRingtone();
   };
 
   const endPrivateCall = () => {
+    const pending = pendingPrivateCallRef.current;
+    const peerId = activePrivateCallPeerRef.current || pending?.fromId;
+    const roomId = activePrivateCallRoomRef.current || pending?.roomId;
+    if (peerId && roomId) {
+      try {
+        sendPrivateCallSignal({
+          type: pending ? 'call_rejected' : 'call_ended',
+          room_id: roomId,
+          from: currentUser?.id,
+          target_id: peerId,
+          ...(pending ? { reason: 'connection_failed' } : {})
+        });
+      } catch (error) {
+        console.warn('Could not notify the other participant that the private call ended:', error);
+      }
+    }
+    pendingPrivateCallRef.current = null;
+    activePrivateCallPeerRef.current = '';
+    activePrivateCallRoomRef.current = '';
     setIsInPrivateCall(false);
     setPrivateCallToken("");
+    setPrivateCallPeerName('');
+  };
+
+  const handlePrivateCallConnected = () => {
+    const call = pendingPrivateCallRef.current;
+    if (!call) return;
     try {
-      if (localPrivateStream) {
-        localPrivateStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
-      }
-    } catch (e) {}
-    setLocalPrivateStream(null);
+      sendPrivateCallSignal({
+        type: 'call_answered',
+        room_id: call.roomId,
+        from: currentUser?.id,
+        target_id: call.fromId
+      });
+      pendingPrivateCallRef.current = null;
+    } catch (error) {
+      console.error('Could not confirm the connected private call:', error);
+      toast.error(error.message || t('privateCallJoinFailed'));
+      endPrivateCall();
+    }
   };
 
   const playRingtone = (profile = 'sweet') => {
@@ -1545,7 +1652,8 @@ export default function LiveRoom() {
                 token={voiceToken}
                 connect={true}
                 audio={canPublishVoice}
-                options={{ adaptiveStream: true, dynacast: true }}
+                options={LIVEKIT_ROOM_OPTIONS}
+                connectOptions={LIVEKIT_CONNECT_OPTIONS}
                 onConnected={() => toast.success(t('coreUiVoiceConnected'))}
                 onError={(error) => {
                   console.error('[ROOM VOICE] LiveKit connection failed:', error);
@@ -1712,7 +1820,7 @@ export default function LiveRoom() {
               </div>
               <div className="flex items-center gap-2">
                 <button onClick={() => rejectPrivateCall()} className="px-4 py-2 border-2 border-red-500 text-red-500 font-black text-[10px] uppercase hover:bg-red-500 hover:text-black">{t('coreUiDecline')}</button>
-                <button onClick={() => acceptPrivateCall()} className="px-4 py-2 border-2 border-green-500 bg-green-500 text-black font-black text-[10px] uppercase hover:bg-black hover:text-green-500">{t('coreUiAnswer')}</button>
+                <button onClick={() => acceptPrivateCall()} disabled={isAcceptingPrivateCall} className="px-4 py-2 border-2 border-green-500 bg-green-500 text-black font-black text-[10px] uppercase hover:bg-black hover:text-green-500 disabled:cursor-not-allowed disabled:opacity-50">{isAcceptingPrivateCall ? t('connecting') : t('coreUiAnswer')}</button>
               </div>
             </div>
           </div>
@@ -1727,12 +1835,18 @@ export default function LiveRoom() {
             connect={true}
             audio={true}
             video={privateCallMode === 'video'}
+            options={LIVEKIT_ROOM_OPTIONS}
+            connectOptions={LIVEKIT_CONNECT_OPTIONS}
+            onConnected={handlePrivateCallConnected}
+            onError={(error) => {
+              console.error('LiveKit private room call failed:', error);
+              toast.error(error.message || t('privateCallJoinFailed'));
+              endPrivateCall();
+            }}
             className="flex-1 flex flex-col"
           >
             <RoomAudioRenderer />
-            <div className="flex-1 flex items-center justify-center p-6 text-zinc-500 font-black text-sm uppercase tracking-widest">
-              [PRIVATE {privateCallMode.toUpperCase()} CALL ACTIVE]
-            </div>
+            <PrivateCallStage mode={privateCallMode} peerName={privateCallPeerName} />
             <div className="p-8 pb-12 flex items-center justify-center gap-6 bg-black border-t-2 border-zinc-800">
               <TrackToggle source={Track.Source.Microphone} className="w-14 h-14 rounded-full flex items-center justify-center border-2 border-white text-white" />
               {privateCallMode === 'video' && <TrackToggle source={Track.Source.Camera} className="w-14 h-14 rounded-full flex items-center justify-center border-2 border-white text-white" />}

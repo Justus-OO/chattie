@@ -25,6 +25,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { apiClient } from '../../api/client';
 import { useI18n } from '../../i18n';
 import { LIVEKIT_URL } from '../../config/backend';
+import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
 
 // ============================================================================
 // FALLBACK MOCK DATA (For Partner Profile Info - Until User Service is Added)
@@ -644,6 +645,8 @@ export default function DirectMessage() {
                 connect={true}
                 audio={true}
                 video={callMode === 'video'}
+                options={LIVEKIT_ROOM_OPTIONS}
+                connectOptions={LIVEKIT_CONNECT_OPTIONS}
                 className="flex-1 flex flex-col"
               >
                 <RoomAudioRenderer />

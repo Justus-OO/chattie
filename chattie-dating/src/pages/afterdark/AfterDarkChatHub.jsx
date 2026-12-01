@@ -14,6 +14,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { afterDarkService } from '../../api/afterdark.service';
 import { useI18n } from '../../i18n';
 import { LIVEKIT_URL, WEBSOCKET_URL } from '../../config/backend';
+import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
 
 const CALL_REACTIONS = ['❤️', '👍', '😂', '🔥', '😮', '🙏'];
 const getAfterDarkCallRoomId = (firstUserId, secondUserId) =>
@@ -64,6 +65,10 @@ const normalizeMessage = (message, currentUserId) => ({
     name: message.media_name,
   } : null),
 });
+
+const hasRenderableMessage = message => (message.message_kind || message.messageKind) === 'call_event' ||
+  Boolean(String(message.content || message.text || '').trim() ||
+    message.media?.url || message.media?.dataUrl || message.media_url);
 
 const mergeMessages = (currentMessages, incomingMessages) => {
   const messagesById = new Map(currentMessages.map(message => [message.id, message]));
@@ -205,6 +210,7 @@ export default function AfterDarkChatHub() {
   const [incomingCall, setIncomingCall] = useState(null);
   const [outgoingCall, setOutgoingCall] = useState(null);
   const [callToken, setCallToken] = useState('');
+  const [isLiveKitConnected, setIsLiveKitConnected] = useState(false);
   const [callMode, setCallMode] = useState('audio');
   const [callPeerId, setCallPeerId] = useState('');
   const [callPeerName, setCallPeerName] = useState('');
@@ -224,6 +230,8 @@ export default function AfterDarkChatHub() {
   const callTokenRef = useRef(callToken);
   const callConversationRef = useRef(activeCallConversationId);
   const callSignalHandlerRef = useRef(null);
+  const pendingAnswerRef = useRef(null);
+  const endingCallRef = useRef('');
   conversationIdRef.current = conversationId;
   selectedIdRef.current = selectedId;
   currentUserIdRef.current = currentUserId;
@@ -274,7 +282,7 @@ export default function AfterDarkChatHub() {
       const records = Array.isArray(response) ? response : response?.messages || response?.items || [];
       if (!Array.isArray(records)) throw new Error(t('afterDarkUiInvalidMessagesResponse'));
       setConversationId(id);
-      setMessages(records.map(message => normalizeMessage(message, currentUserId)).reverse());
+      setMessages(records.filter(hasRenderableMessage).map(message => normalizeMessage(message, currentUserId)).reverse());
       setContacts(current => current.map(item => item.id === contact.id ? {
         ...item,
         conversationId: id,
@@ -349,7 +357,7 @@ export default function AfterDarkChatHub() {
         const response = await afterDarkService.getMessages(conversationId);
         const records = Array.isArray(response) ? response : response?.messages || response?.items || [];
         if (active && Array.isArray(records)) {
-          const normalized = records.map(message => normalizeMessage(message, currentUserId)).reverse();
+          const normalized = records.filter(hasRenderableMessage).map(message => normalizeMessage(message, currentUserId)).reverse();
           setMessages(current => mergeMessages(current, normalized));
           await afterDarkService.markConversationRead(conversationId);
         }
@@ -595,12 +603,15 @@ export default function AfterDarkChatHub() {
     clearCallTimeout();
     incomingCallRef.current = null;
     outgoingCallRef.current = null;
+    pendingAnswerRef.current = null;
+    endingCallRef.current = '';
     callRoomIdRef.current = '';
     callTokenRef.current = '';
     callConversationRef.current = '';
     setIncomingCall(null);
     setOutgoingCall(null);
     setCallToken('');
+    setIsLiveKitConnected(false);
     setCallPeerId('');
     setCallPeerName('');
     setActiveCallConversationId('');
@@ -644,7 +655,8 @@ export default function AfterDarkChatHub() {
 
     if (incoming.type === 'call_answered') {
       const pending = outgoingCallRef.current;
-      if (!pending || pending.roomId !== incoming.room_id) return;
+      const senderId = incoming.sender_id || incoming.from;
+      if (!pending || pending.roomId !== incoming.room_id || senderId !== pending.targetId) return;
       clearCallTimeout();
       outgoingCallRef.current = null;
       setOutgoingCall(null);
@@ -661,16 +673,20 @@ export default function AfterDarkChatHub() {
     }
 
     if (incoming.type === 'call_rejected' || incoming.type === 'call_cancelled') {
-      if (outgoingCallRef.current?.roomId === incoming.room_id) {
+      const senderId = incoming.sender_id || incoming.from;
+      if (outgoingCallRef.current?.roomId === incoming.room_id &&
+        senderId === outgoingCallRef.current.targetId) {
         resetCallState();
       }
-      if (incomingCallRef.current?.roomId === incoming.room_id) {
+      if (incomingCallRef.current?.roomId === incoming.room_id &&
+        senderId === incomingCallRef.current.fromId) {
         resetCallState();
       }
       return;
     }
 
-    if (incoming.type === 'call_ended' && callRoomIdRef.current === incoming.room_id) {
+    if (incoming.type === 'call_ended' && callRoomIdRef.current === incoming.room_id &&
+      (incoming.sender_id || incoming.from) === callPeerId) {
       resetCallState();
     }
   };
@@ -743,6 +759,9 @@ export default function AfterDarkChatHub() {
         targetName: selectedContact.name,
         conversationId,
       };
+      endingCallRef.current = '';
+      setIsLiveKitConnected(false);
+      pendingAnswerRef.current = null;
       outgoingCallRef.current = pending;
       callRoomIdRef.current = pending.roomId;
       setOutgoingCall(pending);
@@ -782,7 +801,9 @@ export default function AfterDarkChatHub() {
       if (!response?.token || response.room_id !== call.roomId) {
         throw new Error(t('afterDarkUiIncomingCallTokenMismatch'));
       }
-      await sendCallSignal('call_answered', call.fromId, { room_id: call.roomId });
+      pendingAnswerRef.current = call;
+      endingCallRef.current = '';
+      callRoomIdRef.current = call.roomId;
       setCallMode(call.mode);
       setCallToken(response.token);
       callTokenRef.current = response.token;
@@ -791,6 +812,7 @@ export default function AfterDarkChatHub() {
       setActiveCallConversationId(call.conversationId);
       incomingCallRef.current = null;
       setIncomingCall(null);
+      setIsLiveKitConnected(false);
     } catch (error) {
       setLoadError(error?.response?.data?.error || error.message || t('afterDarkUiAnswerCallFailed'));
     } finally {
@@ -808,14 +830,43 @@ export default function AfterDarkChatHub() {
     resetCallState();
   };
 
+  const handleLiveKitConnected = async () => {
+    setIsLiveKitConnected(true);
+    const pending = pendingAnswerRef.current;
+    if (!pending) return;
+    try {
+      await sendCallSignal('call_answered', pending.fromId, { room_id: pending.roomId });
+      if (pendingAnswerRef.current === pending) pendingAnswerRef.current = null;
+    } catch (error) {
+      console.error('Could not confirm the connected After Dark call:', error);
+      setLoadError(error?.message || t('afterDarkUiCallConnectionFailed'));
+      try {
+        await sendCallSignal('call_rejected', pending.fromId, {
+          room_id: pending.roomId,
+          reason: 'connection_failed',
+        });
+      } catch (signalError) {
+        console.warn('Could not notify the caller about the failed After Dark call:', signalError);
+      }
+      resetCallState();
+    }
+  };
+
   const endCall = () => {
+    const activeRoomId = callRoomIdRef.current;
+    if (!activeRoomId || endingCallRef.current === activeRoomId) return;
+    endingCallRef.current = activeRoomId;
     const peerId = callPeerId || incomingCallRef.current?.fromId || outgoingCallRef.current?.targetId;
     const targetConversationId = activeCallConversationId || incomingCallRef.current?.conversationId || outgoingCallRef.current?.conversationId;
-    if (peerId && callRoomIdRef.current) {
-      void sendCallSignal('call_ended', peerId, { room_id: callRoomIdRef.current })
-        .catch(error => console.warn('Could not notify the other participant that the call ended:', error));
+    const pending = pendingAnswerRef.current;
+    if (peerId) {
+      const signalType = pending ? 'call_rejected' : 'call_ended';
+      void sendCallSignal(signalType, peerId, {
+        room_id: activeRoomId,
+        ...(pending ? { reason: 'connection_failed' } : {}),
+      }).catch(error => console.warn('Could not notify the other participant that the call ended:', error));
     }
-    if (targetConversationId) {
+    if (targetConversationId && !pending) {
       void recordCallEvent(targetConversationId, 'ended', callMode)
         .catch(error => console.error('Could not save ended-call history:', error));
     }
@@ -1069,7 +1120,7 @@ export default function AfterDarkChatHub() {
         <div className="fixed inset-0 z-[80] flex flex-col items-center justify-center bg-black">
           <div className="flex w-full shrink-0 items-center justify-between border-b-2 border-zinc-800 px-4 py-3">
             <div>
-              <p className="text-[9px] font-black uppercase tracking-widest text-green-400">Connected {callMode} call</p>
+              <p className="text-[9px] font-black uppercase tracking-widest text-green-400">{isLiveKitConnected ? 'Connected' : t('connecting')} {callMode} call</p>
               <p className="text-sm font-bold text-white">{callPeerName}</p>
             </div>
             <button type="button" onClick={endCall} className="flex items-center gap-2 border-2 border-red-500 bg-red-500 px-4 py-2 text-[10px] font-black uppercase tracking-widest text-black hover:bg-red-400"><PhoneOff className="h-4 w-4" /> {t('afterDarkUiEndCall')}</button>
@@ -1080,6 +1131,9 @@ export default function AfterDarkChatHub() {
             connect
             audio
             video={callMode === 'video'}
+            options={LIVEKIT_ROOM_OPTIONS}
+            connectOptions={LIVEKIT_CONNECT_OPTIONS}
+            onConnected={handleLiveKitConnected}
             onError={error => {
               console.error('After Dark LiveKit call failed:', error);
               setLoadError(error.message || t('afterDarkUiCallConnectionFailed'));
