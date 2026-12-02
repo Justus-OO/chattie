@@ -31,13 +31,19 @@ func TestGeneratePDF(t *testing.T) {
 	}
 	defer StopPDFBrowser()
 
-	for range 2 {
+	for i := 0; i < 2; i++ {
 		pdf, err := GeneratePDF("<html><body><h1>PDF smoke test</h1></body></html>")
 		if err != nil {
 			t.Fatalf("GeneratePDF returned an error: %v", err)
 		}
 		if !bytes.HasPrefix(pdf, []byte("%PDF-")) {
 			t.Fatalf("GeneratePDF returned data without a PDF signature")
+		}
+		if i == 0 {
+			pdfBrowser.Lock()
+			cancelBrowser := pdfBrowser.cancelBrowser
+			pdfBrowser.Unlock()
+			cancelBrowser()
 		}
 	}
 }

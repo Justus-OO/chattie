@@ -189,7 +189,7 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
   const stateLabel = {
     loading: 'Loading verification status…',
     awaiting_pose: 'Capture the requested pose to continue.',
-    pending_review: 'Your photos are securely submitted and waiting for manual review.',
+    pending_review: 'Your photos are securely submitted and being reviewed. Consented AI checks may complete automatically if enabled.',
     approved: 'Your identity verification is approved.',
     rejected: request?.review_note || 'Your verification was not approved. Review the note and submit again.',
     expired: 'This verification session expired. Start a new request to continue.',

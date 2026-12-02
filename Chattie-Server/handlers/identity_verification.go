@@ -275,6 +275,10 @@ func (h *AdminHandler) ListIdentityVerificationQueue(w http.ResponseWriter, r *h
 }
 
 func (h *AdminHandler) ListIdentityVerificationPoses(w http.ResponseWriter, r *http.Request) {
+	if h.Storage == nil {
+		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Private identity document storage is not configured")
+		return
+	}
 	poses, err := h.Repo.ListIdentityVerificationPoses(r.Context())
 	if err != nil {
 		log.Printf("[KYC ADMIN] Could not load pose references: %v", err)
@@ -299,6 +303,11 @@ func (h *AdminHandler) ListIdentityVerificationPoses(w http.ResponseWriter, r *h
 }
 
 func (h *AdminHandler) UploadIdentityVerificationPoseReference(w http.ResponseWriter, r *http.Request) {
+	adminID, ok := r.Context().Value(middlewares.UserIDKey).(string)
+	if !ok || adminID == "" {
+		writeIdentityVerificationError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
 	code := strings.TrimSpace(chi.URLParam(r, "code"))
 	if code == "" || len(code) > 50 {
 		writeIdentityVerificationError(w, http.StatusBadRequest, "Invalid verification pose")
@@ -328,7 +337,7 @@ func (h *AdminHandler) UploadIdentityVerificationPoseReference(w http.ResponseWr
 		writeIdentityVerificationUploadError(w, "pose-reference", err)
 		return
 	}
-	previousKey, err := h.Repo.UpdateIdentityVerificationPoseReference(r.Context(), code, key)
+	previousKey, err := h.Repo.UpdateIdentityVerificationPoseReference(r.Context(), adminID, code, key)
 	if err != nil {
 		if cleanupErr := h.Storage.DeletePrivateIdentityImage(context.Background(), key); cleanupErr != nil {
 			if queueErr := h.Repo.QueueIdentityVerificationMediaCleanup(context.Background(), key); queueErr != nil {
@@ -538,7 +547,7 @@ func (h *AdminHandler) AnalyzeIdentityVerificationPose(w http.ResponseWriter, r 
 		return
 	}
 	outcome, err := h.Repo.SaveIdentityVerificationAssessment(
-		r.Context(), requestID, h.Gemini.ModelName(),
+		r.Context(), adminID, requestID, h.Gemini.ModelName(),
 		repository.IdentityVerificationAssessmentResult{
 			PoseMatched: assessment.PoseMatched,
 			PoseScore:   assessment.PoseScore,

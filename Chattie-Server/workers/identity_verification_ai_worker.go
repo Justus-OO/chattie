@@ -110,7 +110,7 @@ func (w *IdentityVerificationAIWorker) assess(ctx context.Context, input *reposi
 		return
 	}
 	outcome, err := w.AdminRepo.SaveIdentityVerificationAssessment(
-		ctx, input.ID, w.Gemini.ModelName(),
+		ctx, "", input.ID, w.Gemini.ModelName(),
 		repository.IdentityVerificationAssessmentResult{
 			PoseMatched: assessment.PoseMatched,
 			PoseScore:   assessment.PoseScore,

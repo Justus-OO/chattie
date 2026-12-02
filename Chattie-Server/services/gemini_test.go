@@ -159,6 +159,54 @@ func TestGeminiAssessIdentityPoseRejectsInvalidModelAssessment(t *testing.T) {
 	}
 }
 
+func TestGeminiAssessIdentityVerificationSendsReferencePoseAndIDFront(t *testing.T) {
+	imageData := []byte{0x01, 0x02, 0x03}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Contents []struct {
+				Parts []struct {
+					Text       string `json:"text"`
+					InlineData *struct {
+						MIMEType string `json:"mimeType"`
+						Data     string `json:"data"`
+					} `json:"inlineData"`
+				} `json:"parts"`
+			} `json:"contents"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if len(request.Contents) != 1 || len(request.Contents[0].Parts) != 4 {
+			t.Fatalf("expected prompt and three image parts, got %+v", request.Contents)
+		}
+		for i, part := range request.Contents[0].Parts[1:] {
+			if part.InlineData == nil ||
+				part.InlineData.MIMEType != "image/jpeg" ||
+				part.InlineData.Data != "AQID" {
+				t.Errorf("unexpected image part %d: %+v", i, part.InlineData)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"{\"pose_matched\":true,\"pose_score\":97,\"face_matched\":true,\"face_score\":96,\"feedback\":\"Both comparisons are clear.\"}"}]}}]}`))
+	}))
+	defer server.Close()
+
+	service := NewGeminiService("test-secret", "gemini-test")
+	service.client = server.Client()
+	service.endpoint = server.URL + "/"
+
+	got, err := service.AssessIdentityVerification(
+		context.Background(), "Hold up two fingers beside your face.",
+		imageData, imageData, imageData, "image/jpeg", "image/jpeg", "image/jpeg",
+	)
+	if err != nil {
+		t.Fatalf("AssessIdentityVerification returned an error: %v", err)
+	}
+	if !got.PoseMatched || got.PoseScore != 97 || !got.FaceMatched || got.FaceScore != 96 {
+		t.Errorf("unexpected assessment: %+v", got)
+	}
+}
+
 func TestGeminiGenerateRejectsMissingKey(t *testing.T) {
 	service := NewGeminiService("", "")
 	if _, err := service.Generate(context.Background(), "system", "prompt", 128); err == nil {

@@ -1457,6 +1457,8 @@ CREATE TABLE IF NOT EXISTS identity_verification_requests (
     face_ai_score INTEGER CHECK (face_ai_score IS NULL OR face_ai_score BETWEEN 0 AND 100),
     verification_ai_status VARCHAR(24) NOT NULL DEFAULT 'not_analyzed'
         CHECK (verification_ai_status IN ('not_analyzed', 'processing', 'eligible', 'needs_review', 'auto_approved')),
+    verification_ai_threshold SMALLINT NOT NULL DEFAULT 95
+        CHECK (verification_ai_threshold BETWEEN 80 AND 100),
     verification_ai_feedback TEXT NOT NULL DEFAULT '',
     verification_ai_claimed_at TIMESTAMP WITH TIME ZONE,
     verification_ai_processed_at TIMESTAMP WITH TIME ZONE,

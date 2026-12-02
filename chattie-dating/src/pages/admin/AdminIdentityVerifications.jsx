@@ -96,6 +96,7 @@ export default function AdminIdentityVerifications() {
         face_ai_matched: result.face_matched,
         face_ai_score: result.face_score,
         verification_ai_status: result.status,
+        verification_ai_threshold: result.threshold,
         verification_ai_feedback: result.feedback,
       } : item)));
     } catch (analysisError) {
@@ -272,7 +273,7 @@ export default function AdminIdentityVerifications() {
                   <p className="font-semibold">{item.pose_code.replace(/_/g, ' ')}</p>
                   <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">{item.instruction}</p>
                   {item.verification_ai_status !== 'not_analyzed' && (
-                    <p className="mt-2 text-xs font-semibold" style={{ color: item.pose_ai_status === 'passed' ? 'var(--success)' : 'var(--warning)' }}>
+                    <p className="mt-2 text-xs font-semibold" style={{ color: ['eligible', 'auto_approved'].includes(item.verification_ai_status) ? 'var(--success)' : 'var(--warning)' }}>
                       AI review: {item.verification_ai_status.replace(/_/g, ' ')}
                       {Number.isInteger(item.pose_ai_score) ? ` · pose ${item.pose_ai_score}%` : ''}
                       {Number.isInteger(item.face_ai_score) ? ` · ID portrait ${item.face_ai_score}%` : ''}
@@ -333,7 +334,7 @@ export default function AdminIdentityVerifications() {
                 <section className="border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 className="text-sm font-bold">AI pose assessment</h3>
+                      <h3 className="text-sm font-bold">AI image assessment</h3>
                       <p className="mt-1 text-xs text-[var(--text-secondary)]">
                         The pose reference, live pose, and ID front are sent to Gemini only with the applicant&apos;s consent. The ID back is excluded. Auto-approval requires both scores to meet the configured threshold.
                       </p>
@@ -365,7 +366,7 @@ export default function AdminIdentityVerifications() {
                     }}>
                       <p className="font-bold">
                         {selected.verification_ai_status === 'eligible'
-                          ? `Eligible for approval: both checks met the ${aiSettings.auto_approve_threshold}% threshold.`
+                          ? `Eligible for approval: both checks met the ${selected.verification_ai_threshold || aiSettings.auto_approve_threshold}% threshold.`
                           : `AI result: ${selected.verification_ai_status.replace(/_/g, ' ')}.`}
                       </p>
                       <p className="mt-1 text-xs text-[var(--text-secondary)]">
