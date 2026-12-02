@@ -62,10 +62,10 @@ func TestNormalizeProfileGender(t *testing.T) {
 	}
 }
 
-func TestGlobalModeOverrideAllowsEitherUser(t *testing.T) {
+func TestGlobalModeRequiresBothUsers(t *testing.T) {
 	got := globalModeOverrideSQL("viewer_global_mode", "target_global_mode")
-	if got != "(viewer_global_mode OR target_global_mode)" {
-		t.Fatalf("global mode override SQL = %q, want either-user opt-in", got)
+	if got != "(viewer_global_mode AND target_global_mode)" {
+		t.Fatalf("global mode override SQL = %q, want mutual opt-in", got)
 	}
 }
 

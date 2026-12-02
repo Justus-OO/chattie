@@ -73,7 +73,7 @@ func normalizeProfileGender(value string) (string, error) {
 }
 
 func globalModeOverrideSQL(viewerMode, targetMode string) string {
-	return fmt.Sprintf("(%s OR %s)", viewerMode, targetMode)
+	return fmt.Sprintf("(%s AND %s)", viewerMode, targetMode)
 }
 
 func tagCompatibilityScoreSQL(leftTags, rightTags string) string {
@@ -162,11 +162,9 @@ SELECT EXISTS (
 			    AND prior_like.action_type IN ('LIKE', 'SUPER_LIKE')
 		  )
 	  )
-	  AND (
-		  viewer_location.country_code IS NULL
-		  OR target_location.country_code IS NULL
-		  OR viewer_location.country_code = target_location.country_code
-		  OR ` + globalModeOverrideSQL("COALESCE(viewer_settings.global_mode, FALSE)", "COALESCE(target_settings.global_mode, FALSE)") + `
+	  AND NOT EXISTS (
+		  SELECT 1 FROM regional_country_blocks blocked_country
+		  WHERE blocked_country.country_code = target_location.country_code
 	  )
 	  AND (
 		  ` + globalModeOverrideSQL("COALESCE(viewer_settings.global_mode, FALSE)", "COALESCE(target_settings.global_mode, FALSE)") + `

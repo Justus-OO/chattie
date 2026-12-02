@@ -224,9 +224,10 @@ func (h *PDFHandler) GenerateFinancialLedger(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	now := time.Now()
-	ledger, err := h.Repo.GetFinancialLedger(now.Year(), int(now.Month()))
+	now := time.Now().UTC()
+	ledger, err := h.Repo.GetFinancialLedger(r.Context(), now.Year(), int(now.Month()))
 	if err != nil {
+		log.Printf("[PDF REPORT] Failed to fetch financial ledger for %s: %v", now.Format("2006-01"), err)
 		http.Error(w, localized(r.Context(), "ErrFailedFetchFinancialData", "Failed to fetch financial data"), http.StatusInternalServerError)
 		return
 	}
@@ -325,10 +326,18 @@ func (h *PDFHandler) GenerateModerationReport(w http.ResponseWriter, r *http.Req
 	ctx := r.Context()
 	openReports := 0
 	resolvedReports := 0
-	_ = h.Repo.DB.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM reports WHERE LOWER(COALESCE(status, '')) IN ('open','pending','investigating')`).Scan(&openReports)
-	_ = h.Repo.DB.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM reports WHERE LOWER(COALESCE(status, '')) IN ('resolved','closed','dismissed')`).Scan(&resolvedReports)
+	if err := h.Repo.DB.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM reports WHERE LOWER(COALESCE(status, '')) IN ('open','pending','investigating')`).Scan(&openReports); err != nil {
+		log.Printf("[PDF REPORT] Failed to count open moderation reports: %v", err)
+		http.Error(w, localized(r.Context(), "ErrFailedToFetchModerationReport", "Failed to fetch moderation report"), http.StatusInternalServerError)
+		return
+	}
+	if err := h.Repo.DB.QueryRowContext(ctx, `
+		SELECT COUNT(*) FROM reports WHERE LOWER(COALESCE(status, '')) IN ('resolved','closed','dismissed')`).Scan(&resolvedReports); err != nil {
+		log.Printf("[PDF REPORT] Failed to count resolved moderation reports: %v", err)
+		http.Error(w, localized(r.Context(), "ErrFailedToFetchModerationReport", "Failed to fetch moderation report"), http.StatusInternalServerError)
+		return
+	}
 
 	rows, err := h.Repo.DB.QueryContext(ctx, `
 		SELECT id::text, created_at,
@@ -339,16 +348,29 @@ func (h *PDFHandler) GenerateModerationReport(w http.ResponseWriter, r *http.Req
 		http.Error(w, localized(r.Context(), "ErrFailedToFetchModerationReport", "Failed to fetch moderation report"), http.StatusInternalServerError)
 		return
 	}
-	defer rows.Close()
-
 	entries := make([]ModerationReportEntry, 0)
 	for rows.Next() {
 		var entry ModerationReportEntry
 		var date time.Time
-		if err := rows.Scan(&entry.ID, &date, &entry.Target, &entry.Reporter, &entry.Status, &entry.Reason); err == nil {
-			entry.Date = date.Format("2006-01-02 15:04")
-			entries = append(entries, entry)
+		if err := rows.Scan(&entry.ID, &date, &entry.Target, &entry.Reporter, &entry.Status, &entry.Reason); err != nil {
+			rows.Close()
+			log.Printf("[PDF REPORT] Failed to scan moderation report: %v", err)
+			http.Error(w, localized(r.Context(), "ErrFailedToFetchModerationReport", "Failed to fetch moderation report"), http.StatusInternalServerError)
+			return
 		}
+		entry.Date = date.Format("2006-01-02 15:04")
+		entries = append(entries, entry)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		log.Printf("[PDF REPORT] Failed while reading moderation reports: %v", err)
+		http.Error(w, localized(r.Context(), "ErrFailedToFetchModerationReport", "Failed to fetch moderation report"), http.StatusInternalServerError)
+		return
+	}
+	if err := rows.Close(); err != nil {
+		log.Printf("[PDF REPORT] Failed to close moderation report rows: %v", err)
+		http.Error(w, localized(r.Context(), "ErrFailedToFetchModerationReport", "Failed to fetch moderation report"), http.StatusInternalServerError)
+		return
 	}
 
 	data := ModerationReport{
@@ -376,12 +398,25 @@ func (h *PDFHandler) GeneratePlatformOverview(w http.ResponseWriter, r *http.Req
 
 	data := PlatformOverviewReport{Title: "Platform Operations Overview", GeneratedAt: time.Now().Format("January 02, 2006 15:04:05")}
 	ctx := r.Context()
-	_ = h.Repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&data.TotalUsers)
-	_ = h.Repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM users WHERE role = 'model'`).Scan(&data.TotalCreators)
-	_ = h.Repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM user_action_logs WHERE action_type IN ('LOGIN_SUCCESS','WS_CONNECT') AND created_at > NOW() - INTERVAL '24 hours'`).Scan(&data.ActiveUsers24h)
-	_ = h.Repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM reports WHERE LOWER(COALESCE(status,'')) IN ('open','pending','investigating')`).Scan(&data.PendingReports)
-	_ = h.Repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM chat_rooms WHERE COALESCE(status,'') = 'active'`).Scan(&data.OpenRooms)
-	_ = h.Repo.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM transactions WHERE status = 'COMPLETED' AND created_at > NOW() - INTERVAL '24 hours'`).Scan(&data.PaidCheckouts24h)
+	metrics := []struct {
+		name  string
+		query string
+		value *int
+	}{
+		{"total users", `SELECT COUNT(*) FROM users`, &data.TotalUsers},
+		{"total creators", `SELECT COUNT(*) FROM users WHERE role IN ('model', 'persona')`, &data.TotalCreators},
+		{"active users", `SELECT COUNT(DISTINCT user_id) FROM user_action_logs WHERE action_type IN ('LOGIN_SUCCESS','WS_CONNECT') AND created_at > NOW() - INTERVAL '24 hours'`, &data.ActiveUsers24h},
+		{"pending reports", `SELECT COUNT(*) FROM reports WHERE LOWER(COALESCE(status,'')) IN ('open','pending','investigating')`, &data.PendingReports},
+		{"open rooms", `SELECT COUNT(*) FROM rooms WHERE status = 'ACTIVE'`, &data.OpenRooms},
+		{"paid checkouts", `SELECT COUNT(*) FROM transactions WHERE status = 'COMPLETED' AND created_at > NOW() - INTERVAL '24 hours'`, &data.PaidCheckouts24h},
+	}
+	for _, metric := range metrics {
+		if err := h.Repo.DB.QueryRowContext(ctx, metric.query).Scan(metric.value); err != nil {
+			log.Printf("[PDF REPORT] Failed to fetch platform overview %s: %v", metric.name, err)
+			http.Error(w, localized(r.Context(), "ErrFailedFetchPlatformOverview", "Failed to fetch platform overview"), http.StatusInternalServerError)
+			return
+		}
+	}
 	h.renderAndStreamPDF(w, r, "platform_overview.html", data, "platform_overview.pdf")
 }
 

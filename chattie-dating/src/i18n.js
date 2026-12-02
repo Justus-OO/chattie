@@ -2853,7 +2853,10 @@ export function useI18n() {
     [dictionary]
   );
   const setLanguage = useCallback(
-    (nextLanguage) => updatePreferences({ language: languageByCode(nextLanguage).code }),
+    (nextLanguage, { manual = true } = {}) => updatePreferences({
+      language: languageByCode(nextLanguage).code,
+      languageManuallySelected: manual,
+    }),
     [updatePreferences]
   );
   const formatNumber = (value, options) => new Intl.NumberFormat(getLocale(language), options).format(value);

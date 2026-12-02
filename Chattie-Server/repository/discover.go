@@ -83,11 +83,9 @@ func (r *Repository) GetSwipeDeck(ctx context.Context, userID string, limit, off
                 SELECT 1 FROM user_media viewer_media
                 WHERE viewer_media.user_id = $1 AND NULLIF(BTRIM(viewer_media.url), '') IS NOT NULL
             )
-            AND (
-                cu.country_code IS NULL
-                OR l.country_code IS NULL
-                OR (l.country_code IS NOT NULL AND cu.country_code = l.country_code)
-                OR ` + globalModeOverrideSQL("cu.global_mode", "COALESCE(target_settings.global_mode, FALSE)") + `
+            AND NOT EXISTS (
+                SELECT 1 FROM regional_country_blocks blocked_country
+                WHERE blocked_country.country_code = l.country_code
             )
             AND NULLIF(BTRIM(p.display_name), '') IS NOT NULL
             AND EXISTS (
@@ -146,7 +144,7 @@ func (r *Repository) GetSwipeDeck(ctx context.Context, userID string, limit, off
           m.images, 
           ` + tagCompatibilityScoreSQL("m.my_tags", "m.their_tags") + ` AS match_pct
        FROM potential_matches m
-       -- Either user's Global Mode opt-in allows cross-region discovery.
+       -- Cross-region discovery requires both users to opt in to Global Mode.
        WHERE (` + globalModeOverrideSQL("m.global_mode", "m.target_global_mode") + `
           OR (m.distance_km <= m.max_distance_km AND m.distance_km <= m.target_max_distance_km)
        )
@@ -273,6 +271,10 @@ func (r *Repository) GetSwipeDeckDiagnostics(ctx context.Context, userID string)
 					WHERE (block.blocker_id = $1 AND block.blocked_id = candidate.id)
 						OR (block.blocker_id = candidate.id AND block.blocked_id = $1)
 				)
+				AND NOT EXISTS (
+					SELECT 1 FROM regional_country_blocks blocked_country
+					WHERE blocked_country.country_code = location.country_code
+				)
 				AND (
 					COALESCE(candidate_settings.privacy_incognito, FALSE) = FALSE
 					OR EXISTS (
@@ -312,12 +314,6 @@ func (r *Repository) GetSwipeDeckDiagnostics(ctx context.Context, userID string)
 		location_matches AS (
 			SELECT * FROM intent_matches candidate
 			WHERE (
-				candidate.viewer_country_code IS NULL
-				OR candidate.target_country_code IS NULL
-				OR candidate.target_country_code = candidate.viewer_country_code
-				OR ` + globalModeOverrideSQL("candidate.viewer_global_mode", "candidate.target_global_mode") + `
-			)
-			AND (
 				` + globalModeOverrideSQL("candidate.viewer_global_mode", "candidate.target_global_mode") + `
 				OR (candidate.distance_km <= candidate.viewer_max_distance_km
 					AND candidate.distance_km <= candidate.target_max_distance_km)

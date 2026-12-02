@@ -3,8 +3,10 @@ package handlers
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"os"
@@ -28,15 +30,14 @@ type NSFWCheckResponse struct {
 	} `json:"error"`
 }
 
+var errNSFWModerationUnavailable = errors.New("explicit-content moderation is not configured")
+
 // CheckNSFW sends the image buffer to an external moderation API
 func CheckNSFW(fileBytes []byte, filename string) (bool, error) {
-	// Note: Replace these with your actual Sightengine (or AWS/GCP) credentials
-	apiUser := os.Getenv("NSFW_API_USER")
-	apiSecret := os.Getenv("NSFW_API_SECRET")
-
-	if apiUser == "NSFW_API_USER" {
-		// Bypass if credentials aren't set yet so your app doesn't break during dev
-		return false, nil
+	apiUser := strings.TrimSpace(os.Getenv("NSFW_API_USER"))
+	apiSecret := strings.TrimSpace(os.Getenv("NSFW_API_SECRET"))
+	if apiUser == "" || apiSecret == "" || apiUser == "NSFW_API_USER" || apiSecret == "NSFW_API_SECRET" {
+		return false, errNSFWModerationUnavailable
 	}
 
 	payload := &bytes.Buffer{}
@@ -46,12 +47,22 @@ func CheckNSFW(fileBytes []byte, filename string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	part.Write(fileBytes)
+	if _, err := part.Write(fileBytes); err != nil {
+		return false, err
+	}
 
-	_ = writer.WriteField("models", "nudity-2.0")
-	_ = writer.WriteField("api_user", apiUser)
-	_ = writer.WriteField("api_secret", apiSecret)
-	writer.Close()
+	if err := writer.WriteField("models", "nudity-2.0"); err != nil {
+		return false, err
+	}
+	if err := writer.WriteField("api_user", apiUser); err != nil {
+		return false, err
+	}
+	if err := writer.WriteField("api_secret", apiSecret); err != nil {
+		return false, err
+	}
+	if err := writer.Close(); err != nil {
+		return false, err
+	}
 
 	req, err := http.NewRequest("POST", "https://api.sightengine.com/1.0/check.json", payload)
 	if err != nil {
@@ -65,13 +76,16 @@ func CheckNSFW(fileBytes []byte, filename string) (bool, error) {
 		return false, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return false, fmt.Errorf("explicit-content moderation returned HTTP %d", resp.StatusCode)
+	}
 
 	var result NSFWCheckResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return false, err
 	}
 
-	if result.Status == "failure" {
+	if result.Status != "success" {
 		return false, fmt.Errorf("API Error: %s", result.Error.Message)
 	}
 
@@ -128,7 +142,9 @@ func (h *ChatMediaHandler) UploadChatMedia(w http.ResponseWriter, r *http.Reques
 	if !strings.HasPrefix(strings.ToLower(handler.Header.Get("Content-Type")), "audio/") {
 		isNSFW, err := CheckNSFW(fileBytes, handler.Filename)
 		if err != nil {
-			fmt.Printf("[MODERATION WARNING] API call failed: %v\n", err)
+			log.Printf("[MODERATION] Could not inspect chat media for user %s: %v", userID, err)
+			http.Error(w, localized(r.Context(), "ErrExplicitModerationUnavailable", "Media could not be uploaded because explicit-content moderation is unavailable"), http.StatusServiceUnavailable)
+			return
 		}
 
 		if isNSFW {

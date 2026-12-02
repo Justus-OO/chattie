@@ -96,10 +96,14 @@ func (r *Repository) GetUserAuditProfile(userID string) (*UserAuditProfile, erro
 	}
 
 	// 1. Fetch Risk Score
-	_ = r.DB.QueryRowContext(ctx, "SELECT COALESCE(risk_score, 0) FROM client_behavior WHERE user_id = $1", userID).Scan(&profile.RiskScore)
+	if err := r.DB.QueryRowContext(ctx, "SELECT COALESCE(MAX(risk_score), 0) FROM client_behavior WHERE user_id = $1", userID).Scan(&profile.RiskScore); err != nil {
+		return nil, fmt.Errorf("fetch risk score: %w", err)
+	}
 
 	// 2. Fetch Actual Lifetime Spend (As a Client)
-	_ = r.DB.QueryRowContext(ctx, "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE client_id = $1 AND status = 'COMPLETED'", userID).Scan(&profile.LifetimeSpend)
+	if err := r.DB.QueryRowContext(ctx, "SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE client_id = $1 AND status = 'COMPLETED'", userID).Scan(&profile.LifetimeSpend); err != nil {
+		return nil, fmt.Errorf("fetch lifetime spend: %w", err)
+	}
 
 	// 3. Fetch Action Logs safely
 	actionRows, err := r.DB.QueryContext(ctx, `
@@ -111,13 +115,20 @@ func (r *Repository) GetUserAuditProfile(userID string) (*UserAuditProfile, erro
 	if err != nil {
 		return nil, fmt.Errorf("fetch action logs: %w", err)
 	}
-	defer actionRows.Close()
-
 	for actionRows.Next() {
 		var log AuditLog
-		if err := actionRows.Scan(&log.Time, &log.Action, &log.IP); err == nil {
-			profile.ActionLogs = append(profile.ActionLogs, log)
+		if err := actionRows.Scan(&log.Time, &log.Action, &log.IP); err != nil {
+			actionRows.Close()
+			return nil, fmt.Errorf("scan action log: %w", err)
 		}
+		profile.ActionLogs = append(profile.ActionLogs, log)
+	}
+	if err := actionRows.Err(); err != nil {
+		actionRows.Close()
+		return nil, fmt.Errorf("iterate action logs: %w", err)
+	}
+	if err := actionRows.Close(); err != nil {
+		return nil, fmt.Errorf("close action log rows: %w", err)
 	}
 
 	// 4. Fetch Moderation History safely
@@ -130,45 +141,70 @@ func (r *Repository) GetUserAuditProfile(userID string) (*UserAuditProfile, erro
 	if err != nil {
 		return nil, fmt.Errorf("fetch moderation events: %w", err)
 	}
-	defer modRows.Close()
-
 	for modRows.Next() {
 		var evt ModerationEvent
-		if err := modRows.Scan(&evt.Date, &evt.Type, &evt.Reason); err == nil {
-			profile.ModerationEvents = append(profile.ModerationEvents, evt)
+		if err := modRows.Scan(&evt.Date, &evt.Type, &evt.Reason); err != nil {
+			modRows.Close()
+			return nil, fmt.Errorf("scan moderation event: %w", err)
 		}
+		profile.ModerationEvents = append(profile.ModerationEvents, evt)
+	}
+	if err := modRows.Err(); err != nil {
+		modRows.Close()
+		return nil, fmt.Errorf("iterate moderation events: %w", err)
+	}
+	if err := modRows.Close(); err != nil {
+		return nil, fmt.Errorf("close moderation event rows: %w", err)
 	}
 
 	return profile, nil
 }
 
 // GetFinancialLedger fetches platform financial summary with strict timeouts
-func (r *Repository) GetFinancialLedger(year int, month int) (*FinancialLedgerReport, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+func (r *Repository) GetFinancialLedger(parent context.Context, year int, month int) (*FinancialLedgerReport, error) {
+	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
 
+	periodStart, periodEnd, err := financialLedgerRange(year, month)
+	if err != nil {
+		return nil, err
+	}
 	period := fmt.Sprintf("%d-%02d", year, month)
 	report := &FinancialLedgerReport{Period: period}
 
-	// 1. Fetch Transactions
+	// Keep the detail list bounded while computing totals over the full period.
 	txRows, err := r.DB.QueryContext(ctx, `
-       SELECT id, created_at, tx_type, amount, status FROM transactions
-       WHERE EXTRACT(YEAR FROM created_at) = $1 AND EXTRACT(MONTH FROM created_at) = $2
+       SELECT id::text, created_at, tx_type, amount, status FROM transactions
+       WHERE created_at >= $1 AND created_at < $2
        ORDER BY created_at DESC
-       LIMIT 100`, year, month)
+       LIMIT 100`, periodStart, periodEnd)
 	if err != nil {
 		return nil, fmt.Errorf("fetch transactions: %w", err)
 	}
-	defer txRows.Close()
 
 	for txRows.Next() {
 		var tx FinancialTx
-		if err := txRows.Scan(&tx.ID, &tx.Date, &tx.Type, &tx.Amount, &tx.Status); err == nil {
-			report.Transactions = append(report.Transactions, tx)
-			if tx.Status == "COMPLETED" {
-				report.GrossRevenue += tx.Amount
-			}
+		if err := txRows.Scan(&tx.ID, &tx.Date, &tx.Type, &tx.Amount, &tx.Status); err != nil {
+			txRows.Close()
+			return nil, fmt.Errorf("scan transactions: %w", err)
 		}
+		report.Transactions = append(report.Transactions, tx)
+	}
+	if err := txRows.Err(); err != nil {
+		txRows.Close()
+		return nil, fmt.Errorf("iterate transactions: %w", err)
+	}
+	if err := txRows.Close(); err != nil {
+		return nil, fmt.Errorf("close transaction rows: %w", err)
+	}
+	if err := r.DB.QueryRowContext(ctx, `
+		SELECT COALESCE(SUM(amount), 0)
+		FROM transactions
+		WHERE created_at >= $1 AND created_at < $2
+		  AND status = 'COMPLETED'
+		  AND UPPER(COALESCE(tx_type, '')) NOT LIKE '%PAYOUT%'
+	`, periodStart, periodEnd).Scan(&report.GrossRevenue); err != nil {
+		return nil, fmt.Errorf("sum completed revenue: %w", err)
 	}
 
 	// Calculate net revenue (Standard 30% platform cut)
@@ -177,16 +213,16 @@ func (r *Repository) GetFinancialLedger(year int, month int) (*FinancialLedgerRe
 
 	// 2. Fetch Top Earners
 	earnerRows, err := r.DB.QueryContext(ctx, `
-       SELECT u.id, u.username, COALESCE(SUM(t.amount), 0) as revenue
+       SELECT u.id::text, u.username, COALESCE(SUM(t.amount), 0) as revenue
        FROM users u
        INNER JOIN transactions t ON u.id = t.model_id
-       WHERE u.role = 'model' 
+       WHERE u.role IN ('model', 'persona')
          AND t.status = 'COMPLETED'
-         AND EXTRACT(YEAR FROM t.created_at) = $1
-         AND EXTRACT(MONTH FROM t.created_at) = $2
+         AND UPPER(COALESCE(t.tx_type, '')) NOT LIKE '%PAYOUT%'
+         AND t.created_at >= $1 AND t.created_at < $2
        GROUP BY u.id, u.username
        ORDER BY revenue DESC
-       LIMIT 10`, year, month)
+       LIMIT 10`, periodStart, periodEnd)
 	if err != nil {
 		return nil, fmt.Errorf("fetch top earners: %w", err)
 	}
@@ -194,12 +230,24 @@ func (r *Repository) GetFinancialLedger(year int, month int) (*FinancialLedgerRe
 
 	for earnerRows.Next() {
 		var earner EarnerSummary
-		if err := earnerRows.Scan(&earner.UserID, &earner.Username, &earner.Revenue); err == nil {
-			report.TopEarners = append(report.TopEarners, earner)
+		if err := earnerRows.Scan(&earner.UserID, &earner.Username, &earner.Revenue); err != nil {
+			return nil, fmt.Errorf("scan top earners: %w", err)
 		}
+		report.TopEarners = append(report.TopEarners, earner)
+	}
+	if err := earnerRows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate top earners: %w", err)
 	}
 
 	return report, nil
+}
+
+func financialLedgerRange(year, month int) (time.Time, time.Time, error) {
+	if year < 1 || year > 9999 || month < 1 || month > 12 {
+		return time.Time{}, time.Time{}, fmt.Errorf("invalid financial ledger period: %04d-%02d", year, month)
+	}
+	start := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+	return start, start.AddDate(0, 1, 0), nil
 }
 
 // GetSecurityTelemetry fetches security metrics aggregating real system events

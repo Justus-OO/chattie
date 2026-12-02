@@ -832,29 +832,19 @@ func (c *Client) readPump(repo *repository.ChatRepository) {
 		// MODERATION FILTER ENGINE
 		// =======================================================
 		originalText := msg.Content
-		isFlagged := false
-		explicitHit := false
-
-		if c.Role == "model" || c.Role == "operator" {
-			cleanText, flagged := MaskSocialInfo(msg.Content)
-			msg.Content = cleanText
-			isFlagged = flagged
-		} else if contentMode != "mature" {
-			explicitHit = HasBadWords(msg.Content)
-			cleanText, flagged := MaskBadWords(msg.Content)
-			msg.Content = cleanText
-			isFlagged = flagged
-		}
+		var isFlagged, explicitHit bool
+		msg.Content, isFlagged, explicitHit = moderateChatText(c.Role, contentMode, msg.RoomID == "" && msg.RecipientID != "", msg.Content)
 		msg.IsFlagged = isFlagged
 
 		if isFlagged {
 			// Pass originalText as the 4th parameter for admin evidence
 			go repo.AutoCreateReport(c.UserID, "SYSTEM", "Automated Flag: Restricted Vocabulary Used", originalText)
 
+			metadata, _ := json.Marshal(map[string]string{"content": originalText})
 			ActionLogQueue <- models.ActionLog{
 				UserID:     c.UserID,
 				ActionType: "MODERATION_FLAG",
-				Metadata:   `{"content":"` + originalText + `"}`,
+				Metadata:   string(metadata),
 			}
 			if explicitHit && c.Hub.Repo != nil {
 				muteCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

@@ -3,4 +3,6 @@
 </style></head><body><header><h1>{{.Title}}</h1><div class="period">{{.Period}} · {{.GeneratedAt}}</div></header>
 <section class="metrics"><div class="metric"><span>Gross revenue</span><strong>{{.GrossRevenue}}</strong></div><div class="metric"><span>Platform net</span><strong>{{.NetRevenue}}</strong></div><div class="metric"><span>Total payouts</span><strong>{{.TotalPayouts}}</strong></div></section>
 <table><thead><tr><th>ID</th><th>Date</th><th>Type</th><th>Amount</th><th>Status</th></tr></thead><tbody>{{range .Transactions}}<tr><td>{{.ID}}</td><td>{{.Date}}</td><td>{{.Type}}</td><td>{{.Amount}}</td><td>{{.Status}}</td></tr>{{else}}<tr><td colspan="5">No transactions for this period</td></tr>{{end}}</tbody></table>
+<h2 style="margin-top:16px;font-size:13px">Top earners</h2>
+<table><thead><tr><th>Creator</th><th>Gross revenue</th><th>Creator share</th></tr></thead><tbody>{{range .TopEarners}}<tr><td>{{.Username}}</td><td>{{.Revenue}}</td><td>{{.Cut}}</td></tr>{{else}}<tr><td colspan="3">No creator earnings for this period</td></tr>{{end}}</tbody></table>
 <div class="footer">Confidential finance report · Chattie</div></body></html>

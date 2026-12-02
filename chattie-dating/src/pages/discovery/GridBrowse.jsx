@@ -10,6 +10,7 @@ import ChattieLoader from '../../components/ChattieLoader';
 // Services
 import { discoveryService } from '../../api/discovery.service';
 import { usePremiumStatus } from '../../hooks/usePremiumStatus';
+import { useSyncDiscoveryLocation } from '../../hooks/useSyncDiscoveryLocation';
 import './discovery.css';
 import { useI18n } from '../../i18n';
 
@@ -22,6 +23,7 @@ export default function GridBrowse() {
   const navigate = useNavigate();
   const { t } = useI18n();
   const isPremium = usePremiumStatus();
+  useSyncDiscoveryLocation();
   const translateRef = useRef(t);
   translateRef.current = t;
 

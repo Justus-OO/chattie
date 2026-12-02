@@ -69,3 +69,21 @@ func TestBundledGeoCatalogLoads(t *testing.T) {
 		t.Fatal("bundled city catalog should contain Nairobi")
 	}
 }
+
+func TestDefaultLanguageForCountry(t *testing.T) {
+	tests := []struct {
+		countryCode string
+		want        string
+	}{
+		{countryCode: "DE", want: "de"},
+		{countryCode: "ke", want: "sw"},
+		{countryCode: "CN", want: "zh-CN"},
+		{countryCode: "US", want: "en"},
+	}
+
+	for _, test := range tests {
+		if got := DefaultLanguageForCountry(test.countryCode); got != test.want {
+			t.Errorf("DefaultLanguageForCountry(%q) = %q, want %q", test.countryCode, got, test.want)
+		}
+	}
+}

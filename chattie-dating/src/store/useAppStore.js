@@ -14,6 +14,7 @@ export const useAppStore = create(
       userPreferences: {
         theme: 'light',
         language: 'en',
+        languageManuallySelected: false,
         notificationsEnabled: true,
         isPremium: false,
       },

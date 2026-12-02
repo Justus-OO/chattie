@@ -122,11 +122,9 @@ func (r *Repository) GetGridProfiles(ctx context.Context, userID string, filters
 				  SELECT 1 FROM user_media viewer_media
 				  WHERE viewer_media.user_id = $1 AND NULLIF(BTRIM(viewer_media.url), '') IS NOT NULL
 			  )
-			  AND (
-				  cu.country_code IS NULL
-				  OR l.country_code IS NULL
-				  OR (l.country_code IS NOT NULL AND cu.country_code = l.country_code)
-				  OR ` + globalModeOverrideSQL("cu.global_mode", "COALESCE(target_settings.global_mode, FALSE)") + `
+			  AND NOT EXISTS (
+				  SELECT 1 FROM regional_country_blocks blocked_country
+				  WHERE blocked_country.country_code = l.country_code
 			  )
 			  AND NULLIF(BTRIM(p.display_name), '') IS NOT NULL
 			  AND EXISTS (
@@ -188,7 +186,7 @@ func (r *Repository) GetGridProfiles(ctx context.Context, userID string, filters
 	args := []interface{}{userID} // $1 is always the current user's ID
 	argID := 2
 
-	// Either user's Global Mode opt-in bypasses cross-region and distance limits.
+	// Cross-region discovery requires mutual Global Mode opt-in.
 	whereClauses = append(whereClauses, "("+globalModeOverrideSQL("global_mode", "target_global_mode")+" OR (distance_km <= max_distance_km AND distance_km <= target_max_distance_km))")
 
 	// Dynamic Age Overrides (If user adjusts sliders in the UI)

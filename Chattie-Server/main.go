@@ -149,7 +149,7 @@ func main() {
 	// =======================================================
 	go handlers.StartActionLogger(repo)
 	go handlers.ProcessActionJobs(context.Background(), repo)
-	go handlers.ProcessExportJobs(context.Background(), repo, settingsRepo, emailHandler)
+	go handlers.ProcessExportJobs(context.Background(), repo, settingsRepo, emailHandler, eventHandler)
 
 	cronWorker := workers.NewCronWorker(repo, notifService)
 	cronWorker.Start(context.Background())
@@ -174,7 +174,7 @@ func main() {
 	interactionHandler := handlers.NewInteractionHandler(repo, eventHandler, uploadService)
 	roomHandler := handlers.NewRoomHandler(roomRepo, eventHandler)
 	notificationHandler := handlers.NewNotificationHandler(repo, eventHandler.Push)
-	locationHandler := handlers.NewLocationHandler(locationCatalog)
+	locationHandler := handlers.NewLocationHandler(locationCatalog, repo)
 
 	// Settings & Billing Handlers
 	billingHandler := handlers.NewBillingHandler(repo, billingRouter, eventHandler)
@@ -252,6 +252,7 @@ func main() {
 		r.Use(middlewares.AuthMiddlewareWithDB(db))
 		r.Use(middlewares.RegionalUserMiddleware(db))
 		r.Get("/api/locations/nearest-city", locationHandler.GetNearestCity)
+		r.Post("/api/locations/me", locationHandler.UpdateCurrentLocation)
 		r.Get("/api/auth/two-factor", authHandler.GetTwoFactorSettings)
 		r.Post("/api/auth/two-factor/setup", authHandler.RequestTwoFactorChange)
 		r.Post("/api/auth/two-factor/verify", authHandler.VerifyTwoFactorChange)

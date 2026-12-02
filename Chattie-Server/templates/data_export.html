@@ -1,61 +1,153 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="utf-8">
     <style>
-        body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; background-color: #000; color: #fff; margin: 0; padding: 40px; }
-        .header { border-bottom: 2px solid #333; padding-bottom: 20px; margin-bottom: 30px; }
-        h1 { color: #fff; text-transform: uppercase; letter-spacing: 2px; margin: 0; }
-        .meta { font-size: 10px; color: #888; text-transform: uppercase; margin-top: 5px; }
-        h2 { color: #facc15; text-transform: uppercase; border-bottom: 1px solid #333; padding-bottom: 5px; margin-top: 40px; font-size: 14px; }
-        .card { background: #111; border: 1px solid #333; padding: 20px; margin-bottom: 15px; }
-        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-        .label { font-size: 9px; color: #888; text-transform: uppercase; }
-        .val { font-size: 13px; font-weight: bold; margin-bottom: 10px; }
-        .list-item { border-bottom: 1px solid #222; padding: 10px 0; }
-        .list-item:last-child { border-bottom: none; }
-        .sub-text { font-size: 10px; color: #888; }
+        @page { size: A4; margin: 14mm; }
+        * { box-sizing: border-box; }
+        body { margin: 0; color: #27212a; font: 10px Arial, sans-serif; }
+        header { border-bottom: 3px solid #d24f74; margin-bottom: 20px; padding-bottom: 12px; }
+        h1 { margin: 0; font-size: 24px; }
+        h2 { margin: 0; font-size: 13px; }
+        .meta, .muted { color: #716875; }
+        .meta { margin-top: 5px; font-size: 9px; }
+        section { margin: 18px 0; break-inside: avoid; }
+        .section-head { align-items: center; border-bottom: 1px solid #eadfe4; display: flex; justify-content: space-between; margin-bottom: 9px; padding-bottom: 6px; }
+        .number { color: #c53760; font-weight: bold; margin-right: 7px; }
+        .count { color: #716875; font-size: 8px; text-transform: uppercase; }
+        .grid { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; }
+        .cell { border: 1px solid #eee7eb; padding: 8px; min-width: 0; }
+        .label { color: #716875; display: block; font-size: 8px; margin-bottom: 4px; text-transform: uppercase; }
+        .value { display: block; overflow-wrap: anywhere; }
+        table { border-collapse: collapse; width: 100%; }
+        th { background: #f7f1f4; color: #625662; font-size: 8px; text-align: left; text-transform: uppercase; }
+        th, td { border-bottom: 1px solid #eee7eb; padding: 6px; vertical-align: top; overflow-wrap: anywhere; }
+        td { font-size: 8px; }
+        .empty { border: 1px solid #eee7eb; color: #716875; padding: 10px; }
+        .subsection { margin-top: 12px; }
+        .subsection h3 { font-size: 10px; margin: 0 0 6px; }
+        .pill { border: 1px solid #d7cbd2; border-radius: 10px; display: inline-block; padding: 2px 6px; }
+        footer { border-top: 1px solid #eadfe4; color: #716875; font-size: 8px; margin-top: 18px; padding-top: 8px; }
     </style>
 </head>
 <body>
-<div class="header">
+<header>
     <h1>Personal Data Dossier</h1>
-    <div class="meta">Account: {{.UserID}} | Exported: {{.ExportDate}}</div>
-</div>
+    <div class="meta">Account {{.Dossier.Profile.ID}} · Generated {{.ExportDate}} · Chattie</div>
+</header>
 
-<h2>1. Profile & Settings</h2>
-<div class="card">
+<section>
+    <div class="section-head"><h2><span class="number">01</span>Account &amp; Profile Identity</h2><span class="count">Verified record</span></div>
     <div class="grid">
-        <div><div class="label">Global Mode</div><div class="val">{{.Settings.IsGlobal}}</div></div>
-        <div><div class="label">Show Me</div><div class="val">{{.Settings.ShowMe}}</div></div>
-        <div><div class="label">Incognito Browsing</div><div class="val">{{index .Settings.Privacy "incognito"}}</div></div>
-        <div><div class="label">Read Receipts</div><div class="val">{{index .Settings.Privacy "readReceipts"}}</div></div>
+        <div class="cell"><span class="label">Display name</span><span class="value">{{.Dossier.Profile.DisplayName}}</span></div>
+        <div class="cell"><span class="label">Username</span><span class="value">@{{.Dossier.Profile.Username}}</span></div>
+        <div class="cell"><span class="label">Email</span><span class="value">{{.Dossier.Profile.Email}}</span></div>
+        <div class="cell"><span class="label">Email verified</span><span class="value">{{if .Dossier.Profile.EmailVerifiedAt}}{{.Dossier.Profile.EmailVerifiedAt}}{{else}}Not verified{{end}}</span></div>
+        <div class="cell"><span class="label">Sign-in provider</span><span class="value">{{.Dossier.Profile.Provider}}</span></div>
+        <div class="cell"><span class="label">Account created</span><span class="value">{{.Dossier.Profile.CreatedAt}}</span></div>
+        <div class="cell"><span class="label">Account role / status</span><span class="value">{{.Dossier.Profile.Role}} / {{.Dossier.Profile.Status}}</span></div>
+        <div class="cell"><span class="label">Gender / date of birth</span><span class="value">{{.Dossier.Profile.Gender}} / {{.Dossier.Profile.DateOfBirth}}</span></div>
+        <div class="cell"><span class="label">Verification</span><span class="value">{{if .Dossier.Profile.IsVerified}}Verified{{else}}Unverified{{end}}</span></div>
+        <div class="cell"><span class="label">Phone number / verified</span><span class="value">{{if .Dossier.Profile.PhoneNumber}}{{.Dossier.Profile.PhoneNumber}}{{else}}Not provided{{end}} / {{if .Dossier.Profile.PhoneVerifiedAt}}{{.Dossier.Profile.PhoneVerifiedAt}}{{else}}Not verified{{end}}</span></div>
+        <div class="cell"><span class="label">Job / intent / height</span><span class="value">{{if .Dossier.Profile.JobTitle}}{{.Dossier.Profile.JobTitle}}{{else}}Not provided{{end}} / {{.Dossier.Profile.Intent}} / {{if .Dossier.Profile.HeightCm}}{{.Dossier.Profile.HeightCm}} cm{{else}}Not provided{{end}}</span></div>
+        <div class="cell"><span class="label">Location</span><span class="value">{{.Dossier.Profile.City}}, {{.Dossier.Profile.Country}} ({{.Dossier.Profile.CountryCode}})</span></div>
+        <div class="cell"><span class="label">Stored coordinates</span><span class="value">{{.Dossier.Profile.Latitude}}, {{.Dossier.Profile.Longitude}}</span></div>
+        <div class="cell"><span class="label">Profile bio</span><span class="value">{{if .Dossier.Profile.Bio}}{{.Dossier.Profile.Bio}}{{else}}Not provided{{end}}</span></div>
+        <div class="cell"><span class="label">Avatar URL</span><span class="value">{{if .Dossier.Profile.AvatarURL}}{{.Dossier.Profile.AvatarURL}}{{else}}Not provided{{end}}</span></div>
+        <div class="cell"><span class="label">Cover image URL</span><span class="value">{{if .Dossier.Profile.CoverURL}}{{.Dossier.Profile.CoverURL}}{{else}}Not provided{{end}}</span></div>
     </div>
-</div>
+</section>
 
-<h2>2. Connection Roster ({{.MatchCount}} Matches)</h2>
-<div class="card">
-    {{range .Matches}}
-    <div class="list-item">
-        <div class="val">Match ID: {{.ID}}</div>
-        <div class="sub-text">Matched on: {{.CreatedAt}}</div>
+<section>
+    <div class="section-head"><h2><span class="number">02</span>Subscription &amp; Billing</h2><span class="count">{{.Dossier.Subscription.Plan}}</span></div>
+    <div class="grid">
+        <div class="cell"><span class="label">Plan</span><span class="value">{{.Dossier.Subscription.Plan}}</span></div>
+        <div class="cell"><span class="label">Subscription status</span><span class="value">{{.Dossier.Subscription.Status}}</span></div>
+        <div class="cell"><span class="label">Started</span><span class="value">{{if .Dossier.Subscription.StartedAt}}{{.Dossier.Subscription.StartedAt}}{{else}}Not recorded{{end}}</span></div>
+        <div class="cell"><span class="label">Expires / renews</span><span class="value">{{if .Dossier.Subscription.ExpiresAt}}{{.Dossier.Subscription.ExpiresAt}}{{else}}Not recorded{{end}}</span></div>
     </div>
-    {{else}}
-    <div class="sub-text">No matches found on record.</div>
-    {{end}}
-</div>
-
-<h2>3. Communication Logs ({{.MsgCount}} Messages)</h2>
-<div class="card">
-    {{range .Messages}}
-    <div class="list-item">
-        <div class="sub-text">[{{.CreatedAt}}] - <b>Type:</b> {{.Type}}</div>
-        <div class="val" style="margin-top: 5px;">{{.Content}}</div>
+    <div class="subsection"><h3>Transactions ({{len .Dossier.Transactions}})</h3>
+        {{if .Dossier.Transactions}}
+        <table><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Status</th><th>Counterparty</th></tr></thead><tbody>
+        {{range .Dossier.Transactions}}<tr><td>{{.Date}}</td><td>{{.Type}}</td><td>{{.Amount}}</td><td>{{.Status}}</td><td>{{.Counterparty}}</td></tr>{{end}}
+        </tbody></table>
+        {{else}}<div class="empty">No transactions found.</div>{{end}}
     </div>
-    {{else}}
-    <div class="sub-text">No message history found on record.</div>
-    {{end}}
-</div>
+</section>
 
+<section>
+    <div class="section-head"><h2><span class="number">03</span>Discovery &amp; Privacy Settings</h2><span class="count">Preferences</span></div>
+    <div class="grid">
+        <div class="cell"><span class="label">Language</span><span class="value">{{if .Dossier.Settings.Language}}{{.Dossier.Settings.Language}}{{else}}System default{{end}} {{if .Dossier.Settings.LanguageAuto}}(location default){{end}}</span></div>
+        <div class="cell"><span class="label">Global Mode</span><span class="value">{{.Dossier.Settings.GlobalMode}}</span></div>
+        <div class="cell"><span class="label">Incognito browsing</span><span class="value">{{.Dossier.Settings.Incognito}}</span></div>
+        <div class="cell"><span class="label">Show me / interested in</span><span class="value">{{.Dossier.Settings.ShowMe}} / {{.Dossier.Settings.InterestedIn}}</span></div>
+        <div class="cell"><span class="label">Age range / radius</span><span class="value">{{.Dossier.Settings.MinAge}}–{{.Dossier.Settings.MaxAge}} / {{.Dossier.Settings.MaxDistanceKm}} km</span></div>
+        <div class="cell"><span class="label">Read receipts</span><span class="value">{{.Dossier.Settings.ReadReceipts}}</span></div>
+        <div class="cell"><span class="label">Notifications (matches / messages / super likes / offers)</span><span class="value">{{.Dossier.Settings.NotifyMatches}} / {{.Dossier.Settings.NotifyMessages}} / {{.Dossier.Settings.NotifySuperLikes}} / {{.Dossier.Settings.NotifyOffers}}</span></div>
+        <div class="cell"><span class="label">Connected services</span><span class="value">Spotify: {{.Dossier.Settings.SpotifyConnected}} · Instagram: {{.Dossier.Settings.InstagramConnected}}</span></div>
+    </div>
+    <div class="subsection"><h3>Discovery interactions ({{len .Dossier.Interactions}})</h3>
+        {{if .Dossier.Interactions}}
+        <table><thead><tr><th>Action</th><th>Profile</th><th>Date</th><th>Match</th></tr></thead><tbody>
+        {{range .Dossier.Interactions}}<tr><td>{{.Action}}</td><td>{{.PeerName}}</td><td>{{.CreatedAt}}</td><td>{{.IsMatch}}</td></tr>{{end}}
+        </tbody></table>
+        {{else}}<div class="empty">No discovery interactions found.</div>{{end}}
+    </div>
+    <div class="subsection"><h3>Profile tags ({{len .Dossier.Tags}})</h3>
+        {{if .Dossier.Tags}}{{range .Dossier.Tags}}<span class="pill">{{.}}</span> {{end}}{{else}}<div class="empty">No profile tags found.</div>{{end}}
+    </div>
+    <div class="subsection"><h3>Profile media ({{len .Dossier.Media}})</h3>
+        {{if .Dossier.Media}}
+        <table><thead><tr><th>Media ID</th><th>URL</th><th>Type</th><th>Primary</th><th>Added</th></tr></thead><tbody>
+        {{range .Dossier.Media}}<tr><td>{{.ID}}</td><td>{{.URL}}</td><td>{{.MimeType}}</td><td>{{.IsPrimary}}</td><td>{{.CreatedAt}}</td></tr>{{end}}
+        </tbody></table>
+        {{else}}<div class="empty">No profile media found.</div>{{end}}
+    </div>
+</section>
+
+<section>
+    <div class="section-head"><h2><span class="number">04</span>Connection Roster</h2><span class="count">{{len .Dossier.Matches}} matches</span></div>
+    {{if .Dossier.Matches}}
+    <table><thead><tr><th>Connection ID</th><th>Peer name</th><th>Matched at</th><th>Status</th></tr></thead><tbody>
+    {{range .Dossier.Matches}}<tr><td>{{.ID}}</td><td>{{.PeerName}}</td><td>{{.MatchedAt}}</td><td>{{.Status}}</td></tr>{{end}}
+    </tbody></table>
+    {{else}}<div class="empty">No matches found on record.</div>{{end}}
+</section>
+
+<section>
+    <div class="section-head"><h2><span class="number">05</span>Communication Logs</h2><span class="count">{{len .Dossier.Messages}} messages</span></div>
+    {{if .Dossier.Messages}}
+    <table><thead><tr><th>Timestamp</th><th>Direction</th><th>Recipient / room</th><th>Type</th><th>Content</th><th>Media</th></tr></thead><tbody>
+    {{range .Dossier.Messages}}<tr><td>{{.SentAt}}</td><td>{{.Direction}}</td><td>{{.Recipient}}</td><td>{{.Type}}</td><td>{{.Content}}</td><td>{{.Media}}</td></tr>{{end}}
+    </tbody></table>
+    {{else}}<div class="empty">No message history found on record.</div>{{end}}
+</section>
+
+<section>
+    <div class="section-head"><h2><span class="number">06</span>Safety, Blocks &amp; Sessions</h2><span class="count">{{len .Dossier.Sessions}} sessions</span></div>
+    <div class="subsection"><h3>Blocks ({{len .Dossier.Blocks}})</h3>
+        {{if .Dossier.Blocks}}
+        <table><thead><tr><th>Relationship</th><th>Username</th><th>Date</th></tr></thead><tbody>
+        {{range .Dossier.Blocks}}<tr><td>{{.Direction}}</td><td>{{.Username}}</td><td>{{.CreatedAt}}</td></tr>{{end}}
+        </tbody></table>
+        {{else}}<div class="empty">No blocks found.</div>{{end}}
+    </div>
+    <div class="subsection"><h3>Account sessions</h3>
+        {{if .Dossier.Sessions}}
+        <table><thead><tr><th>Device</th><th>IP address</th><th>Created</th><th>Last active</th><th>State</th></tr></thead><tbody>
+        {{range .Dossier.Sessions}}<tr><td>{{.Device}}</td><td>{{.IPAddress}}</td><td>{{.CreatedAt}}</td><td>{{.LastActive}}</td><td>{{.State}}</td></tr>{{end}}
+        </tbody></table>
+        {{else}}<div class="empty">No account sessions found.</div>{{end}}
+    </div>
+    <div class="subsection"><h3>Safety reports ({{len .Dossier.Reports}})</h3>
+        {{if .Dossier.Reports}}
+        <table><thead><tr><th>Direction</th><th>Target</th><th>Reason</th><th>Description</th><th>Status</th><th>Date</th></tr></thead><tbody>
+        {{range .Dossier.Reports}}<tr><td>{{.Direction}}</td><td>{{.Target}}</td><td>{{.Reason}}</td><td>{{.Description}}</td><td>{{.Status}}</td><td>{{.CreatedAt}}</td></tr>{{end}}
+        </tbody></table>
+        {{else}}<div class="empty">No safety reports found.</div>{{end}}
+    </div>
+</section>
+<footer>This dossier contains personal account data. Keep it secure and do not share it publicly.</footer>
 </body>
 </html>

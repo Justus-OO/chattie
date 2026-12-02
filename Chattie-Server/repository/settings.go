@@ -34,17 +34,18 @@ func ValidUserLanguage(language string) bool {
 	return supportedUserLanguages[language]
 }
 
-func (r *SettingsRepository) GetLanguage(ctx context.Context, userID string) (sql.NullString, error) {
+func (r *SettingsRepository) GetLanguage(ctx context.Context, userID string) (sql.NullString, bool, error) {
 	var language sql.NullString
+	var languageAuto bool
 	err := r.DB.QueryRowContext(ctx, `
-		SELECT language
+		SELECT language, language_auto
 		FROM user_settings
 		WHERE user_id = $1
-	`, userID).Scan(&language)
+	`, userID).Scan(&language, &languageAuto)
 	if errors.Is(err, sql.ErrNoRows) {
-		return sql.NullString{}, nil
+		return sql.NullString{}, false, nil
 	}
-	return language, err
+	return language, languageAuto, err
 }
 
 func (r *SettingsRepository) UpdateLanguage(ctx context.Context, userID, language string) error {
@@ -52,10 +53,11 @@ func (r *SettingsRepository) UpdateLanguage(ctx context.Context, userID, languag
 		return ErrInvalidLanguage
 	}
 	_, err := r.DB.ExecContext(ctx, `
-		INSERT INTO user_settings (user_id, language)
-		VALUES ($1, $2)
+		INSERT INTO user_settings (user_id, language, language_auto)
+		VALUES ($1, $2, FALSE)
 		ON CONFLICT (user_id) DO UPDATE SET
 			language = EXCLUDED.language,
+			language_auto = FALSE,
 			updated_at = CURRENT_TIMESTAMP
 	`, userID, language)
 	return err

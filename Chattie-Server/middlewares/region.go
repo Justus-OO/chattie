@@ -66,21 +66,27 @@ func RegionalUserMiddleware(db *sql.DB) func(http.Handler) http.Handler {
 					ON CONFLICT (user_id) DO UPDATE SET
 						country_code = EXCLUDED.country_code,
 						last_updated = CURRENT_TIMESTAMP
-					WHERE user_locations.country_code IS DISTINCT FROM EXCLUDED.country_code
+					WHERE (user_locations.latitude IS NULL OR user_locations.longitude IS NULL)
+					  AND user_locations.country_code IS DISTINCT FROM EXCLUDED.country_code
 				`, userID, countryCode)
 				if err != nil {
 					log.Printf("Could not save country for user %s: %v", userID, err)
 					writeRegionError(w, http.StatusInternalServerError, "Could not save regional settings")
 					return
 				}
-			} else if err := db.QueryRowContext(r.Context(), `
+			}
+			var storedCountryCode string
+			if err := db.QueryRowContext(r.Context(), `
 				SELECT COALESCE(country_code, '')
 				FROM user_locations
 				WHERE user_id = $1
-			`, userID).Scan(&countryCode); err != nil && err != sql.ErrNoRows {
+			`, userID).Scan(&storedCountryCode); err != nil && err != sql.ErrNoRows {
 				log.Printf("Could not load country for user %s: %v", userID, err)
 				writeRegionError(w, http.StatusInternalServerError, "Could not load regional settings")
 				return
+			}
+			if storedCountryCode != "" {
+				countryCode = storedCountryCode
 			}
 
 			if countryCode != "" {

@@ -143,6 +143,7 @@ export default function App() {
   const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
   const [areGlobalActionsOpen, setAreGlobalActionsOpen] = useState(false);
   const theme = useAppStore((state) => state.userPreferences.theme);
+  const languageManuallySelected = useAppStore((state) => state.userPreferences.languageManuallySelected);
   const updatePreferences = useAppStore((state) => state.updatePreferences);
   const isAuthenticated = useAppStore((state) => state.isAuthenticated);
   const appToken = useAppStore((state) => state.token || '');
@@ -272,18 +273,20 @@ export default function App() {
     const localLanguage = language;
 
     settingsService.getLanguagePreference()
-      .then(({ language: preferredLanguage }) => {
+      .then(({ language: preferredLanguage, language_auto: languageAuto }) => {
         if (selectionVersion !== languageSelectionVersion.current) return;
         if (preferredLanguage) {
-          setLanguage(preferredLanguage);
+          setLanguage(preferredLanguage, { manual: !languageAuto });
           return;
         }
-        return settingsService.updateLanguagePreference(localLanguage);
+        if (languageManuallySelected) {
+          return settingsService.updateLanguagePreference(localLanguage);
+        }
       })
       .catch((error) => {
         console.error('Failed to load the account language preference:', error);
       });
-  }, [isAuthenticated, language, setLanguage]);
+  }, [isAuthenticated, language, languageManuallySelected, setLanguage]);
 
   const toggleTheme = () => {
     updatePreferences({ theme: theme === 'dark' ? 'light' : 'dark' });

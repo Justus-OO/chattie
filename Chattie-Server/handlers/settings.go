@@ -1,19 +1,16 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -99,18 +96,18 @@ func (h *SettingsHandler) GetLanguage(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrUnauthorizedMissingContext", "Unauthorized: Missing context")})
 		return
 	}
-	language, err := h.Repo.GetLanguage(r.Context(), userID)
+	language, languageAuto, err := h.Repo.GetLanguage(r.Context(), userID)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedFetchLanguage", "Failed to fetch language setting")})
 		return
 	}
 	if !language.Valid {
-		json.NewEncoder(w).Encode(map[string]*string{"language": nil})
+		json.NewEncoder(w).Encode(map[string]interface{}{"language": nil, "language_auto": languageAuto})
 		return
 	}
 	value := language.String
-	json.NewEncoder(w).Encode(map[string]*string{"language": &value})
+	json.NewEncoder(w).Encode(map[string]interface{}{"language": value, "language_auto": languageAuto})
 }
 
 func (h *SettingsHandler) UpdateLanguage(w http.ResponseWriter, r *http.Request) {
@@ -471,73 +468,17 @@ func (h *SettingsHandler) RequestDataDownload(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	jobID := fmt.Sprintf("export_%d", time.Now().Unix())
-	log.Printf("[DATA EXPORT] Started export job %s for user %s", jobID, userID)
-
-	w.WriteHeader(http.StatusOK)
+	jobID, err := h.Repo.EnqueueUserDataExport(r.Context(), userID)
+	if err != nil {
+		log.Printf("[DATA EXPORT] Failed to queue dossier for user %s: %v", userID, err)
+		http.Error(w, localized(r.Context(), "ErrFailedToQueueExportJob", "Failed to queue data export"), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 	json.NewEncoder(w).Encode(map[string]string{
-		"message": localized(r.Context(), "MsgDataExportPreparing", "Your gorgeous data dossier is compiling. You will receive an email shortly."),
+		"message": localized(r.Context(), "MsgDataExportPreparing", "Your data dossier is queued and will be emailed shortly."),
 		"job_id":  jobID,
 	})
-
-	go func(uid, jID string) {
-		log.Printf("[DATA EXPORT] Processing background worker for Job %s (User: %s)", jID, uid)
-		detachedCtx := context.WithoutCancel(r.Context())
-
-		user, err := h.Repo.GetUserByID(uid)
-		if err != nil || user.Email == "" {
-			return
-		}
-
-		settings, _ := h.Repo.GetSettings(uid)
-		messages, _ := h.Repo.GetAllUserMessages(uid)
-		matches, _ := h.Repo.GetUserMatches(uid)
-
-		data := map[string]interface{}{
-			"ExportDate": time.Now().Format("January 02, 2006 at 15:04:05 MST"),
-			"UserID":     uid,
-			"Settings":   settings,
-			"Messages":   messages,
-			"Matches":    matches,
-			"MsgCount":   len(messages),
-			"MatchCount": len(matches),
-		}
-
-		tmpl, err := template.ParseFiles("templates/data_export.html")
-		if err != nil {
-			log.Printf("[DATA EXPORT ERROR] Failed to parse HTML template: %v", err)
-			return
-		}
-
-		var htmlBuffer bytes.Buffer
-		if err := tmpl.Execute(&htmlBuffer, data); err != nil {
-			log.Printf("[DATA EXPORT ERROR] Failed to execute HTML template: %v", err)
-			return
-		}
-
-		pdfBytes, err := services.GeneratePDF(htmlBuffer.String())
-		if err != nil {
-			log.Printf("[DATA EXPORT ERROR] Chrome PDF Engine failed: %v", err)
-			return
-		}
-
-		filename := fmt.Sprintf("chattie_data_dossier_%s.pdf", uid[:8])
-		if err := h.Email.SendDataDossier(detachedCtx, user.Email, pdfBytes, filename, user.Username); err != nil {
-			log.Printf("[DATA EXPORT ERROR] Failed to queue dossier email for %s: %v", uid, err)
-			return
-		}
-		log.Printf("[DATA EXPORT] Successfully processed Job %s and emailed %s", jID, filename)
-
-		h.Events.ProcessEvent(detachedCtx, services.AppEvent{
-			RecipientID: uid,
-			WSEventType: "SYSTEM_ALERT",
-			WSPayload: map[string]string{
-				"title":   localized(detachedCtx, "TitleDataExportComplete", "Export Complete"),
-				"message": localized(detachedCtx, "MsgDataExportComplete", "Your Data Dossier has been successfully generated and sent to your email."),
-				"type":    "success",
-			},
-		})
-	}(userID, jobID)
 }
 
 func (h *SettingsHandler) TerminateOtherSessions(w http.ResponseWriter, r *http.Request) {

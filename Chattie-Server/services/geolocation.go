@@ -27,6 +27,29 @@ type GeoCatalog struct {
 	cities []GeoCity
 }
 
+func DefaultLanguageForCountry(countryCode string) string {
+	switch strings.ToUpper(strings.TrimSpace(countryCode)) {
+	case "ES":
+		return "es"
+	case "FR":
+		return "fr"
+	case "DE", "AT":
+		return "de"
+	case "BR", "PT":
+		return "pt"
+	case "JP":
+		return "ja"
+	case "KE", "TZ":
+		return "sw"
+	case "IN":
+		return "hi"
+	case "CN":
+		return "zh-CN"
+	default:
+		return "en"
+	}
+}
+
 func LoadGeoNamesCatalog(cityArchivePath, countryInfoPath string) (*GeoCatalog, error) {
 	countries, err := loadGeoNamesCountries(countryInfoPath)
 	if err != nil {

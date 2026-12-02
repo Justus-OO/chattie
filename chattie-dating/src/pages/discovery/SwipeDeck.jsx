@@ -11,6 +11,7 @@ import ChattieLoader from '../../components/ChattieLoader';
 import { discoveryService } from '../../api/discovery.service';
 import { settingsService } from '../../api/settings.service';
 import { usePremiumStatus } from '../../hooks/usePremiumStatus';
+import { useSyncDiscoveryLocation } from '../../hooks/useSyncDiscoveryLocation';
 import './discovery.css';
 import { useI18n } from '../../i18n';
 
@@ -40,6 +41,7 @@ export default function SwipeDeck() {
   const navigate = useNavigate();
   const { t } = useI18n();
   const isPremium = usePremiumStatus();
+  useSyncDiscoveryLocation();
 
   // --- CORE STATE ---
   const [deck, setDeck] = useState([]);

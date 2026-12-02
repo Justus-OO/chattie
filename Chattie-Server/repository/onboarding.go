@@ -107,6 +107,49 @@ func (r *Repository) CreateUserLocation(loc *models.UserLocation) error {
 	return err
 }
 
+func (r *Repository) UpdateUserLocation(ctx context.Context, userID string, latitude, longitude float64, city, country, countryCode string) error {
+	_, err := r.DB.ExecContext(ctx, `
+		INSERT INTO user_locations (user_id, latitude, longitude, city, country, country_code, last_updated)
+		VALUES ($1, $2, $3, $4, $5, $6, CURRENT_TIMESTAMP)
+		ON CONFLICT (user_id) DO UPDATE SET
+			latitude = EXCLUDED.latitude,
+			longitude = EXCLUDED.longitude,
+			city = EXCLUDED.city,
+			country = EXCLUDED.country,
+			country_code = EXCLUDED.country_code,
+			last_updated = CURRENT_TIMESTAMP
+	`, userID, latitude, longitude, city, country, countryCode)
+	return err
+}
+
+func (r *Repository) UpdateLocationLanguage(ctx context.Context, userID, language string) (string, bool, error) {
+	if !ValidUserLanguage(language) {
+		return "", false, ErrInvalidLanguage
+	}
+	_, err := r.DB.ExecContext(ctx, `
+		INSERT INTO user_settings (user_id, language, language_auto)
+		VALUES ($1, $2, TRUE)
+		ON CONFLICT (user_id) DO UPDATE SET
+			language = EXCLUDED.language,
+			language_auto = TRUE,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE user_settings.language_auto = TRUE OR user_settings.language IS NULL
+	`, userID, language)
+	if err != nil {
+		return "", false, err
+	}
+	var currentLanguage sql.NullString
+	var languageAuto bool
+	if err := r.DB.QueryRowContext(ctx, `
+		SELECT language, language_auto
+		FROM user_settings
+		WHERE user_id = $1
+	`, userID).Scan(&currentLanguage, &languageAuto); err != nil {
+		return "", false, err
+	}
+	return currentLanguage.String, languageAuto, nil
+}
+
 // CreateUserPreference handles Step 4 of registration
 func (r *Repository) CreateUserPreference(pref *models.UserPreference) error {
 	showMe, err := normalizeShowMePreference(pref.ShowMe)

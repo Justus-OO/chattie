@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"log"
@@ -39,7 +40,7 @@ func StartActionLogger(repo *repository.Repository) {
 }
 
 // ProcessExportJobs claims and processes data exports from the durable queue
-func ProcessExportJobs(ctx context.Context, repo *repository.Repository, settingsRepo *repository.SettingsRepository, emailHandler *EmailHandler) {
+func ProcessExportJobs(ctx context.Context, repo *repository.Repository, settingsRepo *repository.SettingsRepository, emailHandler *EmailHandler, events *services.EventHandler) {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
 
@@ -63,6 +64,17 @@ func ProcessExportJobs(ctx context.Context, repo *repository.Repository, setting
 					}
 				} else {
 					log.Printf("[EXPORT WORKER] Successfully exported %s for user %s", job.ID, job.UserID)
+					if job.ExportType == "user_data_dossier" && events != nil {
+						events.ProcessEvent(ctx, services.AppEvent{
+							RecipientID: job.UserID,
+							WSEventType: "SYSTEM_ALERT",
+							WSPayload: map[string]string{
+								"title":   "Export Complete",
+								"message": "Your data dossier has been generated and sent to your email.",
+								"type":    "success",
+							},
+						})
+					}
 				}
 			}
 		}
@@ -76,28 +88,26 @@ func processExportJob(ctx context.Context, repo *repository.Repository, settings
 
 	// Fetch user details
 	user, err := repo.GetUserByID(ctx, job.UserID)
-	if err != nil || user.Email == "" {
+	if err != nil {
 		return fmt.Errorf("fetch user: %w", err)
 	}
-
-	// Fetch all user data
-	settings, err1 := settingsRepo.GetSettings(job.UserID)
-	messages, err2 := settingsRepo.GetAllUserMessages(job.UserID)
-	matches, err3 := settingsRepo.GetUserMatches(job.UserID)
-
-	if err1 != nil || err2 != nil || err3 != nil {
-		return fmt.Errorf("fetch data: settings=%v, messages=%v, matches=%v", err1, err2, err3)
+	if user.Email == "" {
+		return errors.New("user data dossier recipient has no email address")
 	}
+
+	dossier, err := settingsRepo.GetUserDataDossier(ctx, job.UserID)
+	if err != nil {
+		return fmt.Errorf("fetch user data dossier: %w", err)
+	}
+	dossier.GeneratedAt = time.Now().UTC().Format("January 02, 2006 at 15:04:05 MST")
 
 	// Prepare template payload
 	data := map[string]interface{}{
-		"ExportDate": time.Now().Format("January 02, 2006 at 15:04:05 MST"),
+		"Dossier":    dossier,
+		"ExportDate": dossier.GeneratedAt,
 		"UserID":     job.UserID,
-		"Settings":   settings,
-		"Messages":   messages,
-		"Matches":    matches,
-		"MsgCount":   len(messages),
-		"MatchCount": len(matches),
+		"MsgCount":   len(dossier.Messages),
+		"MatchCount": len(dossier.Matches),
 	}
 
 	// Render HTML template
