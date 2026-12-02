@@ -3,6 +3,7 @@ import {
   AlertCircle, Camera, CheckCircle2, FileCheck2, LoaderCircle, LockKeyhole, ShieldCheck, X,
 } from 'lucide-react';
 import { settingsService } from '../../api/settings.service';
+import { scoreIdentityPose } from '../../utils/identityPoseScorer';
 
 const getErrorMessage = (error, fallback) => error?.response?.data?.error || fallback;
 
@@ -14,6 +15,8 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
   const [status, setStatus] = useState('loading');
   const [poseImage, setPoseImage] = useState(null);
   const [posePreview, setPosePreview] = useState('');
+  const [poseScore, setPoseScore] = useState(null);
+  const [isScoringPose, setIsScoringPose] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -111,6 +114,28 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
       if (streamRef.current === stream) streamRef.current = null;
     };
   }, [cameraAttempt, isOpen, status]);
+
+  useEffect(() => {
+    if (!poseImage || status !== 'awaiting_pose' || !request?.pose_code) {
+      setPoseScore(null);
+      setIsScoringPose(false);
+      return undefined;
+    }
+    let active = true;
+    setPoseScore(null);
+    setIsScoringPose(true);
+    scoreIdentityPose(poseImage, request.pose_code)
+      .then((result) => {
+        if (active) setPoseScore(result);
+      })
+      .catch(() => {
+        if (active) setPoseScore({ available: false });
+      })
+      .finally(() => {
+        if (active) setIsScoringPose(false);
+      });
+    return () => { active = false; };
+  }, [poseImage, request?.pose_code, status]);
 
   useEffect(() => {
     if (!poseImage) {
@@ -231,7 +256,8 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
           <h2 id="identity-verification-title" className="text-xl font-bold sm:text-2xl">Verify your identity</h2>
           <p className="mt-3 text-sm leading-6" style={{ color: 'var(--text-secondary)' }}>
             Upload both sides of your government-issued ID, then take a live camera photo following a randomly assigned pose.
-            A trained admin reviews submissions; the pose is not automatically used to decide identity or gender.
+            An on-device gesture model gives you a pose-shape score to help with retakes. An authorized admin still reviews every submission;
+            the score does not verify identity or gender and cannot approve a request.
           </p>
 
           <div
@@ -239,7 +265,7 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-alt)', color: 'var(--text-secondary)' }}
           >
             <LockKeyhole className="mt-0.5 shrink-0" size={17} style={{ color: 'var(--accent)' }} />
-            <span>Images are stored in a separate private bucket, shared only with authorized admins for review, and queued for deletion after a decision.</span>
+            <span>The ID and pose images are uploaded to private storage for authorized admin review. Pose scoring runs locally in this browser; the photos are not sent to the model host.</span>
           </div>
 
           {(status === 'rejected' || status === 'expired') && request?.review_note && (
@@ -280,7 +306,7 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
                   className="mt-1"
                   style={{ accentColor: 'var(--accent)' }}
                 />
-                <span>I consent to secure processing of my ID images and live pose photo for identity verification and understand they are available to authorized reviewers.</span>
+                <span>I consent to upload my ID images and pose photo for identity verification and manual review. I understand the gesture model scores the pose locally on this device and does not decide my identity.</span>
               </label>
               <button
                 type="button"
@@ -304,6 +330,29 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
               {posePreview ? (
                 <div className="space-y-3">
                   <img src={posePreview} alt="Captured verification pose" className="mx-auto max-h-64 max-w-full border object-contain" />
+                  <div
+                    role="status"
+                    className="border p-3 text-sm"
+                    style={{
+                      borderColor: poseScore?.matched && poseScore.score >= 75 ? 'var(--success)' : 'var(--border)',
+                      backgroundColor: 'var(--surface-alt)',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {isScoringPose ? (
+                      <span className="inline-flex items-center gap-2"><LoaderCircle size={15} className="animate-spin" /> Checking hand gesture on this device…</span>
+                    ) : poseScore?.available ? (
+                      <span>
+                        Local AI gesture score: <strong>{poseScore.score}%</strong>
+                        {poseScore.matched && poseScore.score >= 75
+                          ? ' — likely matches the requested hand shape.'
+                          : ` — detected ${poseScore.prediction}; expected ${request?.pose_code === 'two_fingers' ? 'Victory' : request?.pose_code === 'thumbs_up' ? 'Thumbs up' : 'Open palm'}.`}
+                        {' '}This is advisory; the reviewer checks the photo.
+                      </span>
+                    ) : (
+                      <span>On-device scoring is unavailable. You can still submit for manual review.</span>
+                    )}
+                  </div>
                   <button type="button" onClick={() => setPoseImage(null)} className="w-full border px-4 py-2 text-sm font-semibold" style={{ borderColor: 'var(--border)' }}>
                     Retake photo
                   </button>
