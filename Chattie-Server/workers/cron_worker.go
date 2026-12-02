@@ -10,14 +10,23 @@ import (
 )
 
 type CronWorker struct {
-	Repo     *repository.Repository
-	NotifSvc *services.NotificationService
+	Repo      *repository.Repository
+	AdminRepo *repository.AdminRepository
+	NotifSvc  *services.NotificationService
+	Storage   *services.UploadService
 }
 
-func NewCronWorker(repo *repository.Repository, notifSvc *services.NotificationService) *CronWorker {
+func NewCronWorker(
+	repo *repository.Repository,
+	notifSvc *services.NotificationService,
+	adminRepo *repository.AdminRepository,
+	storage *services.UploadService,
+) *CronWorker {
 	return &CronWorker{
-		Repo:     repo,
-		NotifSvc: notifSvc,
+		Repo:      repo,
+		NotifSvc:  notifSvc,
+		AdminRepo: adminRepo,
+		Storage:   storage,
 	}
 }
 
@@ -50,6 +59,7 @@ func (w *CronWorker) Start(ctx context.Context) {
 
 			case <-verificationCleanupTicker.C:
 				w.cleanupUnverifiedAccounts(ctx)
+				w.cleanupIdentityVerificationMedia(ctx)
 			}
 		}
 	}()
@@ -72,6 +82,79 @@ func (w *CronWorker) runHourlyJobs(ctx context.Context) {
 	w.enforceReportThreshold(ctx)
 	w.processExpiredSubscriptions(ctx)
 	w.cleanupGhostRooms(ctx)
+	w.autoApproveEligibleAfterDarkPosts(ctx)
+	w.cleanupIdentityVerificationMedia(ctx)
+}
+
+func (w *CronWorker) autoApproveEligibleAfterDarkPosts(ctx context.Context) {
+	if w.AdminRepo == nil {
+		return
+	}
+	approved, err := w.AdminRepo.AutoApproveEnabledSafeAfterDarkPosts(ctx)
+	if err != nil {
+		log.Printf("[CRON ERROR] Failed to auto-approve eligible After Dark posts: %v", err)
+		return
+	}
+	if len(approved) > 0 {
+		log.Printf("[CRON] Auto-approved %d eligible non-explicit After Dark posts with recent AI safety scores.", len(approved))
+	}
+}
+
+func (w *CronWorker) cleanupIdentityVerificationMedia(ctx context.Context) {
+	if w.AdminRepo == nil {
+		return
+	}
+	expired, err := w.AdminRepo.ExpireAbandonedIdentityVerificationRequests(ctx)
+	if err != nil {
+		log.Printf("[CRON ERROR] Failed to expire abandoned identity verification requests: %v", err)
+		return
+	}
+	if expired > 0 {
+		log.Printf("[CRON] Expired %d abandoned identity verification requests.", expired)
+	}
+	if w.Storage == nil {
+		return
+	}
+	items, err := w.AdminRepo.ListIdentityVerificationMediaForCleanup(ctx, 100)
+	if err != nil {
+		log.Printf("[CRON ERROR] Failed to load identity verification media cleanup batch: %v", err)
+		return
+	}
+	for _, item := range items {
+		keys := []string{item.FrontKey, item.BackKey, item.PoseImageKey}
+		deleted := true
+		for _, key := range keys {
+			if key == "" {
+				continue
+			}
+			if err := w.Storage.DeletePrivateIdentityImage(ctx, key); err != nil {
+				log.Printf("[CRON WARN] Failed to delete reviewed identity image for request %s: %v", item.ID, err)
+				deleted = false
+			}
+		}
+		if deleted {
+			if err := w.AdminRepo.ClearIdentityVerificationMedia(ctx, item.ID); err != nil {
+				log.Printf("[CRON WARN] Failed to clear deleted identity media keys for request %s: %v", item.ID, err)
+			}
+		}
+	}
+	queuedKeys, err := w.AdminRepo.ListQueuedIdentityVerificationMediaCleanup(ctx, 100)
+	if err != nil {
+		log.Printf("[CRON ERROR] Failed to load orphaned identity image cleanup batch: %v", err)
+		return
+	}
+	for _, key := range queuedKeys {
+		if err := w.Storage.DeletePrivateIdentityImage(ctx, key); err != nil {
+			log.Printf("[CRON WARN] Failed to delete orphaned identity image: %v", err)
+			if recordErr := w.AdminRepo.FailQueuedIdentityVerificationMediaCleanup(ctx, key); recordErr != nil {
+				log.Printf("[CRON WARN] Failed to record orphaned identity image cleanup attempt: %v", recordErr)
+			}
+			continue
+		}
+		if err := w.AdminRepo.CompleteQueuedIdentityVerificationMediaCleanup(ctx, key); err != nil {
+			log.Printf("[CRON WARN] Failed to clear orphaned identity image cleanup record: %v", err)
+		}
+	}
 }
 
 func (w *CronWorker) enforceReportThreshold(ctx context.Context) {
@@ -201,7 +284,7 @@ func (w *CronWorker) processExpiredSubscriptions(ctx context.Context) {
 	query := `
        WITH expired_users AS (
           UPDATE user_subscriptions us
-          SET tier_id = (SELECT id FROM subscription_tiers WHERE name = 'free' LIMIT 1),
+          SET tier_id = (SELECT id FROM subscription_tiers WHERE name = 'basic' LIMIT 1),
               status = 'expired',
               updated_at = CURRENT_TIMESTAMP
           WHERE us.expires_at < CURRENT_TIMESTAMP AND us.status = 'active'

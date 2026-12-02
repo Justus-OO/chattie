@@ -9,7 +9,7 @@ import {
 import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
 import { MediaVaultModal } from '../../components/chat/ChatModals';
-import PlaidIdentityVerificationModal from '../../components/modals/PlaidIdentityVerificationModal';
+import IdentityVerificationModal from '../../components/modals/IdentityVerificationModal';
 
 // Services
 import { settingsService } from '../../api/settings.service';
@@ -853,7 +853,7 @@ export default function UserSettings() {
       {/* =====================================================================
           MULTI-STEP MODAL: HIGH SECURITY KYC VERIFICATION (ID + LIVENESS)
           ===================================================================== */}
-      <PlaidIdentityVerificationModal
+      <IdentityVerificationModal
         isOpen={showVerifyModal}
         onClose={() => setShowVerifyModal(false)}
         onVerified={() => setIdentityVerificationStatus(true)}

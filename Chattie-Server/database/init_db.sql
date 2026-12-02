@@ -614,9 +614,9 @@ CREATE TABLE IF NOT EXISTS subscription_tiers (
 
 INSERT INTO subscription_tiers (name, max_daily_swipes, max_daily_super_likes, can_see_likes, can_use_advanced_filters, can_undo, max_daily_voice_joins, max_rooms_created)
 VALUES
-    ('free', 40, 1, FALSE, FALSE, FALSE, 1, 0),
+    ('basic', 40, 1, FALSE, FALSE, FALSE, 1, 0),
     ('premium', -1, 5, TRUE, TRUE, TRUE, -1, -1),
-    ('vip', -1, 10, TRUE, TRUE, TRUE, -1, -1)
+    ('ultra', -1, 10, TRUE, TRUE, TRUE, -1, -1)
 ON CONFLICT (name) DO UPDATE SET
                                  max_daily_voice_joins = EXCLUDED.max_daily_voice_joins,
                                  max_rooms_created = EXCLUDED.max_rooms_created;
@@ -639,9 +639,10 @@ CREATE TABLE IF NOT EXISTS billing_plans (
 -- Seed the dynamic pricing plans
 INSERT INTO billing_plans (tier_id, duration_months, price, monthly_breakdown, save_percentage, is_popular)
 VALUES
-    ((SELECT id FROM subscription_tiers WHERE name = 'premium'), 1, 14.99, 14.99, 0, FALSE),
-    ((SELECT id FROM subscription_tiers WHERE name = 'premium'), 6, 53.94, 8.99, 40, TRUE),
-    ((SELECT id FROM subscription_tiers WHERE name = 'premium'), 12, 71.88, 5.99, 60, FALSE)
+    ((SELECT id FROM subscription_tiers WHERE name = 'premium'), 1, 8.00, 8.00, 0, FALSE),
+    ((SELECT id FROM subscription_tiers WHERE name = 'premium'), 6, 45.00, 7.50, 6, TRUE),
+    ((SELECT id FROM subscription_tiers WHERE name = 'ultra'), 1, 12.00, 12.00, 0, FALSE),
+    ((SELECT id FROM subscription_tiers WHERE name = 'ultra'), 6, 70.00, 11.67, 3, TRUE)
 ON CONFLICT (tier_id, duration_months) DO NOTHING;
 
 -- =====================================================================
@@ -751,6 +752,7 @@ CREATE TABLE IF NOT EXISTS billing_payment_intents (
     reference UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     provider VARCHAR(20) NOT NULL CHECK (provider IN ('stripe', 'paystack', 'mpesa')),
+    tier_id INT NOT NULL REFERENCES subscription_tiers(id),
     provider_session_id TEXT,
     merchant_request_id TEXT,
     months INT NOT NULL CHECK (months > 0),
@@ -1411,6 +1413,52 @@ CREATE INDEX IF NOT EXISTS idx_plaid_idv_attempts_creating
     ON plaid_identity_verification_attempts (user_id, created_at DESC)
     WHERE status = 'creating';
 
+CREATE TABLE IF NOT EXISTS identity_verification_poses (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code VARCHAR(50) UNIQUE NOT NULL,
+    instruction TEXT NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+INSERT INTO identity_verification_poses (code, instruction) VALUES
+    ('two_fingers', 'Hold up two fingers beside your face and keep your face visible.'),
+    ('thumbs_up', 'Give a thumbs-up beside your face and keep your face visible.'),
+    ('left_hand_up', 'Raise your left hand beside your face and keep your face visible.'),
+    ('right_hand_up', 'Raise your right hand beside your face and keep your face visible.')
+ON CONFLICT (code) DO UPDATE SET instruction = EXCLUDED.instruction;
+
+CREATE TABLE IF NOT EXISTS identity_verification_requests (
+    id UUID PRIMARY KEY,
+    user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    pose_id UUID NOT NULL REFERENCES identity_verification_poses(id),
+    id_front_key TEXT NOT NULL,
+    id_back_key TEXT NOT NULL,
+    pose_image_key TEXT,
+    status VARCHAR(24) NOT NULL DEFAULT 'awaiting_pose'
+        CHECK (status IN ('awaiting_pose', 'pending_review', 'approved', 'rejected', 'expired')),
+    consented_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    submitted_at TIMESTAMP WITH TIME ZONE,
+    reviewer_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    reviewed_at TIMESTAMP WITH TIME ZONE,
+    review_note VARCHAR(1000) NOT NULL DEFAULT '',
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX IF NOT EXISTS identity_verification_one_open_request_per_user
+    ON identity_verification_requests (user_id)
+    WHERE status IN ('awaiting_pose', 'pending_review');
+CREATE INDEX IF NOT EXISTS identity_verification_queue_idx
+    ON identity_verification_requests (status, submitted_at ASC)
+    WHERE status = 'pending_review';
+CREATE INDEX IF NOT EXISTS identity_verification_user_history_idx
+    ON identity_verification_requests (user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS identity_verification_media_cleanup (
+    object_key TEXT PRIMARY KEY,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS admin_audit_logs (
                                                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                                                 admin_id UUID REFERENCES users(id) ON DELETE SET NULL,
@@ -1496,7 +1544,7 @@ BEGIN
     INSERT INTO user_settings (user_id) VALUES (NEW.id);
 
     INSERT INTO user_subscriptions (user_id, tier_id, status)
-    VALUES (NEW.id, (SELECT id FROM subscription_tiers WHERE name = 'free' LIMIT 1), 'active');
+    VALUES (NEW.id, (SELECT id FROM subscription_tiers WHERE name = 'basic' LIMIT 1), 'active');
 
     INSERT INTO user_daily_usage (user_id, usage_date)
     VALUES (NEW.id, CURRENT_DATE);
@@ -1546,8 +1594,8 @@ INSERT INTO email_templates (name, subject, body_html) VALUES
     ('after_dark_data_archive', 'Your After Dark data archive is ready', '<p class="email-eyebrow">YOUR DATA</p><h1>Your After Dark archive is ready</h1><p>Hello {{.Username}}, your requested archive is attached. It contains information from your After Dark account only.</p><p>If you did not request this archive, secure your account and contact support.</p>'),
     ('unread_messages', 'You have unread Chattie messages', '<p class="email-eyebrow">A LITTLE NUDGE</p><h1>Hello {{.Username}}</h1><p>You have unread messages waiting for you on Chattie. Pick up where the conversation left off whenever you are ready.</p>'),
     ('miss_you', 'There is a place for you on Chattie', '<p class="email-eyebrow">THINKING OF YOU</p><h1>We miss you, {{.Username}}</h1><p>Your conversations will be here when you are ready to connect again. Come back at your own pace.</p>'),
-    ('premium_welcome', 'Welcome to Chattie Premium', '<p class="email-eyebrow">PREMIUM IS ACTIVE</p><h1>Welcome, {{.Username}}!</h1><p>Your Chattie Premium upgrade was successful.</p><p><strong>Plan duration:</strong> {{.Months}} month(s)</p>'),
-    ('premium_payment_receipt', 'Your Chattie Premium payment receipt', '<p class="email-eyebrow">PAYMENT RECEIPT</p><h1>Payment received</h1><p>Hello {{.Username}}, your Premium payment was successful.</p><table class="email-details" role="presentation"><tr><td>Amount</td><td>{{.Currency}} {{.Amount}}</td></tr><tr><td>Plan</td><td>{{.Months}} month(s)</td></tr><tr><td>Reference</td><td>{{.Reference}}</td></tr><tr><td>Payment date</td><td>{{.PaidAt}}</td></tr></table>'),
+    ('premium_welcome', 'Your Chattie subscription is active', '<p class="email-eyebrow">{{.TierName}} IS ACTIVE</p><h1>Welcome, {{.Username}}!</h1><p>Your Chattie {{.TierName}} upgrade was successful.</p><p><strong>Plan duration:</strong> {{.Months}} month(s)</p>'),
+    ('premium_payment_receipt', 'Your Chattie subscription payment receipt', '<p class="email-eyebrow">PAYMENT RECEIPT</p><h1>Payment received</h1><p>Hello {{.Username}}, your {{.TierName}} payment was successful.</p><table class="email-details" role="presentation"><tr><td>Amount</td><td>{{.Currency}} {{.Amount}}</td></tr><tr><td>Plan</td><td>{{.TierName}} - {{.Months}} month(s)</td></tr><tr><td>Reference</td><td>{{.Reference}}</td></tr><tr><td>Payment date</td><td>{{.PaidAt}}</td></tr></table>'),
     ('premium_action_required', 'Action needed for your Chattie Premium payment', '<p class="email-eyebrow">PAYMENT UPDATE</p><h1>Your payment needs attention</h1><p>Hello {{.Username}}, we could not complete your Premium payment.</p><p>{{.ActionMessage}}</p><p><strong>Reference:</strong> {{.Reference}}</p>'),
     ('new_like', 'Someone noticed you on Chattie', '<p class="email-eyebrow">A NEW SPARK</p><h1>Someone noticed you</h1><p>Hello {{.Username}}, someone interacted with your profile. Take a look when you are ready.</p><p><a class="email-button" href="{{.ActionURL}}">View profile</a></p>'),
     ('report_received', 'We received your Chattie report', '<p class="email-eyebrow">SAFETY UPDATE</p><h1>Thank you, {{.Username}}</h1><p>Your report has been received and will be reviewed by our safety team. We appreciate you helping keep Chattie welcoming.</p>'),

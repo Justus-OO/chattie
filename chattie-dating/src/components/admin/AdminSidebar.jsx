@@ -1,7 +1,7 @@
 import React from 'react';
 import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { 
-  Activity, Users, UserCheck,
+  Activity, BadgeCheck, Users, UserCheck,
   MessageSquare, Image, DollarSign, Flag, 
   CreditCard, Settings, Lock, Bell, Wallet, Flame, LifeBuoy, ClipboardCheck, FileText, LogOut
 } from 'lucide-react';
@@ -85,6 +85,10 @@ export default function AdminSidebar() {
             <NavLink to="/admin/afterdark-posts" className={({isActive}) => `flex items-center gap-3 p-3 border transition-colors rounded-none ${isActive ? 'bg-white text-black border-white' : 'hover:border-zinc-700'}`} style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}>
               <Flame className="w-4 h-4 text-amber-400" />
               <span className="text-xs font-bold uppercase tracking-widest">{t('adminUiAfterDarkPosts')}</span>
+            </NavLink>
+            <NavLink to="/admin/identity-verifications" className={({isActive}) => `flex items-center gap-3 p-3 border transition-colors rounded-none ${isActive ? 'bg-white text-black border-white' : 'hover:border-zinc-700'}`} style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}>
+              <BadgeCheck className="w-4 h-4" style={{ color: 'var(--success)' }} />
+              <span className="text-xs font-bold uppercase tracking-widest">Identity Review</span>
             </NavLink>
           </div>
 

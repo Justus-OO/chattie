@@ -146,7 +146,7 @@ export default function PremiumUpgrade() {
     setIsProcessing(true);
     
     try {
-      const sessionData = await billingService.initiateUpgrade(selectedPlan.id);
+      const sessionData = await billingService.initiateUpgrade(selectedPlan.id, selectedPlan.tier_name);
       
       if (!sessionData || !sessionData.provider) {
         throw new Error(t('coreUiInvalidGatewayResponse'));
@@ -297,12 +297,12 @@ export default function PremiumUpgrade() {
                 <Crown className="w-8 h-8 text-yellow-400" />
               </div>
               <div className="absolute -top-3 -right-3 px-2 py-0.5 bg-yellow-400 text-black border-2 border-black text-[9px] font-bold uppercase tracking-widest shadow-[2px_2px_0px_rgba(var(--shadow-rgb),1)]">
-                VIP
+                PREMIUM
               </div>
             </div>
             
             <h1 className="text-3xl md:text-5xl font-black text-white mb-4 uppercase tracking-widest">
-              Chattie <span className="text-yellow-400">Gold</span>
+              Chattie <span className="text-yellow-400">Plans</span>
             </h1>
             <p className="text-zinc-500 text-[10px] md:text-xs font-bold uppercase tracking-widest max-w-md mx-auto leading-relaxed">
               {t('coreUiPremiumExperience')}
@@ -310,12 +310,12 @@ export default function PremiumUpgrade() {
           </div>
 
           {/* Pricing Tiers Grid */}
-          <div className="w-full grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6 mb-12">
+          <div className="w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-6 mb-12">
             {plans.map((plan, index) => {
-              const isSelected = selectedPlan?.id === plan.id;
+              const isSelected = selectedPlan?.id === plan.id && selectedPlan?.tier_name === plan.tier_name;
               return (
                 <div 
-                 key={`${plan.id}-${index}`}
+                 key={`${plan.tier_name}-${plan.id}-${index}`}
                   onClick={() => !isProcessing && setSelectedPlan(plan)}
                   className={`
                     relative p-6 transition-colors flex flex-col text-center border-2
@@ -333,7 +333,7 @@ export default function PremiumUpgrade() {
                   )}
 
                   <h3 className={`text-[10px] font-bold uppercase tracking-widest mb-4 ${isSelected ? 'text-yellow-400' : 'text-zinc-400'}`}>
-                    {plan.duration}
+                    {plan.tier_name} · {plan.duration}
                   </h3>
                   
                   <div className="flex items-end justify-center gap-1 mb-3">
@@ -475,7 +475,7 @@ export default function PremiumUpgrade() {
             <div className="p-6 bg-black">
               <div className="flex justify-between items-end mb-6 pb-6 border-b-2 border-zinc-800">
                 <div>
-                  <h3 className="text-[10px] font-bold text-white uppercase tracking-widest">Chattie Gold</h3>
+                  <h3 className="text-[10px] font-bold text-white uppercase tracking-widest">Chattie {selectedPlan.tier_name}</h3>
                   <p className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest mt-1">{t('coreUiDurationSubscription', { duration: selectedPlan.duration })}</p>
                 </div>
                 <div className="text-right">

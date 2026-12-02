@@ -50,6 +50,7 @@ const AdminCreatorPayouts = lazy(() => import('./pages/admin/AdminCreatorPayouts
 const AdminModerationQueue = lazy(() => import('./pages/admin/AdminModerationQueue'));
 const AdminSettings = lazy(() => import('./pages/admin/AdminSettings'));
 const AdminAfterDarkPosts = lazy(() => import('./pages/admin/AdminAfterDarkPosts'));
+const AdminIdentityVerifications = lazy(() => import('./pages/admin/AdminIdentityVerifications'));
 const AdminSupportInbox = lazy(() => import('./pages/admin/AdminSupportInbox'));
 const AdminCreatorApplications = lazy(() => import('./pages/admin/AdminCreatorApplications'));
 const AdminReports = lazy(() => import('./pages/admin/AdminReports'));
@@ -469,6 +470,7 @@ export default function App() {
                 <Route path="payouts" element={<RoutePage component={AdminPayouts} />} />
                 <Route path="creator-payouts" element={<RoutePage component={AdminCreatorPayouts} />} />
                 <Route path="afterdark-posts" element={<RoutePage component={AdminAfterDarkPosts} />} />
+                <Route path="identity-verifications" element={<RoutePage component={AdminIdentityVerifications} />} />
                 <Route path="moderation" element={<RoutePage component={AdminModerationQueue} />} />
                 <Route path="support" element={<RoutePage component={AdminSupportInbox} />} />
                 <Route path="creator-applications" element={<RoutePage component={AdminCreatorApplications} />} />

@@ -553,6 +553,7 @@ func (r *ADFinanceRepository) FailWithdrawalBeforeSubmission(ctx context.Context
 	if strings.TrimSpace(reason) == "" {
 		return errors.New("a failure reason is required")
 	}
+	reason = WithdrawalFailureMessage(reason)
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -606,6 +607,9 @@ func (r *ADFinanceRepository) CompleteWithdrawal(ctx context.Context, provider, 
 	status := "paid"
 	if !paid {
 		status = "failed"
+		reason = WithdrawalFailureMessage(reason)
+	} else {
+		reason = ""
 	}
 	var withdrawalID, userID string
 	var amount int64
@@ -626,6 +630,7 @@ func (r *ADFinanceRepository) CompleteWithdrawal(ctx context.Context, provider, 
 		if err == sql.ErrNoRows {
 			return ErrWithdrawalNotFound
 		}
+
 		if err != nil {
 			return err
 		}
@@ -662,6 +667,21 @@ func (r *ADFinanceRepository) CompleteWithdrawal(ctx context.Context, provider, 
 		}
 	}
 	return tx.Commit()
+}
+
+func WithdrawalFailureMessage(reason string) string {
+	reason = strings.ToLower(strings.TrimSpace(reason))
+	switch {
+	case strings.Contains(reason, "invalid phone"),
+		strings.Contains(reason, "invalid msisdn"),
+		strings.Contains(reason, "invalid account"),
+		strings.Contains(reason, "recipient not found"),
+		strings.Contains(reason, "recipient is invalid"),
+		strings.Contains(reason, "not registered"):
+		return "The payout provider rejected the saved payout details. Check the recipient details and try again."
+	default:
+		return "The payout provider could not complete this transfer. The reserved funds have been returned to your wallet."
+	}
 }
 
 func (r *ADFinanceRepository) GetPendingEarningsClearance(ctx context.Context) ([]map[string]interface{}, error) {

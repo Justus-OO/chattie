@@ -88,17 +88,7 @@ func (r *ADMediaRepository) CreatePostWithAsset(ctx context.Context, asset *mode
 		return fmt.Errorf("begin post transaction: %w", err)
 	}
 	defer tx.Rollback()
-	var autoApprove bool
-	if err := tx.QueryRowContext(ctx, `
-		SELECT auto_approve_new_posts
-		FROM ad_afterdark_moderation_settings
-		WHERE id = 1
-	`).Scan(&autoApprove); err != nil {
-		return fmt.Errorf("load After Dark auto-moderation setting: %w", err)
-	}
-	if autoApprove {
-		asset.ModerationStatus = "approved"
-	}
+	asset.ModerationStatus = "pending"
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO ad_assets (id, owner_id, storage_key, mime_type, size_bytes, status, moderation_status, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)

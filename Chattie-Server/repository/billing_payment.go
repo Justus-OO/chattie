@@ -16,22 +16,24 @@ type BillingPayment struct {
 	ProviderSessionID string
 	MerchantRequestID string
 	Months            int
+	TierID            int
+	TierName          string
 	AmountMinor       int64
 	Currency          string
 	Status            string
 	ReceiptNumber     string
 }
 
-func (r *Repository) CreateBillingPaymentIntent(ctx context.Context, userID, provider string, months int, amountMinor int64, currency string) (string, error) {
+func (r *Repository) CreateBillingPaymentIntent(ctx context.Context, userID, provider string, tierID, months int, amountMinor int64, currency string) (string, error) {
 	if months < 1 || amountMinor < 1 || strings.TrimSpace(userID) == "" {
 		return "", fmt.Errorf("invalid billing payment intent")
 	}
 	reference := uuid.NewString()
 	_, err := r.DB.ExecContext(ctx, `
 		INSERT INTO billing_payment_intents
-			(reference, user_id, provider, months, amount_minor, currency, status)
-		VALUES ($1, $2, $3, $4, $5, $6, 'pending')`,
-		reference, userID, provider, months, amountMinor, strings.ToUpper(currency))
+			(reference, user_id, provider, tier_id, months, amount_minor, currency, status)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')`,
+		reference, userID, provider, tierID, months, amountMinor, strings.ToUpper(currency))
 	if err != nil {
 		return "", fmt.Errorf("create billing payment intent: %w", err)
 	}
@@ -59,21 +61,25 @@ func (r *Repository) SetBillingProviderSession(ctx context.Context, reference, s
 
 func (r *Repository) GetBillingPaymentByReference(ctx context.Context, reference, userID string) (*BillingPayment, error) {
 	return r.getBillingPayment(ctx, `
-		SELECT reference, user_id::text, provider, COALESCE(provider_session_id, ''),
-		       COALESCE(merchant_request_id, ''), months, amount_minor, currency, status,
-		       COALESCE(receipt_number, '')
-		FROM billing_payment_intents
-		WHERE reference = $1 AND user_id = $2`,
+		SELECT payment.reference, payment.user_id::text, payment.provider, COALESCE(payment.provider_session_id, ''),
+		       COALESCE(payment.merchant_request_id, ''), payment.months, payment.tier_id, tier.name,
+		       payment.amount_minor, payment.currency, payment.status,
+		       COALESCE(payment.receipt_number, '')
+		FROM billing_payment_intents payment
+		JOIN subscription_tiers tier ON tier.id = payment.tier_id
+		WHERE payment.reference = $1 AND payment.user_id = $2`,
 		reference, userID)
 }
 
 func (r *Repository) GetBillingPaymentByProviderSession(ctx context.Context, provider, sessionID string) (*BillingPayment, error) {
 	return r.getBillingPayment(ctx, `
-		SELECT reference, user_id::text, provider, COALESCE(provider_session_id, ''),
-		       COALESCE(merchant_request_id, ''), months, amount_minor, currency, status,
-		       COALESCE(receipt_number, '')
-		FROM billing_payment_intents
-		WHERE provider = $1 AND provider_session_id = $2`,
+		SELECT payment.reference, payment.user_id::text, payment.provider, COALESCE(payment.provider_session_id, ''),
+		       COALESCE(payment.merchant_request_id, ''), payment.months, payment.tier_id, tier.name,
+		       payment.amount_minor, payment.currency, payment.status,
+		       COALESCE(payment.receipt_number, '')
+		FROM billing_payment_intents payment
+		JOIN subscription_tiers tier ON tier.id = payment.tier_id
+		WHERE payment.provider = $1 AND payment.provider_session_id = $2`,
 		provider, sessionID)
 }
 
@@ -81,7 +87,8 @@ func (r *Repository) getBillingPayment(ctx context.Context, query string, args .
 	var payment BillingPayment
 	err := r.DB.QueryRowContext(ctx, query, args...).Scan(
 		&payment.Reference, &payment.UserID, &payment.Provider, &payment.ProviderSessionID,
-		&payment.MerchantRequestID, &payment.Months, &payment.AmountMinor, &payment.Currency,
+		&payment.MerchantRequestID, &payment.Months, &payment.TierID, &payment.TierName,
+		&payment.AmountMinor, &payment.Currency,
 		&payment.Status, &payment.ReceiptNumber)
 	if err != nil {
 		return nil, err
@@ -145,12 +152,14 @@ func (r *Repository) CompleteBillingPayment(ctx context.Context, reference, user
 	defer tx.Rollback()
 
 	var storedUserID, status string
-	var months int
+	var months, tierID int
+	var tierName string
 	err = tx.QueryRowContext(ctx, `
-		SELECT user_id::text, months, status
-		FROM billing_payment_intents
-		WHERE reference = $1
-		FOR UPDATE`, reference).Scan(&storedUserID, &months, &status)
+		SELECT payment.user_id::text, payment.months, payment.tier_id, tier.name, payment.status
+		FROM billing_payment_intents payment
+		JOIN subscription_tiers tier ON tier.id = payment.tier_id
+		WHERE payment.reference = $1
+		FOR UPDATE OF payment`, reference).Scan(&storedUserID, &months, &tierID, &tierName, &status)
 	if err != nil {
 		return 0, false, err
 	}
@@ -161,7 +170,7 @@ func (r *Repository) CompleteBillingPayment(ctx context.Context, reference, user
 		return months, false, nil
 	}
 
-	if err := upgradeToPremiumTx(ctx, tx, userID, months); err != nil {
+	if err := upgradeToTierTx(ctx, tx, userID, tierID, tierName, months); err != nil {
 		return 0, false, err
 	}
 	_, err = tx.ExecContext(ctx, `

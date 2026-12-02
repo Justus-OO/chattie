@@ -194,6 +194,7 @@ func (h *ExtrasHandler) HandleUpgrade(w http.ResponseWriter, r *http.Request) {
 		WSEventType:   "VIP_UPGRADE_SUCCESS",
 		WSPayload:     map[string]interface{}{"months": months, "message": localized(r.Context(), "MsgWelcomePremium", "Welcome to Premium!")},
 		EmailTemplate: "premium_welcome",
+		EmailData:     map[string]interface{}{"Months": months, "TierName": "Premium"},
 	})
 
 	w.WriteHeader(http.StatusOK)

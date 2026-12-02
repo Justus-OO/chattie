@@ -1,9 +1,12 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/hex"
 	"fmt"
+	"image"
 	"io"
 	"log"
 	"mime/multipart"
@@ -18,13 +21,17 @@ import (
 	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	_ "image/jpeg"
+	_ "image/png"
 )
 
 type UploadService struct {
-	Client       *s3.Client
-	Bucket       string
-	PublicURL    string
-	PublicBucket bool
+	Client                 *s3.Client
+	Bucket                 string
+	PublicURL              string
+	PublicBucket           bool
+	PrivateBucket          string
+	PrivateBucketConfirmed bool
 }
 
 // NewUploadService initializes the Backblaze B2 (S3-Compatible) engine
@@ -53,11 +60,99 @@ func NewUploadService() *UploadService {
 	})
 
 	return &UploadService{
-		Client:       client,
-		Bucket:       bucket,
-		PublicURL:    strings.TrimRight(publicURL, "/"), // Clean trailing slashes
-		PublicBucket: publicBucket,
+		Client:                 client,
+		Bucket:                 bucket,
+		PublicURL:              strings.TrimRight(publicURL, "/"), // Clean trailing slashes
+		PublicBucket:           publicBucket,
+		PrivateBucket:          strings.TrimSpace(os.Getenv("B2_KYC_BUCKET_NAME")),
+		PrivateBucketConfirmed: strings.EqualFold(strings.TrimSpace(os.Getenv("B2_KYC_BUCKET_PRIVATE")), "true"),
 	}
+}
+
+const maxPrivateIdentityImageBytes = 8 << 20
+
+func (s *UploadService) SavePrivateIdentityImage(ctx context.Context, file multipart.File, header *multipart.FileHeader, prefix string) (string, error) {
+	if s == nil || s.Client == nil || s.PrivateBucket == "" || !s.PrivateBucketConfirmed {
+		return "", fmt.Errorf("private identity document storage is not configured")
+	}
+	if file == nil || header == nil || header.Size <= 0 || header.Size > maxPrivateIdentityImageBytes {
+		return "", fmt.Errorf("identity image must be between 1 byte and 8 MB")
+	}
+	if !strings.HasPrefix(prefix, "identity-verification/") || strings.Contains(prefix, "..") || strings.Contains(prefix, "\\") {
+		return "", fmt.Errorf("invalid identity image storage prefix")
+	}
+	content, err := io.ReadAll(io.LimitReader(file, maxPrivateIdentityImageBytes+1))
+	if err != nil {
+		return "", fmt.Errorf("read identity image: %w", err)
+	}
+	if len(content) == 0 || len(content) > maxPrivateIdentityImageBytes {
+		return "", fmt.Errorf("identity image must be between 1 byte and 8 MB")
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(content))
+	if err != nil || (format != "jpeg" && format != "png") ||
+		config.Width < 1 || config.Height < 1 || config.Width > 10000 || config.Height > 10000 ||
+		int64(config.Width)*int64(config.Height) > 60_000_000 {
+		return "", fmt.Errorf("identity image must be a valid JPEG or PNG with reasonable dimensions")
+	}
+	randomName := make([]byte, 16)
+	if _, err := rand.Read(randomName); err != nil {
+		return "", fmt.Errorf("generate identity image key: %w", err)
+	}
+	extension, contentType := ".jpg", "image/jpeg"
+	if format == "png" {
+		extension, contentType = ".png", "image/png"
+	}
+	key := strings.TrimRight(prefix, "/") + "/" + hex.EncodeToString(randomName) + extension
+	uploadCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if _, err := s.Client.PutObject(uploadCtx, &s3.PutObjectInput{
+		Bucket:      aws.String(s.PrivateBucket),
+		Key:         aws.String(key),
+		Body:        bytes.NewReader(content),
+		ContentType: aws.String(contentType),
+	}); err != nil {
+		return "", fmt.Errorf("store private identity image: %w", err)
+	}
+	return key, nil
+}
+
+func (s *UploadService) PresignPrivateIdentityImage(ctx context.Context, key string, expires time.Duration) (string, error) {
+	if s == nil || s.Client == nil || s.PrivateBucket == "" || !s.PrivateBucketConfirmed {
+		return "", fmt.Errorf("private identity document storage is not configured")
+	}
+	if !strings.HasPrefix(key, "identity-verification/") || strings.Contains(key, "..") || strings.Contains(key, "\\") {
+		return "", fmt.Errorf("invalid private identity image key")
+	}
+	presigner := s3.NewPresignClient(s.Client)
+	request, err := presigner.PresignGetObject(ctx, &s3.GetObjectInput{
+		Bucket: aws.String(s.PrivateBucket),
+		Key:    aws.String(key),
+	}, func(options *s3.PresignOptions) {
+		options.Expires = expires
+	})
+	if err != nil {
+		return "", fmt.Errorf("sign private identity image URL: %w", err)
+	}
+	return request.URL, nil
+}
+
+func (s *UploadService) DeletePrivateIdentityImage(ctx context.Context, key string) error {
+	if s == nil || s.Client == nil || s.PrivateBucket == "" || !s.PrivateBucketConfirmed {
+		return fmt.Errorf("private identity document storage is not configured")
+	}
+	if !strings.HasPrefix(key, "identity-verification/") || strings.Contains(key, "..") || strings.Contains(key, "\\") {
+		return fmt.Errorf("invalid private identity image key")
+	}
+	deleteCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_, err := s.Client.DeleteObject(deleteCtx, &s3.DeleteObjectInput{
+		Bucket: aws.String(s.PrivateBucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return fmt.Errorf("delete private identity image: %w", err)
+	}
+	return nil
 }
 
 // SaveFile streams a multipart file directly to Backblaze B2 securely

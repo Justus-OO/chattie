@@ -1,7 +1,8 @@
 package models
 
 type BillingPlan struct {
-	ID        int     `json:"id"` // We map this to duration_months for frontend logic
+	ID        int     `json:"id"` // The frontend uses duration_months as the plan ID.
+	TierName  string  `json:"tier_name"`
 	Duration  string  `json:"duration"`
 	Price     float64 `json:"price"`
 	Monthly   float64 `json:"monthly"`

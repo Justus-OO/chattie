@@ -660,7 +660,7 @@ func (r *ChatRepository) ReadReceiptsEnabled(userID string) (bool, error) {
 				WHERE s.user_id = $1
 				  AND s.status = 'active'
 				  AND (s.expires_at IS NULL OR s.expires_at > CURRENT_TIMESTAMP)
-				  AND LOWER(t.name) IN ('premium', 'vip')
+				  AND LOWER(t.name) IN ('premium', 'ultra', 'vip')
 			)
 	`, userID).Scan(&enabled)
 	return enabled, err

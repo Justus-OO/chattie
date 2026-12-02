@@ -1,0 +1,194 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { AlertCircle, Check, Eye, Loader2, RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { adminService } from '../../api/admin.service';
+
+const errorMessage = (error) => error?.response?.data?.error || 'Could not complete the request.';
+
+export default function AdminIdentityVerifications() {
+  const [items, setItems] = useState([]);
+  const [selectedId, setSelectedId] = useState('');
+  const [media, setMedia] = useState(null);
+  const [reason, setReason] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [mediaLoading, setMediaLoading] = useState(false);
+  const [action, setAction] = useState('');
+  const [error, setError] = useState('');
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setItems(await adminService.getIdentityVerificationQueue() || []);
+    } catch (loadError) {
+      setError(errorMessage(loadError));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  const openReview = async (item) => {
+    setSelectedId(item.id);
+    setMedia(null);
+    setReason('');
+    setMediaLoading(true);
+    setError('');
+    try {
+      setMedia(await adminService.getIdentityVerificationMedia(item.id));
+    } catch (loadError) {
+      setError(errorMessage(loadError));
+    } finally {
+      setMediaLoading(false);
+    }
+  };
+
+  const submitDecision = async (decision) => {
+    if (!selectedId || action || (decision === 'reject' && !reason.trim())) return;
+    setAction(decision);
+    setError('');
+    try {
+      await adminService.reviewIdentityVerification(selectedId, decision, reason.trim());
+      setSelectedId('');
+      setMedia(null);
+      setReason('');
+      await refresh();
+    } catch (reviewError) {
+      setError(errorMessage(reviewError));
+    } finally {
+      setAction('');
+    }
+  };
+
+  const selected = items.find((item) => item.id === selectedId);
+
+  return (
+    <div className="min-h-full p-4 text-[var(--text-primary)] sm:p-8">
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-[var(--accent)]">Identity review</p>
+          <h1 className="mt-2 text-2xl font-black sm:text-3xl">Verification queue</h1>
+          <p className="mt-2 max-w-2xl text-sm text-[var(--text-secondary)]">
+            Compare the private ID images with the submitted pose. Approval is a human decision; the pose score is not automated.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={refresh}
+          disabled={loading}
+          className="inline-flex items-center gap-2 border px-4 py-2 text-sm font-bold disabled:opacity-50"
+          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-strong)' }}
+        >
+          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} /> Refresh
+        </button>
+      </header>
+
+      {error && (
+        <div role="alert" className="mb-4 flex items-center gap-2 border p-3 text-sm" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }}>
+          <AlertCircle size={17} /> {error}
+        </div>
+      )}
+
+      <div className="overflow-x-auto border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-strong)' }}>
+        <table className="w-full min-w-[620px] text-left text-sm">
+          <thead className="border-b text-xs uppercase tracking-wider text-[var(--text-secondary)]" style={{ borderColor: 'var(--border)' }}>
+            <tr>
+              <th className="p-4">Account</th>
+              <th className="p-4">Requested pose</th>
+              <th className="p-4">Submitted</th>
+              <th className="p-4">Review</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!loading && items.length === 0 && (
+              <tr><td colSpan="4" className="p-8 text-center text-[var(--text-secondary)]">No identity verifications are waiting for review.</td></tr>
+            )}
+            {items.map((item) => (
+              <tr key={item.id} className="border-b last:border-b-0" style={{ borderColor: 'var(--border)' }}>
+                <td className="p-4">
+                  <p className="font-bold">{item.display_name}</p>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">@{item.username}</p>
+                </td>
+                <td className="max-w-sm p-4">
+                  <p className="font-semibold">{item.pose_code.replace(/_/g, ' ')}</p>
+                  <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">{item.instruction}</p>
+                </td>
+                <td className="p-4 text-xs text-[var(--text-secondary)]">
+                  {item.submitted_at ? new Date(item.submitted_at).toLocaleString() : '—'}
+                </td>
+                <td className="p-4">
+                  <button
+                    type="button"
+                    onClick={() => openReview(item)}
+                    className="inline-flex items-center gap-2 border px-3 py-2 text-xs font-bold hover:border-[var(--accent)]"
+                    style={{ borderColor: 'var(--border)' }}
+                  >
+                    <Eye size={15} /> Review files
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {loading && <tr><td colSpan="4" className="p-8 text-center"><Loader2 className="mx-auto animate-spin" /></td></tr>}
+          </tbody>
+        </table>
+      </div>
+
+      {selected && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/75 p-4" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget && !action) setSelectedId('');
+        }}>
+          <section role="dialog" aria-modal="true" aria-labelledby="identity-review-title" className="max-h-[92dvh] w-full max-w-5xl overflow-y-auto border shadow-2xl" style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border-strong)' }}>
+            <header className="sticky top-0 z-10 flex items-center justify-between border-b p-4" style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border)' }}>
+              <div>
+                <h2 id="identity-review-title" className="font-black">Review @{selected.username}</h2>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">{selected.instruction}</p>
+              </div>
+              <button type="button" onClick={() => setSelectedId('')} disabled={Boolean(action)} aria-label="Close review" className="border p-2" style={{ borderColor: 'var(--border)' }}><X size={18} /></button>
+            </header>
+            {mediaLoading ? (
+              <div className="p-12 text-center"><Loader2 className="mx-auto animate-spin" /></div>
+            ) : media ? (
+              <div className="grid gap-4 p-4 md:grid-cols-3">
+                {[
+                  ['ID front', media.id_front_url],
+                  ['ID back', media.id_back_url],
+                  ['Live pose', media.pose_url],
+                ].map(([label, src]) => (
+                  <figure key={label} className="border p-2" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)' }}>
+                    <figcaption className="mb-2 text-xs font-bold uppercase tracking-wider">{label}</figcaption>
+                    <a href={src} target="_blank" rel="noreferrer" className="block">
+                      <img src={src} alt={label} referrerPolicy="no-referrer" className="h-64 w-full object-contain" />
+                    </a>
+                  </figure>
+                ))}
+              </div>
+            ) : (
+              <div className="p-6 text-sm text-[var(--text-secondary)]">Verification images could not be loaded.</div>
+            )}
+            <div className="space-y-3 border-t p-4" style={{ borderColor: 'var(--border)' }}>
+              <label className="block text-xs font-bold uppercase tracking-wider">
+                Rejection reason (required to reject)
+                <textarea
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                  maxLength={1000}
+                  rows={3}
+                  className="mt-2 w-full resize-y border p-3 text-sm font-normal normal-case"
+                  style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface)', color: 'var(--text-primary)' }}
+                />
+              </label>
+              <div className="flex flex-wrap justify-end gap-3">
+                <button type="button" onClick={() => submitDecision('reject')} disabled={!media || Boolean(action) || !reason.trim()} className="inline-flex items-center gap-2 border px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }}>
+                  {action === 'reject' ? <Loader2 className="animate-spin" size={16} /> : <ShieldAlert size={16} />} Reject
+                </button>
+                <button type="button" onClick={() => submitDecision('approve')} disabled={!media || Boolean(action)} className="inline-flex items-center gap-2 px-4 py-2 text-sm font-bold disabled:opacity-50" style={{ backgroundColor: 'var(--success)', color: 'var(--text-on-accent)' }}>
+                  {action === 'approve' ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />} Approve
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

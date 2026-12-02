@@ -195,8 +195,8 @@ export default function AdminSettings() {
       }
       setAutoApprovePosts(result.auto_approve_new_posts);
       toast.success(result.auto_approve_new_posts
-        ? t('adminUiNewPostsAutoApproved')
-        : t('adminUiNewPostsRequireModeration'));
+        ? t('adminUiAfterDarkAutoModerationEnabled')
+        : t('adminUiAfterDarkAutoModerationDisabled'));
     } catch (error) {
       toast.error(getErrorMessage(error, t('adminUiUpdateAfterDarkAutoModerationError')));
     } finally {

@@ -167,8 +167,10 @@ func (h *ADFinanceHandler) RequestWithdrawal(w http.ResponseWriter, r *http.Requ
 		status := http.StatusBadGateway
 		if isWithdrawalValidationError(err) {
 			status = http.StatusBadRequest
+			http.Error(w, "The payout provider rejected the saved payout details. Check the recipient details and try again.", status)
+			return
 		}
-		http.Error(w, err.Error(), status)
+		http.Error(w, "The payout provider could not start this transfer. Please try again later; if your balance remains reserved, contact support.", status)
 		return
 	}
 	if err := h.Repo.SetWithdrawalProvider(r.Context(), withdrawal.ID, method.Provider, providerReference, conversationID); err != nil {

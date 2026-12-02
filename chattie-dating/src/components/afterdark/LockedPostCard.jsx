@@ -142,7 +142,7 @@ const CustomVideoPlayer = ({ src, poster, isUnlocked, watermark, creatorName }) 
 // ============================================================================
 const COMMENTS_PAGE_SIZE = 20;
 
-export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscribe, onMessageCreator, onOpenCreator }) {
+export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscribe, onMessageCreator, onOpenCreator, onOpenPost }) {
   const { t } = useI18n();
   const navigate = useNavigate();
   const { confirm } = useAppDialogs();
@@ -336,6 +336,14 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
   };
 
   const openPost = () => {
+    if (!isUnlocked) {
+      handleUnlockClick();
+      return;
+    }
+    if (onOpenPost) {
+      onOpenPost(post);
+      return;
+    }
     navigate(`/afterdark/cprofile/${encodeURIComponent(creator.id)}?post=${encodeURIComponent(id)}`, {
       state: { creator },
     });
@@ -497,7 +505,10 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
                 )}
                 <button
                   type="button"
-                  onClick={openPost}
+                  onClick={event => {
+                    event.stopPropagation();
+                    openPost();
+                  }}
                   aria-label={t('afterDarkUiInspect')}
                   title={t('afterDarkUiInspect')}
                   className="flex h-10 w-10 items-center justify-center border-2 border-zinc-600 text-white transition-colors hover:border-white"

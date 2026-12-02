@@ -3,7 +3,7 @@ import { apiClient } from './client';
 export const billingService = {
   /**
    * Fetch all active subscription plans from the database via the backend.
-   * @returns {Promise<Array>} Array of plan objects (id, duration, price, monthly, save, isPopular)
+   * @returns {Promise<Array>} Plans identified by tier name and billing duration.
    */
   getPlans: async () => {
     const response = await apiClient.get('/subscriptions/plans');
@@ -13,11 +13,12 @@ export const billingService = {
   /**
    * Initialize a checkout session using the country-aware provider selected by the backend.
    * 
-   * @param {number} planId The duration in months (e.g., 1, 6, 12). Maps to req.PlanID in Go.
+   * @param {number} planId The duration in months (e.g., 1 or 6).
+   * @param {string} tierName The paid subscription tier (premium or ultra).
    * @returns {Promise<Object>} Provider checkout details and a durable billing_reference.
    */
-  initiateUpgrade: async (planId = 1) => {
-    const response = await apiClient.post('/subscriptions/upgrade', { plan_id: planId });
+  initiateUpgrade: async (planId = 1, tierName = 'premium') => {
+    const response = await apiClient.post('/subscriptions/upgrade', { plan_id: planId, tier_name: tierName });
     return response.data;
   },
 

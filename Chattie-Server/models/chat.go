@@ -8,6 +8,7 @@ type Message struct {
 	SenderName        string                `json:"sender_name,omitempty"` // Hydrated from DB for frontend display
 	AvatarURL         string                `json:"avatar_url,omitempty"`  // Hydrated from DB for frontend display
 	RecipientID       string                `json:"recipient_id,omitempty"`
+	ConversationID    string                `json:"conversation_id,omitempty"`
 	RoomID            string                `json:"room_id,omitempty"`
 	Content           string                `json:"content"`
 	Text              string                `json:"text,omitempty"`  // Fallback alias sent by React

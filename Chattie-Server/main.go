@@ -151,7 +151,7 @@ func main() {
 	go handlers.ProcessActionJobs(context.Background(), repo)
 	go handlers.ProcessExportJobs(context.Background(), repo, settingsRepo, emailHandler, eventHandler)
 
-	cronWorker := workers.NewCronWorker(repo, notifService)
+	cronWorker := workers.NewCronWorker(repo, notifService, adminTSRepo, uploadService)
 	cronWorker.Start(context.Background())
 	adPayoutRecoveryWorker := workers.NewADPayoutRecoveryWorker(adFinanceRepo)
 	adPayoutRecoveryWorker.Start(context.Background())
@@ -211,6 +211,7 @@ func main() {
 	adminRoomHandler := handlers.NewAdminRoomHandler(repo, chatHub)
 	pdfHandler := handlers.NewPDFHandler(repo)
 	adminTSHandler := handlers.NewAdminHandler(adminTSRepo, eventHandler)
+	adminTSHandler.Storage = uploadService
 	adminAfterDarkHandler := handlers.NewAdminAfterDarkHandler(adminTSRepo, uploadService, geminiService)
 
 	// =======================================================
@@ -391,6 +392,10 @@ func main() {
 			r.Post("/identity-verification/link-token", settingsHandler.CreatePlaidIdentityVerificationLinkToken)
 			r.Post("/identity-verification/complete", settingsHandler.CompletePlaidIdentityVerification)
 			r.Get("/identity-verification/{attemptID}/status", settingsHandler.GetPlaidIdentityVerificationStatus)
+			r.Get("/identity-verification", settingsHandler.GetLatestIdentityVerification)
+			r.Post("/identity-verification", settingsHandler.StartIdentityVerification)
+			r.Get("/identity-verification/{requestID}", settingsHandler.GetIdentityVerificationStatus)
+			r.Post("/identity-verification/{requestID}/pose", settingsHandler.SubmitIdentityVerificationPose)
 			r.Post("/request-data", settingsHandler.RequestDataDownload)
 			r.Post("/terminate-sessions", settingsHandler.TerminateOtherSessions)
 			r.Get("/sessions", settingsHandler.GetActiveSessions)
@@ -496,6 +501,9 @@ func main() {
 			r.Delete("/settings/moderation-terms/{id}", adminTSHandler.DeleteModerationTerm)
 			r.Get("/settings/afterdark/auto-moderation", adminTSHandler.GetAfterDarkAutoModeration)
 			r.Patch("/settings/afterdark/auto-moderation", adminTSHandler.UpdateAfterDarkAutoModeration)
+			r.Get("/identity-verifications", adminTSHandler.ListIdentityVerificationQueue)
+			r.Get("/identity-verifications/{requestID}/media", adminTSHandler.GetIdentityVerificationMedia)
+			r.Post("/identity-verifications/{requestID}/review", adminTSHandler.ReviewIdentityVerification)
 			r.Get("/settings/regions/countries", adminTSHandler.GetRegionalCountries)
 			r.Post("/settings/regions/countries", adminTSHandler.BlockRegionalCountry)
 			r.Delete("/settings/regions/countries/{code}", adminTSHandler.UnblockRegionalCountry)

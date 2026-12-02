@@ -68,7 +68,7 @@ func (r *Repository) GetAdminClientTelemetry(ctx context.Context) (models.AdminC
 	query := `
 		SELECT 
 			COUNT(u.id) as total_users,
-			COUNT(CASE WHEN LOWER(st.name) = 'vip' THEN 1 END) as vip_count,
+			COUNT(CASE WHEN LOWER(st.name) = 'ultra' THEN 1 END) as ultra_count,
 			COUNT(CASE WHEN LOWER(st.name) = 'premium' THEN 1 END) as premium_count,
 			COUNT(CASE WHEN u.last_active >= NOW() - INTERVAL '24 hours' THEN 1 END) as daily_active
 		FROM users u
@@ -104,11 +104,11 @@ func (r *Repository) ToggleClientBan(ctx context.Context, userID string) error {
 
 // RevokeClientTier downgrades a user to the free/standard tier
 func (r *Repository) RevokeClientTier(ctx context.Context, userID string) error {
-	// Find the 'free' tier ID
+	// Find the Basic tier ID
 	var freeTierID int
 	err := r.DB.QueryRowContext(ctx, `
 		SELECT id FROM subscription_tiers
-		WHERE LOWER(name) = 'free'
+		WHERE LOWER(name) = 'basic'
 		ORDER BY id
 		LIMIT 1
 	`).Scan(&freeTierID)

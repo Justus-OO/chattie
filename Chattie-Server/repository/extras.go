@@ -21,29 +21,36 @@ func (r *Repository) UpgradeToPremium(ctx context.Context, userID string, months
 	}
 	defer tx.Rollback()
 
-	if err := upgradeToPremiumTx(ctx, tx, userID, months); err != nil {
+	var tierID int
+	if err := tx.QueryRowContext(ctx, `SELECT id FROM subscription_tiers WHERE name = 'premium'`).Scan(&tierID); err != nil {
+		return fmt.Errorf("load Premium tier: %w", err)
+	}
+	if err := upgradeToTierTx(ctx, tx, userID, tierID, "premium", months); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-func upgradeToPremiumTx(ctx context.Context, tx *sql.Tx, userID string, months int) error {
+func upgradeToTierTx(ctx context.Context, tx *sql.Tx, userID string, tierID int, tierName string, months int) error {
+	if months < 1 || (tierName != "premium" && tierName != "ultra") {
+		return fmt.Errorf("invalid paid subscription tier or duration")
+	}
 	// 1. Extend or activate the subscription
 	query := `
        INSERT INTO user_subscriptions (user_id, tier_id, status, expires_at)
-       VALUES ($1, 2, 'active', NOW() + INTERVAL '1 month' * $2)
+       VALUES ($1, $2, 'active', NOW() + INTERVAL '1 month' * $3)
        ON CONFLICT (user_id) 
        DO UPDATE SET 
-          tier_id = 2,
+          tier_id = $2,
           status = 'active',
           expires_at = CASE 
              WHEN user_subscriptions.expires_at > NOW() 
-             THEN user_subscriptions.expires_at + INTERVAL '1 month' * $2
-             ELSE NOW() + INTERVAL '1 month' * $2
+             THEN user_subscriptions.expires_at + INTERVAL '1 month' * $3
+             ELSE NOW() + INTERVAL '1 month' * $3
           END,
           updated_at = NOW()
     `
-	if _, err := tx.ExecContext(ctx, query, userID, months); err != nil {
+	if _, err := tx.ExecContext(ctx, query, userID, tierID, months); err != nil {
 		return err
 	}
 
@@ -58,12 +65,23 @@ func upgradeToPremiumTx(ctx context.Context, tx *sql.Tx, userID string, months i
 	}
 
 	// 3. Log the action for admin analytics/auditing
-	metaBytes, _ := json.Marshal(map[string]int{"months_purchased": months, "tier_id": 2})
+	metaBytes, err := json.Marshal(map[string]interface{}{
+		"months_purchased": months,
+		"tier_id":          tierID,
+		"tier_name":        tierName,
+	})
+	if err != nil {
+		return fmt.Errorf("encode subscription audit metadata: %w", err)
+	}
+	action := "UPGRADED_PREMIUM"
+	if tierName == "ultra" {
+		action = "UPGRADED_ULTRA"
+	}
 	logQuery := `
        INSERT INTO user_action_logs (user_id, action_type, metadata) 
-       VALUES ($1, 'UPGRADED_PREMIUM', $2)
+       VALUES ($1, $2, $3)
     `
-	if _, err := tx.ExecContext(ctx, logQuery, userID, string(metaBytes)); err != nil {
+	if _, err := tx.ExecContext(ctx, logQuery, userID, action, string(metaBytes)); err != nil {
 		return err
 	}
 
@@ -205,10 +223,12 @@ func (r *Repository) AgreeToGuidelines(ctx context.Context, userID string) error
 // GetActiveBillingPlans fetches dynamic pricing from the database
 func (r *Repository) GetActiveBillingPlans(ctx context.Context) ([]models.BillingPlan, error) {
 	query := `
-       SELECT duration_months, price, monthly_breakdown, save_percentage, is_popular 
-       FROM billing_plans 
-       WHERE is_active = TRUE 
-       ORDER BY duration_months ASC
+       SELECT plan.duration_months, plan.price, plan.monthly_breakdown,
+              plan.save_percentage, plan.is_popular, tier.name
+       FROM billing_plans plan
+       JOIN subscription_tiers tier ON tier.id = plan.tier_id
+       WHERE plan.is_active = TRUE
+       ORDER BY tier.id, plan.duration_months ASC
     `
 	rows, err := r.DB.QueryContext(ctx, query)
 	if err != nil {
@@ -221,7 +241,7 @@ func (r *Repository) GetActiveBillingPlans(ctx context.Context) ([]models.Billin
 		var p models.BillingPlan
 		var duration int
 
-		if err := rows.Scan(&duration, &p.Price, &p.Monthly, &p.Save, &p.IsPopular); err != nil {
+		if err := rows.Scan(&duration, &p.Price, &p.Monthly, &p.Save, &p.IsPopular, &p.TierName); err != nil {
 			return nil, err
 		}
 
@@ -235,6 +255,9 @@ func (r *Repository) GetActiveBillingPlans(ctx context.Context) ([]models.Billin
 
 		plans = append(plans, p)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 
 	return plans, nil
 }
@@ -244,22 +267,24 @@ func (r *Repository) GetActiveBillingPlans(ctx context.Context) ([]models.Billin
 // =====================================================================
 
 // GetPlanPrice fetches the exact price amount for the requested duration
-func (r *Repository) GetPlanPrice(ctx context.Context, durationMonths int) (float64, error) {
+func (r *Repository) GetPlanPrice(ctx context.Context, tierName string, durationMonths int) (float64, int, error) {
 	var price float64
+	var tierID int
 	query := `
-       SELECT price 
-       FROM billing_plans 
-       WHERE duration_months = $1 AND is_active = TRUE
+       SELECT plan.price, tier.id
+       FROM billing_plans plan
+       JOIN subscription_tiers tier ON tier.id = plan.tier_id
+       WHERE tier.name = $1 AND plan.duration_months = $2 AND plan.is_active = TRUE
     `
 
 	// Query the database for the exact price amount associated with this duration
-	err := r.DB.QueryRowContext(ctx, query, durationMonths).Scan(&price)
+	err := r.DB.QueryRowContext(ctx, query, tierName, durationMonths).Scan(&price, &tierID)
 	if err != nil {
 		if err == sql.ErrNoRows {
-			return 0, fmt.Errorf("no active billing plan found for %d months", durationMonths)
+			return 0, 0, fmt.Errorf("no active billing plan found for %s and %d months", tierName, durationMonths)
 		}
-		return 0, err
+		return 0, 0, err
 	}
 
-	return price, nil
+	return price, tierID, nil
 }

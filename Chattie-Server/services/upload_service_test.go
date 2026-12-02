@@ -3,6 +3,9 @@ package services
 import (
 	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -180,5 +183,82 @@ func TestCanonicalFileURLRejectsOtherStorageHosts(t *testing.T) {
 
 	if _, err := storage.CanonicalFileURL("https://other.example.test/private-bucket/photo.jpg"); err == nil {
 		t.Fatal("expected a URL from a different host to be rejected")
+	}
+}
+
+func TestSavePrivateIdentityImageUsesDedicatedPrivateBucket(t *testing.T) {
+	type uploadedObject struct {
+		method string
+		path   string
+	}
+	received := make(chan uploadedObject, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		received <- uploadedObject{method: r.Method, path: r.URL.Path}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	client := s3.NewFromConfig(aws.Config{
+		Region:      "us-east-1",
+		Credentials: credentials.NewStaticCredentialsProvider("test-key", "test-secret", ""),
+	}, func(options *s3.Options) {
+		options.BaseEndpoint = aws.String(server.URL)
+		options.UsePathStyle = true
+	})
+	storage := &UploadService{
+		Client:                 client,
+		PrivateBucket:          "kyc-private",
+		PrivateBucketConfirmed: true,
+	}
+	var imageBytes bytes.Buffer
+	sourceImage := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	sourceImage.Set(0, 0, color.White)
+	if err := png.Encode(&imageBytes, sourceImage); err != nil {
+		t.Fatalf("encode test image: %v", err)
+	}
+	file, err := os.CreateTemp(t.TempDir(), "identity-*.png")
+	if err != nil {
+		t.Fatalf("create test image file: %v", err)
+	}
+	defer file.Close()
+	if _, err := file.Write(imageBytes.Bytes()); err != nil {
+		t.Fatalf("write test image: %v", err)
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		t.Fatalf("rewind test image: %v", err)
+	}
+
+	key, err := storage.SavePrivateIdentityImage(
+		context.Background(),
+		file,
+		&multipart.FileHeader{Filename: "identity.png", Size: int64(imageBytes.Len())},
+		"identity-verification/user-id",
+	)
+	if err != nil {
+		t.Fatalf("SavePrivateIdentityImage returned an error: %v", err)
+	}
+	if !strings.HasPrefix(key, "identity-verification/user-id/") {
+		t.Fatalf("unexpected private object key: %s", key)
+	}
+	select {
+	case uploaded := <-received:
+		if uploaded.method != http.MethodPut || !strings.HasPrefix(uploaded.path, "/kyc-private/identity-verification/user-id/") {
+			t.Fatalf("identity image was not uploaded to the dedicated private bucket: %+v", uploaded)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("private S3-compatible endpoint did not receive the identity image")
+	}
+}
+
+func TestSavePrivateIdentityImageFailsClosedWithoutPrivateBucketConfirmation(t *testing.T) {
+	storage := &UploadService{PrivateBucket: "kyc-private"}
+	if _, err := storage.SavePrivateIdentityImage(
+		context.Background(),
+		nil,
+		nil,
+		"identity-verification/user-id",
+	); err == nil {
+		t.Fatal("expected identity image upload to fail without confirmed private bucket configuration")
 	}
 }

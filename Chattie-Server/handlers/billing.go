@@ -49,6 +49,14 @@ func (h *BillingHandler) UpgradeTier(w http.ResponseWriter, r *http.Request) {
 	if months <= 0 {
 		months = 1
 	}
+	tierName := strings.ToLower(strings.TrimSpace(req.TierName))
+	if tierName == "" {
+		tierName = "premium"
+	}
+	if tierName != "premium" && tierName != "ultra" {
+		writeBillingError(w, http.StatusBadRequest, localized(r.Context(), "ErrInvalidSubscriptionTier", "Select a valid paid subscription tier"))
+		return
+	}
 
 	userID, ok := r.Context().Value(middlewares.UserIDKey).(string)
 	if !ok {
@@ -63,7 +71,7 @@ func (h *BillingHandler) UpgradeTier(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 1. Fetch the exact price for this plan duration from the database
-	price, err := h.Repo.GetPlanPrice(r.Context(), months)
+	price, tierID, err := h.Repo.GetPlanPrice(r.Context(), tierName, months)
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrInvalidOrInactiveBillingPlan", "Invalid or inactive billing plan")})
@@ -94,7 +102,7 @@ func (h *BillingHandler) UpgradeTier(w http.ResponseWriter, r *http.Request) {
 		amountMinor = amountKES * 100
 	}
 	providerName := gatewayName(gateway)
-	reference, err := h.Repo.CreateBillingPaymentIntent(r.Context(), userID, providerName, months, amountMinor, currency)
+	reference, err := h.Repo.CreateBillingPaymentIntent(r.Context(), userID, providerName, tierID, months, amountMinor, currency)
 	if err != nil {
 		log.Printf("[BILLING DB ERROR] Failed to create payment intent for %s: %v", userID, err)
 		writeBillingError(w, http.StatusInternalServerError, "Could not create payment record")
@@ -160,7 +168,12 @@ func (h *BillingHandler) startMpesaPayment(w http.ResponseWriter, r *http.Reques
 		writeBillingError(w, http.StatusBadRequest, "Enter a valid Kenyan M-Pesa phone number")
 		return
 	}
-	reference, err := h.Repo.CreateBillingPaymentIntent(r.Context(), userID, "mpesa", months, amountKES*100, "KES")
+	_, tierID, err := h.Repo.GetPlanPrice(r.Context(), strings.ToLower(strings.TrimSpace(req.TierName)), months)
+	if err != nil {
+		writeBillingError(w, http.StatusBadRequest, "Selected subscription plan is unavailable")
+		return
+	}
+	reference, err := h.Repo.CreateBillingPaymentIntent(r.Context(), userID, "mpesa", tierID, months, amountKES*100, "KES")
 	if err != nil {
 		log.Printf("[BILLING DB ERROR] Failed to create M-Pesa intent for %s: %v", userID, err)
 		writeBillingError(w, http.StatusInternalServerError, "Could not create payment record")
@@ -279,7 +292,9 @@ func (h *BillingHandler) VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		h.notifyPremiumUpgrade(r.Context(), userID, months, payment)
 	}
 	response := map[string]interface{}{
-		"message": localized(r.Context(), "MsgPaymentVerifiedPremiumStatusActivatedSuccessfully", "Payment verified! Premium status activated successfully."),
+		"message":   fmt.Sprintf("Payment verified! %s status activated successfully.", strings.Title(payment.TierName)),
+		"tier_name": payment.TierName,
+		"months":    months,
 	}
 	if verification.PaymentMethod != nil {
 		saved, saveErr := h.saveVerifiedPaymentMethod(r.Context(), userID, provider, verification.PaymentMethod)
@@ -512,9 +527,9 @@ func (h *BillingHandler) notifyPremiumUpgrade(ctx context.Context, userID string
 	go h.Events.ProcessEvent(detachedCtx, services.AppEvent{
 		RecipientID:   userID,
 		WSEventType:   "VIP_UPGRADE_SUCCESS",
-		WSPayload:     map[string]interface{}{"months": months, "message": localized(detachedCtx, "MsgWelcomePremium", "Welcome to Premium!")},
+		WSPayload:     map[string]interface{}{"months": months, "tier_name": payment.TierName, "message": fmt.Sprintf("Welcome to %s!", strings.Title(payment.TierName))},
 		EmailTemplate: "premium_welcome",
-		EmailData:     map[string]interface{}{"Months": months},
+		EmailData:     map[string]interface{}{"Months": months, "TierName": strings.Title(payment.TierName)},
 	})
 	if payment != nil {
 		go h.Events.ProcessEvent(detachedCtx, services.AppEvent{
@@ -524,6 +539,7 @@ func (h *BillingHandler) notifyPremiumUpgrade(ctx context.Context, userID string
 				"Amount":        fmt.Sprintf("%.2f", float64(payment.AmountMinor)/100),
 				"Currency":      payment.Currency,
 				"Months":        months,
+				"TierName":      strings.Title(payment.TierName),
 				"Reference":     payment.Reference,
 				"ReceiptNumber": payment.ReceiptNumber,
 				"PaidAt":        time.Now().Format("January 2, 2006 15:04 MST"),
@@ -561,13 +577,9 @@ func (h *BillingHandler) GetPlans(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedToLoadPricingPlans", "Failed to load pricing plans")})
 		return
 	}
-	// TODO: Add retry backoff for M-Pesa callback webhook timeout
-	// Safaricom Daraja QP
 	if len(plans) == 0 {
-		plans = []models.BillingPlan{
-			{ID: 1, Duration: "1 Month", Price: 14.99, Monthly: 14.99, Save: 0, IsPopular: false},
-			{ID: 6, Duration: "6 Months", Price: 53.94, Monthly: 8.99, Save: 40, IsPopular: true},
-		}
+		writeBillingError(w, http.StatusServiceUnavailable, "No subscription plans are currently available")
+		return
 	}
 
 	currency := "USD"

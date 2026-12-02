@@ -62,6 +62,40 @@ export const settingsService = {
     return response.data;
   },
 
+  getLatestIdentityVerification: async () => {
+    const response = await apiClient.get('/settings/identity-verification');
+    return response.data;
+  },
+
+  startIdentityVerification: async (idFront, idBack) => {
+    const formData = new FormData();
+    formData.append('verification_consent', 'true');
+    formData.append('id_front', idFront);
+    formData.append('id_back', idBack);
+    const response = await apiClient.post('/settings/identity-verification', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return response.data;
+  },
+
+  submitIdentityVerificationPose: async (requestId, image) => {
+    const formData = new FormData();
+    formData.append('pose_image', image, 'verification-pose.jpg');
+    const response = await apiClient.post(
+      `/settings/identity-verification/${encodeURIComponent(requestId)}/pose`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    return response.data;
+  },
+
+  getIdentityVerificationStatus: async (requestId) => {
+    const response = await apiClient.get(
+      `/settings/identity-verification/${encodeURIComponent(requestId)}`,
+    );
+    return response.data;
+  },
+
   requestDataDownload: async () => {
     const response = await apiClient.post('/settings/request-data');
     return response.data;

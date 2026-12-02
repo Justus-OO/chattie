@@ -10,7 +10,7 @@ import { toast } from 'sonner';
 import { settingsService } from '../../api/settings.service';
 import { AFTER_DARK_CREATOR_POLICY_VERSION, afterDarkService } from '../../api/afterdark.service';
 import { useAppStore } from '../../store/useAppStore';
-import PlaidIdentityVerificationModal from '../modals/PlaidIdentityVerificationModal';
+import IdentityVerificationModal from '../modals/IdentityVerificationModal';
 import { useI18n } from '../../i18n';
 
 const isVerifiedValue = value => value === true || (
@@ -523,7 +523,7 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
 
       </div>
     </div>
-    <PlaidIdentityVerificationModal
+    <IdentityVerificationModal
       isOpen={showIdentityVerification}
       onClose={() => setShowIdentityVerification(false)}
       onVerified={() => {

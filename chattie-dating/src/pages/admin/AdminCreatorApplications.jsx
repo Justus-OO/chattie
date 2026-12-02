@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Bot, CheckCircle2, ClipboardCheck, Loader2, RefreshCw, ShieldAlert, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
+import { useAppDialogs } from '../../components/modals/useAppDialogs';
 import { adminService } from '../../api/admin.service';
 import { useI18n } from '../../i18n';
 
@@ -13,6 +14,7 @@ const errorMessage = (error, fallback) => (
 
 export default function AdminCreatorApplications() {
   const { t } = useI18n();
+  const { confirm } = useAppDialogs();
   const [applications, setApplications] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [processingId, setProcessingId] = useState('');
@@ -41,11 +43,16 @@ export default function AdminCreatorApplications() {
         : t('adminUiCreatorRequirementsNotMet'));
       return;
     }
-    const confirmed = window.confirm(
+    const confirmed = await confirm(
       t('adminUiReviewCreatorApplicationConfirm', {
         decision: decision === 'approve' ? t('adminUiApprove') : t('adminUiReject'),
         creator: application.creator_alias,
-      })
+      }),
+      {
+        title: t('adminUiCreatorApplications'),
+        confirmLabel: decision === 'approve' ? t('adminUiApprove') : t('adminUiReject'),
+        tone: decision === 'reject' ? 'danger' : 'default',
+      },
     );
     if (!confirmed) return;
 

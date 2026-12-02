@@ -97,7 +97,7 @@ LEFT JOIN user_subscriptions s
 LEFT JOIN subscription_tiers active_tier ON active_tier.id = s.tier_id
 LEFT JOIN user_daily_usage usage
     ON usage.user_id = $1 AND usage.usage_date = CURRENT_DATE
-WHERE LOWER(free_tier.name) = 'free'
+WHERE LOWER(free_tier.name) IN ('basic', 'free')
 `
 	err = tx.QueryRowContext(ctx, limitQuery, userID).Scan(&maxSwipes, &maxSuperLikes, &swipesUsed, &superLikesUsed)
 	if err != nil {

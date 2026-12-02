@@ -84,6 +84,24 @@ export const adminService = {
     return res.data;
   },
 
+  getIdentityVerificationQueue: async () => {
+    const res = await apiClient.get('/admin/identity-verifications');
+    return res.data;
+  },
+
+  getIdentityVerificationMedia: async (requestId) => {
+    const res = await apiClient.get(`/admin/identity-verifications/${encodeURIComponent(requestId)}/media`);
+    return res.data;
+  },
+
+  reviewIdentityVerification: async (requestId, decision, reason = '') => {
+    const res = await apiClient.post(
+      `/admin/identity-verifications/${encodeURIComponent(requestId)}/review`,
+      { decision, reason },
+    );
+    return res.data;
+  },
+
   getPendingAfterDarkEarnings: async () => {
     const res = await apiClient.get('/admin/afterdark/earnings-clearance');
     return res.data;

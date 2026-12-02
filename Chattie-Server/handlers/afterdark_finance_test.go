@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"chattie-backend/repository"
 	"chattie-backend/services"
 )
 
@@ -53,6 +54,33 @@ func TestIsWithdrawalValidationError(t *testing.T) {
 		if got := isWithdrawalValidationError(tc.err); got != tc.want {
 			t.Fatalf("isWithdrawalValidationError(%v) = %v, want %v", tc.err, got, tc.want)
 		}
+
+	}
+}
+
+func TestWithdrawalFailureMessage(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{
+			name: "user payout details",
+			in:   "Invalid MSISDN",
+			want: "The payout provider rejected the saved payout details. Check the recipient details and try again.",
+		},
+		{
+			name: "provider internals stay hidden",
+			in:   "Gateway error: internal service timeout",
+			want: "The payout provider could not complete this transfer. The reserved funds have been returned to your wallet.",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := repository.WithdrawalFailureMessage(test.in); got != test.want {
+				t.Fatalf("WithdrawalFailureMessage() = %q, want %q", got, test.want)
+			}
+		})
 	}
 }
 

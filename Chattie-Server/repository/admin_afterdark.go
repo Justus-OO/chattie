@@ -170,6 +170,14 @@ func (r *AdminRepository) SaveAfterDarkSafetyAssessment(ctx context.Context, pos
 }
 
 func (r *AdminRepository) AutoApproveSafeAfterDarkPosts(ctx context.Context, adminID string) ([]string, error) {
+	return r.autoApproveSafeAfterDarkPosts(ctx, adminID, false)
+}
+
+func (r *AdminRepository) AutoApproveEnabledSafeAfterDarkPosts(ctx context.Context) ([]string, error) {
+	return r.autoApproveSafeAfterDarkPosts(ctx, "", true)
+}
+
+func (r *AdminRepository) autoApproveSafeAfterDarkPosts(ctx context.Context, adminID string, requireEnabled bool) ([]string, error) {
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("begin AI-assisted After Dark approval: %w", err)
@@ -181,6 +189,8 @@ func (r *AdminRepository) AutoApproveSafeAfterDarkPosts(ctx context.Context, adm
 		FROM ad_posts p
 		JOIN ad_assets a ON a.id = p.asset_id
 		JOIN users creator ON creator.id = p.creator_id
+		JOIN ad_afterdark_moderation_settings moderation
+		  ON moderation.id = 1 AND ($1 = FALSE OR moderation.auto_approve_new_posts)
 		WHERE p.status IN ('draft', 'processing')
 		  AND p.ai_safety_score >= 80
 		  AND p.ai_safety_scored_at >= CURRENT_TIMESTAMP - INTERVAL '24 hours'
@@ -200,8 +210,9 @@ func (r *AdminRepository) AutoApproveSafeAfterDarkPosts(ctx context.Context, adm
 		      WHERE comment.post_id = p.id AND report.status IN ('pending', 'reviewed')
 		  )
 		ORDER BY p.ai_safety_score DESC, p.created_at
-		FOR UPDATE OF p, a SKIP LOCKED
-	`)
+		LIMIT 50
+		FOR UPDATE OF p, a, moderation SKIP LOCKED
+	`, requireEnabled)
 	if err != nil {
 		return nil, fmt.Errorf("find eligible AI-reviewed After Dark posts: %w", err)
 	}
@@ -240,7 +251,7 @@ func (r *AdminRepository) AutoApproveSafeAfterDarkPosts(ctx context.Context, adm
 		reason := "AI safe-confidence score >= 80; caption-only assessment; clear moderation queue; non-explicit content"
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO admin_audit_logs (admin_id, action, target_id, reason)
-			VALUES ($1, 'AFTER_DARK_AI_AUTO_APPROVE', $2, $3)
+			VALUES (NULLIF($1, '')::uuid, 'AFTER_DARK_AI_AUTO_APPROVE', $2, $3)
 		`, adminID, item.creatorID, fmt.Sprintf("Post %s: %s", item.id, reason)); err != nil {
 			return nil, fmt.Errorf("audit AI-reviewed After Dark post %s: %w", item.id, err)
 		}

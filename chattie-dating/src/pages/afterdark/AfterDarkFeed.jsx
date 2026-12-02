@@ -1512,6 +1512,7 @@ export default function AfterDarkFeed() {
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
   const [selectedPaymentPost, setSelectedPaymentPost] = useState(null);
+  const [selectedMediaPost, setSelectedMediaPost] = useState(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isLiveStudioOpen, setIsLiveStudioOpen] = useState(false);
   const [selectedLiveCreator, setSelectedLiveCreator] = useState(null);
@@ -1790,31 +1791,55 @@ export default function AfterDarkFeed() {
   const handlePaymentSuccess = async (payment) => {
     if (payment?.payment_type === 'live_tip') {
       toast.success(t('afterDarkUiLiveTipSentSimple', { amount: (payment.amount_cents / 100).toLocaleString() }));
+      setIsPaymentModalOpen(false);
+      setSelectedPaymentPost(null);
       return;
     }
     if (selectedLiveCreator && (payment?.payment_type === 'subscription' || payment === `live-subscription-${selectedLiveCreator.id}`)) {
       grantAfterDarkSubscription(selectedLiveCreator.id);
+      setIsPaymentModalOpen(false);
+      setSelectedPaymentPost(null);
       return;
     }
     if (selectedLiveCreator?.liveSession?.sessionId
       && (payment?.payment_type === 'live_pass' || payment === `live-pass-${selectedLiveCreator.id}-${selectedLiveCreator.liveSession.sessionId}`)) {
       grantAfterDarkLivePass(selectedLiveCreator.id, selectedLiveCreator.liveSession.sessionId);
+      setIsPaymentModalOpen(false);
+      setSelectedPaymentPost(null);
       return;
     }
     const paymentPostId = payment?.target_id || payment?.targetId || payment?.post_id || payment?.postId;
     const postId = String(paymentPostId || selectedPaymentPost?.id || '');
-    if (!postId || !posts.some(post => String(post.id) === postId)) return;
-    setPosts(prev => prev.map(p => 
-      String(p.id) === postId ? { ...p, isUnlocked: true } : p
-    ));
+    const purchasedPost = posts.find(post => String(post.id) === postId);
+    if (!postId || !purchasedPost) {
+      toast.error(t('afterDarkUiPaymentPostCouldNotBeFound'));
+      return;
+    }
     try {
       const mediaResponse = await afterDarkService.getPostMediaUrl(postId);
       const mediaUrl = mediaResponse?.url || mediaResponse?.media_url;
       if (!mediaUrl) throw new Error(t('afterDarkUiAuthorizedMediaMissing'));
-      setPosts(prev => prev.map(post => String(post.id) === postId ? { ...post, mediaUrl } : post));
+      const unlockedPost = { ...purchasedPost, isUnlocked: true, mediaUrl };
+      setPosts(prev => prev.map(post => String(post.id) === postId ? unlockedPost : post));
+      setSelectedMediaPost(unlockedPost);
+      setIsPaymentModalOpen(false);
+      setSelectedPaymentPost(null);
     } catch (error) {
       toast.error(error?.response?.data?.error || t('afterDarkUiPostMediaOpenFailed'));
     }
+  };
+
+  const openPostMedia = async (post) => {
+    if (!post?.id) return;
+    if (!post.mediaUrl) {
+      if (post.pricingStrategy === 'ppv') {
+        handleTriggerPayment(post);
+      } else {
+        toast.error(t('afterDarkUiAuthorizedMediaMissing'));
+      }
+      return;
+    }
+    setSelectedMediaPost(post);
   };
 
   const openCreator = (creator) => {
@@ -2178,6 +2203,7 @@ export default function AfterDarkFeed() {
                     post={post} 
                     onTriggerMpesa={handleTriggerPayment}
                     onOpenCreator={handleCreatorClick}
+                    onOpenPost={openPostMedia}
                     onMessageCreator={() => openPaidChat(post.creator)}
                   />
                 ))}
@@ -2242,6 +2268,46 @@ export default function AfterDarkFeed() {
         postItem={selectedPaymentPost}
         onSuccess={handlePaymentSuccess}
       />
+      {selectedMediaPost && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/95 p-3 sm:p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('afterDarkUiPostMediaViewer')}
+          onClick={() => setSelectedMediaPost(null)}
+        >
+          <button
+            type="button"
+            className="absolute right-4 top-4 z-10 border-2 border-zinc-600 bg-black p-3 text-white hover:border-white"
+            aria-label={t('afterDarkUiCloseMediaViewer')}
+            onClick={() => setSelectedMediaPost(null)}
+          >
+            <X className="h-5 w-5" />
+          </button>
+          {selectedMediaPost.is_explicit || selectedMediaPost.isExplicit ? (
+            <div className="absolute left-4 top-4 z-10 border border-amber-500 bg-black/90 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-amber-300">
+              {t('afterDarkUiExplicitContent')}
+            </div>
+          ) : null}
+          <div className="flex h-full w-full items-center justify-center" onClick={event => event.stopPropagation()}>
+            {normalizeMediaType(selectedMediaPost.mediaType || selectedMediaPost.media_type) === 'video' ? (
+              <video
+                src={selectedMediaPost.mediaUrl}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-full max-w-full object-contain"
+              />
+            ) : (
+              <img
+                src={selectedMediaPost.mediaUrl}
+                alt={selectedMediaPost.caption || t('afterDarkUiPostMediaViewer')}
+                className="max-h-full max-w-full object-contain"
+              />
+            )}
+          </div>
+        </div>
+      )}
       <LiveStudioModal
         isOpen={isLiveStudioOpen}
         creator={liveCreator}
