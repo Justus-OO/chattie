@@ -7,7 +7,9 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"chattie-backend/middlewares"
 	"chattie-backend/models"
@@ -170,6 +172,19 @@ func (h *ADInteractionsHandler) SubmitReport(w http.ResponseWriter, r *http.Requ
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, localized(r.Context(), "ErrInvalidRequestBody", "Invalid request body"), http.StatusBadRequest)
+		return
+	}
+	req.TargetType = strings.ToLower(strings.TrimSpace(req.TargetType))
+	req.TargetID = strings.TrimSpace(req.TargetID)
+	req.Reason = strings.TrimSpace(req.Reason)
+	if req.TargetType != "creator" && req.TargetType != "user" && req.TargetType != "post" &&
+		req.TargetType != "message" && req.TargetType != "live_session" && req.TargetType != "comment" {
+		http.Error(w, localized(r.Context(), "ErrInvalidReportTarget", "Invalid report target"), http.StatusBadRequest)
+		return
+	}
+	reasonLength := utf8.RuneCountInString(req.Reason)
+	if _, err := uuid.Parse(req.TargetID); err != nil || reasonLength == 0 || reasonLength > 100 {
+		http.Error(w, localized(r.Context(), "ErrInvalidReportDetails", "Invalid report details"), http.StatusBadRequest)
 		return
 	}
 

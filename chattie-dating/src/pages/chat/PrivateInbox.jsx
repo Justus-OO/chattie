@@ -18,6 +18,7 @@ import { apiClient, normalizeMediaUrl } from '../../api/client';
 import { ChattieService } from '../../api/chattie.service';
 import { MediaVaultModal, DeleteConfirmModal, BlockUserModal } from '../../components/chat/ChatModals';
 import { useI18n } from '../../i18n';
+import useSessionDraft from '../../hooks/useSessionDraft';
 import { WEBSOCKET_URL } from '../../config/backend';
 import { usePremiumStatus } from '../../hooks/usePremiumStatus';
 import { playCallRingtone as playRingtone, stopCallRingtone as stopRingtone } from '../../utils/sounds';
@@ -63,7 +64,10 @@ export default function PrivateInbox() {
   // --- REAL CHAT MODAL STATE ---
   const [activeChat, setActiveChat] = useState(null); 
   const [messages, setMessages] = useState([]);
-  const [inputText, setInputText] = useState('');
+  const draftOwnerId = useAppStore(state => state.user?.id || '');
+  const [inputText, setInputText] = useSessionDraft(
+    draftOwnerId && activeChat?.id ? `private-inbox-draft:${draftOwnerId}:${activeChat.id}` : ''
+  );
   const [isSending, setIsSending] = useState(false);
   const [aiSuggestions, setAISuggestions] = useState([]);
   const [isGeneratingAISuggestions, setIsGeneratingAISuggestions] = useState(false);

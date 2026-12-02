@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, NavLink, useParams } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, NavLink, useLocation, useParams } from 'react-router-dom';
 import { Toaster } from 'sonner';
 import { Globe, SunMedium, Moon, MoreHorizontal, X } from 'lucide-react';
 import { useAppStore } from './store/useAppStore';
@@ -77,6 +77,66 @@ const RoutePage = ({ component: Component }) => {
 const DirectMessageRedirect = () => {
   const { userId } = useParams();
   return <Navigate to="/messages" replace state={{ selectedUserId: userId }} />;
+};
+
+const RouteRecovery = () => {
+  const location = useLocation();
+
+  useEffect(() => {
+    const key = `chattie:scroll:${location.pathname}`;
+    if (location.hash) return undefined;
+
+    const scrollContainers = () => Array.from(document.querySelectorAll('.custom-scrollbar'))
+      .filter(element => element.scrollHeight > element.clientHeight);
+
+    const restore = () => {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(key) || 'null');
+        window.scrollTo(0, saved?.windowY || 0);
+        scrollContainers().forEach((element, index) => {
+          element.scrollTop = saved?.containers?.[index] || 0;
+        });
+      } catch (error) {
+        console.warn('Could not restore the page scroll position.', error);
+      }
+    };
+
+    const save = () => {
+      try {
+        sessionStorage.setItem(key, JSON.stringify({
+          windowY: window.scrollY,
+          containers: scrollContainers().map(element => element.scrollTop),
+        }));
+      } catch (error) {
+        console.warn('Could not save the page scroll position.', error);
+      }
+    };
+
+    let saveTimer;
+    const handleScroll = () => {
+      window.clearTimeout(saveTimer);
+      saveTimer = window.setTimeout(save, 150);
+    };
+    let restoreFrame;
+    const firstRestoreFrame = window.requestAnimationFrame(() => {
+      restoreFrame = window.requestAnimationFrame(restore);
+    });
+    const restoreTimer = window.setTimeout(restore, 250);
+    document.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+    window.addEventListener('pagehide', save);
+
+    return () => {
+      window.cancelAnimationFrame(firstRestoreFrame);
+      if (restoreFrame) window.cancelAnimationFrame(restoreFrame);
+      window.clearTimeout(restoreTimer);
+      window.clearTimeout(saveTimer);
+      save();
+      document.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('pagehide', save);
+    };
+  }, [location.pathname, location.hash]);
+
+  return null;
 };
 
 export default function App() {
@@ -251,6 +311,7 @@ export default function App() {
     <DialogProvider>
     <Router>
       <SeoMetadata />
+      <RouteRecovery />
       <div className="app-global-actions" data-open={areGlobalActionsOpen}>
         <div className="app-global-actions__items" id="app-global-actions-items">
           {areGlobalActionsOpen && (

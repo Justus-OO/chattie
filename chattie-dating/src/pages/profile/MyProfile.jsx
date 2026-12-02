@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
+import { useAppStore } from '../../store/useAppStore';
 
 // Services
 import { ChattieService } from '../../api/chattie.service';
@@ -38,6 +39,7 @@ const AVAILABLE_TAGS = ['React', 'Spring Boot', 'Gaming', 'E-commerce', 'Hosting
 export default function MyProfile() {
   const navigate = useNavigate();
   const { t } = useI18n();
+  const logout = useAppStore(state => state.logout);
   const [profile, setProfile] = useState(DEFAULT_PROFILE);
   const [fullSettings, setFullSettings] = useState(DEFAULT_PROFILE); 
   const [isLoading, setIsLoading] = useState(true);
@@ -556,13 +558,13 @@ export default function MyProfile() {
                     </div>
                     <ChevronRight className="w-4 h-4 text-zinc-600" />
                   </button>
-                  <button className="w-full flex items-center justify-between p-4 bg-black border-2 border-zinc-800 hover:border-zinc-500 hover:bg-zinc-950 transition-colors group">
+                  <button onClick={() => { setShowSettings(false); navigate('/settings#notification-delivery'); }} className="w-full flex items-center justify-between p-4 bg-black border-2 border-zinc-800 hover:border-zinc-500 hover:bg-zinc-950 transition-colors group">
                     <div className="flex items-center gap-3 text-sm text-zinc-400 group-hover:text-white transition-colors">
                       <Bell className="w-4 h-4 text-zinc-600 group-hover:text-white" /> Push Notifications
                     </div>
                     <ChevronRight className="w-4 h-4 text-zinc-600" />
                   </button>
-                  <button className="w-full flex items-center justify-between p-4 bg-black border-2 border-zinc-800 hover:border-zinc-500 hover:bg-zinc-950 transition-colors group">
+                  <button onClick={() => { setShowSettings(false); navigate('/settings#privacy-safety'); }} className="w-full flex items-center justify-between p-4 bg-black border-2 border-zinc-800 hover:border-zinc-500 hover:bg-zinc-950 transition-colors group">
                     <div className="flex items-center gap-3 text-sm text-zinc-400 group-hover:text-white transition-colors">
                       <Shield className="w-4 h-4 text-zinc-600 group-hover:text-white" /> Privacy & Security
                     </div>
@@ -573,7 +575,7 @@ export default function MyProfile() {
 
               {/* Danger Zone */}
               <section className="pt-4 border-t-2 border-zinc-800">
-                <button className="w-full flex items-center justify-between p-4 bg-black border-2 border-red-900 hover:bg-red-950 hover:border-red-500 transition-colors group">
+                <button onClick={() => { logout(); setShowSettings(false); navigate('/login', { replace: true }); }} className="w-full flex items-center justify-between p-4 bg-black border-2 border-red-900 hover:bg-red-950 hover:border-red-500 transition-colors group">
                   <div className="flex items-center gap-3 text-sm text-red-500">
                     <LogOut className="w-4 h-4" /> Log Out
                   </div>

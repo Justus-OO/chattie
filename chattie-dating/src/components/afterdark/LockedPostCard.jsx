@@ -151,7 +151,7 @@ export default function LockedPostCard({ post, onTriggerMpesa, onRequireSubscrib
   // Destructure with robust defaults (replaces the old `const p = {}` object)
   const {
     id,
-    creator = { name: 'Creator', avatar: '', isVerified: false },
+    creator = { name: t('afterDarkUiAfterDarkMember'), avatar: '', isVerified: false },
     mediaUrl = '',
     mediaType = 'image',
     caption = 'Exclusive content.',

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { 
   Sliders, Globe, Mail, Smartphone, Crown, EyeOff, Camera,
   ChevronRight, Trash2, X, BadgeCheck, Download, MonitorSmartphone,
@@ -47,6 +47,7 @@ const decodeVapidKey = (key) => {
 
 export default function UserSettings() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { t } = useI18n();
 
   const DEFAULT_SETTINGS = {
@@ -57,6 +58,12 @@ export default function UserSettings() {
     privacy: { incognito: false, readReceipts: true },
     connected: { spotify: false, instagram: false }
   };
+
+  useEffect(() => {
+    if (!location.hash) return;
+    const target = document.getElementById(location.hash.slice(1));
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [location.hash]);
 
   // --- DATA STATE ---
   const [isLoading, setIsLoading] = useState(true);
@@ -443,7 +450,7 @@ export default function UserSettings() {
           </section>
 
           {/* ACCOUNT INFORMATION & VERIFICATION */}
-          <section className="space-y-3">
+          <section id="notification-delivery" className="space-y-3 scroll-mt-6">
             <h2 className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">{t('accountInformation')}</h2>
             <div className="bg-black border-2 border-zinc-800 flex flex-col">
               
@@ -495,7 +502,7 @@ export default function UserSettings() {
           </section>
 
           {/* AVATAR QUICK ACTIONS */}
-          <section className="space-y-3">
+          <section id="privacy-safety" className="space-y-3 scroll-mt-6">
             <h2 className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">{t('profile')}</h2>
             <div className="bg-black border-2 border-zinc-800 p-4 flex items-center justify-between">
               <div className="flex items-center gap-4">

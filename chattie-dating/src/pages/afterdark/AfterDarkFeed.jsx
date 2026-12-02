@@ -46,7 +46,7 @@ const normalizeCreator = (creator = {}) => {
   return {
     ...creator,
     id: creator.id || creator.creator_id,
-    name: creatorName?.trim() || 'Creator',
+    name: creatorName?.trim() || 'After Dark member',
     avatar: creator.avatar || creator.avatar_url || '',
     cover: creator.cover || creator.cover_url || '',
     isVerified: Boolean(creator.isVerified ?? creator.is_verified),

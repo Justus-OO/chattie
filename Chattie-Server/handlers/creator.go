@@ -210,6 +210,17 @@ func (h *CreatorHandler) GetProfileConversationMessages(w http.ResponseWriter, r
 		sendError(w, http.StatusInternalServerError, localized(r.Context(), "ErrFailedToLoadConversation", "Failed to load conversation"))
 		return
 	}
+	for i := range messages {
+		if messages[i].Media == "" {
+			continue
+		}
+		messages[i].Media, err = presignMediaURLWithLifetime(r.Context(), h.Storage, messages[i].Media, 24*time.Hour)
+		if err != nil {
+			log.Printf("Error preparing media in profile conversation %s/%s: %v", profileID, partnerID, err)
+			sendError(w, http.StatusBadGateway, localized(r.Context(), "ErrCouldNotLoadChatMedia", "Could not load chat media"))
+			return
+		}
+	}
 	if err := chatRepo.MarkMessagesAsRead(chatUserID, partnerID); err != nil {
 		log.Printf("Error marking profile conversation %s/%s as read: %v", profileID, partnerID, err)
 		sendError(w, http.StatusInternalServerError, localized(r.Context(), "ErrFailedToUpdateReadStatus", "Failed to update read status"))

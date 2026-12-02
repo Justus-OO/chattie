@@ -24,6 +24,7 @@ import { creatorService } from '../../api/creator.service';
 import { chatService } from '../../api/chat.service'; 
 import { apiClient } from '../../api/client';
 import { useI18n } from '../../i18n';
+import useSessionDraft from '../../hooks/useSessionDraft';
 import { useAppDialogs } from '../../components/modals/useAppDialogs';
 import { LIVEKIT_URL, WEBSOCKET_URL } from '../../config/backend';
 import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
@@ -428,7 +429,9 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
   const { confirm, prompt } = useAppDialogs();
   const { t } = useI18n();
   const [messages, setMessages] = useState([]);
-  const [inputText, setInputText] = useState('');
+  const [inputText, setInputText] = useSessionDraft(
+    `model-chat-draft:${activeProfileId || ''}:${profileChatUserId || ''}`
+  );
   const [aiSuggestions, setAiSuggestions] = useState([]);
   const [isGeneratingAISuggestions, setIsGeneratingAISuggestions] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
@@ -540,7 +543,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
         const history = await creatorService.getProfileChatHistory(activeProfileId, roomId);
         if (Array.isArray(history) && history.length > 0) {
           const formatted = history
-            .filter(msg => (msg.message_kind || msg.messageKind) === 'call_event' ||
+            .filter(msg => ['call_event', 'voice_note'].includes(msg.message_kind || msg.messageKind) ||
               (msg.message_kind !== 'typing' && msg.message_kind !== 'stop_typing' &&
                 (String(msg.content || msg.text || '').trim() ||
                   String(msg.media || msg.media_url || '').trim())))
@@ -549,7 +552,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
             sender: msg.message_kind === 'call_event' ? 'system' :
               String(msg.sender_id || msg.senderId) === String(profileChatUserId) ? 'model' : 'user',
             text: msg.content || msg.text || '',
-            media: msg.media || null,
+            media: msg.media || msg.media_url || null,
             isPinned: Boolean(msg.is_pinned || msg.isPinned),
             flagged: Boolean(msg.is_flagged || msg.isFlagged),
             messageKind: msg.message_kind || msg.messageKind || 'chat',
@@ -664,7 +667,7 @@ function LiveChatInterface({ chatData, activeProfileId, profileChatUserId, onBac
         }
 
         if (incomingMsg.type && incomingMsg.type !== 'chat') return;
-        if (incomingMsg.message_kind && !['chat', 'call_event'].includes(incomingMsg.message_kind)) return;
+        if (incomingMsg.message_kind && !['chat', 'call_event', 'voice_note'].includes(incomingMsg.message_kind)) return;
         if (incomingMsg.message_kind !== 'call_event' && incomingMsg.messageKind !== 'call_event' &&
           !incomingMsg.content && !incomingMsg.text && !incomingMsg.media && !incomingMsg.media_url) return;
 

@@ -94,8 +94,8 @@ func (r *Repository) UpdateAdminRoomStatus(ctx context.Context, roomID, adminID,
 	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO admin_audit_logs (admin_id, action, target_id, reason)
-		VALUES ($1, 'ROOM_STATUS_UPDATED', $2, $3)
-	`, adminID, roomID, status); err != nil {
+		VALUES ($1, 'ROOM_STATUS_UPDATED', NULL, $2)
+	`, adminID, "room_id="+roomID+" status="+status); err != nil {
 		return err
 	}
 	return tx.Commit()

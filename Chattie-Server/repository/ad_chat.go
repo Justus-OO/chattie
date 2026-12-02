@@ -280,7 +280,7 @@ func (r *ADChatRepository) GetConversations(ctx context.Context, userID string) 
 				WHEN COALESCE(other_viewer.hide_identity_in_chat, FALSE)
 					THEN COALESCE(NULLIF(BTRIM(other_viewer.alias), ''), 'After Dark member')
 				WHEN pp.user_id IS NOT NULL
-					THEN COALESCE(NULLIF(BTRIM(pp.display_name), ''), NULLIF(BTRIM(pp.username), ''), 'Creator')
+					THEN COALESCE(NULLIF(BTRIM(pp.display_name), ''), NULLIF(BTRIM(pp.username), ''), 'After Dark member')
 				ELSE COALESCE(NULLIF(BTRIM(other_profile.display_name), ''),
 					NULLIF(BTRIM(other_user.username), ''), 'After Dark member')
 			END,

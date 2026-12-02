@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { 
   ArrowLeft, Users, Camera, Heart, MessageSquare, MoreVertical, Share2,
@@ -25,8 +25,8 @@ const normalizeCreator = (creator, t) => ({
   ...creator,
   id: creator.id || creator.creator_id,
   standardProfileId: creator.standardProfileId || creator.user_id,
-  name: creator.name || creator.display_name || creator.username || t('afterDarkUiCreator'),
-  username: creator.username || creator.alias || 'creator',
+  name: creator.name || creator.display_name || creator.username || t('afterDarkUiAfterDarkMember'),
+  username: creator.username || creator.alias || 'afterdark-member',
   avatar: creator.avatar || creator.avatar_url || '',
   cover: creator.cover || creator.cover_url || '',
   bio: creator.bio || t('afterDarkUiWelcomeExclusiveVault'),
@@ -391,13 +391,13 @@ export default function AfterDarkCreatorProfile() {
   // ==========================================
   // FETCH AVAILABLE CREATORS DIRECTORY
   // ==========================================
-  const loadAvailableCreators = async () => {
+  const loadAvailableCreators = useCallback(async () => {
     setDirectoryLoading(true);
     try {
       const response = await afterDarkService.getDirectory({ sort: 'popular', limit: 24 });
       const records = Array.isArray(response) ? response : response?.creators || response?.items || [];
       if (Array.isArray(records)) {
-        const normalizedList = records.map(normalizeCreator).filter(c => c.id);
+        const normalizedList = records.map(record => normalizeCreator(record, t)).filter(c => c.id);
         setAvailableCreators(normalizedList);
         // If no creator is currently selected, auto-select the first available one or remain in explorer view
       }
@@ -406,7 +406,7 @@ export default function AfterDarkCreatorProfile() {
     } finally {
       setDirectoryLoading(false);
     }
-  };
+  }, [t]);
 
   useEffect(() => {
     loadAvailableCreators();
@@ -418,7 +418,7 @@ export default function AfterDarkCreatorProfile() {
       setWalletBalance(balance);
       updateUser({ walletBalance: balance });
     }).catch(() => {});
-  }, [setWalletBalance, updateUser]);
+  }, [loadAvailableCreators, setWalletBalance, updateUser]);
 
   useEffect(() => {
     let active = true;
@@ -602,7 +602,28 @@ export default function AfterDarkCreatorProfile() {
     }
   };
 
-  const handlePaymentSuccess = (payment) => {
+  const revealSubscriberPosts = async () => {
+    const subscriberPosts = posts.filter(post => post.pricingStrategy === 'subscriber');
+    const authorizedMedia = await Promise.all(subscriberPosts.map(async post => {
+      if (post.mediaUrl) return [post.id, post.mediaUrl];
+      try {
+        const response = await afterDarkService.getPostMediaUrl(post.id);
+        const mediaUrl = response?.url || response?.media_url;
+        if (!mediaUrl) throw new Error(t('afterDarkUiAuthorizedMediaMissing'));
+        return [post.id, mediaUrl];
+      } catch (error) {
+        console.error(`Could not load subscribed After Dark media for post ${post.id}.`, error);
+        return [post.id, ''];
+      }
+    }));
+    const mediaByPostId = new Map(authorizedMedia);
+    setPosts(previous => previous.map(post => {
+      const mediaUrl = mediaByPostId.get(post.id);
+      return mediaUrl ? { ...post, isUnlocked: true, mediaUrl } : post;
+    }));
+  };
+
+  const handlePaymentSuccess = async (payment) => {
     if (payment?.payment_type === 'tip') {
       toast.success(t('afterDarkUiTipSentToCreator', { amount: (payment.amount_cents / 100).toLocaleString(), name: creator?.name }));
       return;
@@ -610,11 +631,22 @@ export default function AfterDarkCreatorProfile() {
     if (creator && (payment?.payment_type === 'subscription' || payment === `live-subscription-${creator.id}`)) {
       grantAfterDarkSubscription(creator.id);
       setIsSubscribed(true);
-      setPosts(prev => prev.map(p => p.pricingStrategy === 'subscriber' ? { ...p, isUnlocked: true } : p));
+      await revealSubscriberPosts();
       return;
     }
-    const targetId = payment?.target_id || payment?.targetId || payment;
-    setPosts(prev => prev.map(p => p.id === targetId ? { ...p, isUnlocked: true } : p));
+    const targetId = String(payment?.target_id || payment?.targetId || payment?.post_id || payment?.postId || paymentPost?.id || payment || '');
+    const post = posts.find(item => String(item.id) === targetId);
+    if (!post) return;
+    try {
+      const response = await afterDarkService.getPostMediaUrl(post.id);
+      const mediaUrl = response?.url || response?.media_url;
+      if (!mediaUrl) throw new Error(t('afterDarkUiAuthorizedMediaMissing'));
+      setPosts(previous => previous.map(item => String(item.id) === targetId
+        ? { ...item, isUnlocked: true, mediaUrl }
+        : item));
+    } catch (error) {
+      toast.error(error?.response?.data?.error || (error instanceof Error ? error.message : t('afterDarkUiPostMediaOpenFailed')));
+    }
   };
 
   const handleTipSuccess = async () => {
@@ -635,7 +667,7 @@ export default function AfterDarkCreatorProfile() {
     if (success && creator) {
       grantAfterDarkSubscription(creator.id);
       setIsSubscribed(true);
-      setPosts(prev => prev.map(p => p.pricingStrategy === 'subscriber' ? { ...p, isUnlocked: true } : p));
+      await revealSubscriberPosts();
       await handleTipSuccess();
     }
     setShowSubModal(false);

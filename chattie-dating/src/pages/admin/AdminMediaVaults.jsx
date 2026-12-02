@@ -34,8 +34,10 @@ export default function AdminMediaVaults() {
   const [uploadTargetId, setUploadTargetId] = useState('');
   const [dragActive, setDragActive] = useState(false);
   const [uploadFiles, setUploadFiles] = useState([]);
+  const [voiceNoteFiles, setVoiceNoteFiles] = useState([]);
   const [isUploading, setIsUploading] = useState(false);
   const fileInputRef = useRef(null);
+  const voiceNoteInputRef = useRef(null);
 
   // Audit Logs State
   const [auditLogs, setAuditLogs] = useState([]);
@@ -151,13 +153,31 @@ const handleSetPrimary = async (imageId) => {
   };
 
   const handleFiles = (files) => {
-    const newFiles = files.map(file => ({
+    const acceptedFiles = files.filter(file => file.type.startsWith('image/') || file.type.startsWith('video/'));
+    if (acceptedFiles.length !== files.length) {
+      toast.error(t('afterDarkUiChoosePersonaAsset'));
+    }
+    const newFiles = acceptedFiles.map(file => ({
       file,
       id: Math.random().toString(),
       preview: URL.createObjectURL(file),
       size: (file.size / (1024 * 1024)).toFixed(2) + ' MB'
     }));
     setUploadFiles(prev => [...prev, ...newFiles]);
+  };
+
+  const handleVoiceNoteFiles = (files) => {
+    const audioFiles = files.filter(file => file.type.startsWith('audio/'));
+    if (audioFiles.length !== files.length) {
+      toast.error(t('afterDarkUiVoiceNotes'));
+    }
+    const newFiles = audioFiles.map(file => ({
+      file,
+      id: Math.random().toString(),
+      preview: URL.createObjectURL(file),
+      size: (file.size / (1024 * 1024)).toFixed(2) + ' MB'
+    }));
+    setVoiceNoteFiles(prev => [...prev, ...newFiles]);
   };
 
   const executeBulkUpload = async () => {
@@ -180,9 +200,37 @@ const handleSetPrimary = async (imageId) => {
       await adminService.injectAssets(uploadTargetId, formData);
 
       toast.success(t('adminUiAssetsInjected', { count: uploadFiles.length }));
+      uploadFiles.forEach(({ preview }) => URL.revokeObjectURL(preview));
       setUploadFiles([]);
       setUploadTargetId('');
       fetchVaultData(); // Refresh directory metrics
+    } catch (error) {
+      toast.error(t('adminUiBulkInjectionError'));
+    } finally {
+      setIsUploading(false);
+    }
+  };
+
+  const executeVoiceNoteUpload = async () => {
+    if (!uploadTargetId) {
+      toast.error(t('adminUiSelectPersonaVault'));
+      return;
+    }
+    if (voiceNoteFiles.length === 0) {
+      toast.error(t('adminUiNoFilesQueued'));
+      return;
+    }
+
+    try {
+      setIsUploading(true);
+      const formData = new FormData();
+      voiceNoteFiles.forEach(({ file }) => formData.append('files', file));
+      await adminService.injectAssets(uploadTargetId, formData);
+      toast.success(t('adminUiAssetsInjected', { count: voiceNoteFiles.length }));
+      voiceNoteFiles.forEach(({ preview }) => URL.revokeObjectURL(preview));
+      setVoiceNoteFiles([]);
+      setUploadTargetId('');
+      fetchVaultData();
     } catch (error) {
       toast.error(t('adminUiBulkInjectionError'));
     } finally {
@@ -247,6 +295,7 @@ const handleSetPrimary = async (imageId) => {
           {[
             { id: 'DIRECTORY', label: t('adminUiPersonaVaults', { count: personas.length }), icon: FolderOpen },
             { id: 'INJECTION', label: t('adminUiBulkAssetInjection'), icon: UploadCloud },
+            { id: 'VOICE_NOTES', label: t('afterDarkUiVoiceNotes'), icon: Music },
             { id: 'AUDIT', label: t('adminUiMediaAuditLog'), icon: Terminal },
           ].map(tab => (
             <button
@@ -260,6 +309,7 @@ const handleSetPrimary = async (imageId) => {
             >
               <tab.icon className="w-4 h-4" /> {tab.label}
               {tab.id === 'INJECTION' && uploadFiles.length > 0 && <span className="w-2 h-2 bg-blue-500 rounded-full animate-pulse ml-1" />}
+              {tab.id === 'VOICE_NOTES' && voiceNoteFiles.length > 0 && <span className="w-2 h-2 bg-purple-500 rounded-full animate-pulse ml-1" />}
             </button>
           ))}
         </div>
@@ -388,9 +438,12 @@ const handleSetPrimary = async (imageId) => {
                     ref={fileInputRef}
                     type="file" 
                     multiple 
-                    accept="image/*,video/*,audio/*"
+                    accept="image/*,video/*"
                     className="hidden"
-                    onChange={(e) => handleFiles(Array.from(e.target.files || []))}
+                    onChange={(e) => {
+                      handleFiles(Array.from(e.target.files || []));
+                      e.target.value = '';
+                    }}
                   />
                   <UploadCloud className={`w-16 h-16 mb-4 ${dragActive ? 'text-blue-500 animate-bounce' : 'text-zinc-600'}`} />
                   <h3 className="text-xl font-black text-white uppercase tracking-widest mb-2">{t('adminUiDragDropAssets')}</h3>
@@ -412,18 +465,18 @@ const handleSetPrimary = async (imageId) => {
                     <div className="grid max-h-[60dvh] grid-cols-2 gap-4 overflow-y-auto pr-2 custom-scrollbar sm:grid-cols-4">
                       {uploadFiles.map(file => (
                         <div key={file.id} className="relative group border-2 border-zinc-800 bg-zinc-950 aspect-square">
-                          {file.file.type.startsWith('audio/') ? (
-                            <div className="flex h-full flex-col items-center justify-center gap-3 p-3 text-purple-300">
-                              <Music className="h-8 w-8" />
-                              <span className="text-[8px] font-black uppercase tracking-widest">{t('afterDarkUiVoiceNote')}</span>
-                              <audio controls src={file.preview} className="w-full" aria-label={file.file.name} />
-                            </div>
+                          {file.file.type.startsWith('video/') ? (
+                            <video src={file.preview} muted className="w-full h-full object-cover opacity-60 group-hover:opacity-100 transition-opacity" />
                           ) : (
                             <img src={file.preview} alt={t('adminUiAssetPreview')} className="w-full h-full object-cover opacity-60 group-hover:opacity-100 transition-opacity" />
                           )}
                           <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-2">
                             <button 
-                              onClick={(e) => { e.stopPropagation(); setUploadFiles(prev => prev.filter(f => f.id !== file.id)); }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                URL.revokeObjectURL(file.preview);
+                                setUploadFiles(prev => prev.filter(f => f.id !== file.id));
+                              }}
                               className="self-end p-1 bg-red-500 text-black border border-red-900 hover:bg-black hover:text-red-500 transition-colors"
                             >
                               <X className="w-3 h-3" />
@@ -437,7 +490,10 @@ const handleSetPrimary = async (imageId) => {
 
                     <div className="pt-4 flex gap-4">
                       <button 
-                        onClick={() => setUploadFiles([])}
+                        onClick={() => {
+                          uploadFiles.forEach(({ preview }) => URL.revokeObjectURL(preview));
+                          setUploadFiles([]);
+                        }}
                         className="px-6 py-4 border-2 border-zinc-700 text-zinc-400 hover:text-white hover:border-white font-black text-[10px] uppercase tracking-widest transition-colors flex-1"
                       >
                         {t('adminUiClearQueue')}
@@ -448,6 +504,101 @@ const handleSetPrimary = async (imageId) => {
                         className="px-6 py-4 border-2 border-blue-500 bg-blue-600 text-black hover:bg-black hover:text-blue-500 font-black text-[10px] uppercase tracking-widest transition-colors flex items-center justify-center gap-2 flex-1 shadow-[4px_4px_0px_rgba(var(--info-rgb), 0.3)] hover:shadow-none translate-y-0 hover:translate-y-1 hover:translate-x-1 disabled:opacity-50"
                       >
                         {isUploading ? <><RefreshCcw className="w-4 h-4 animate-spin" /> {t('adminUiInjecting')}</> : <><Upload className="w-4 h-4" /> {t('adminUiExecuteInjection')}</>}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'VOICE_NOTES' && (
+              <div className="w-full p-2 sm:p-3 lg:p-4 space-y-4">
+                <div className="bg-zinc-950 border-2 border-purple-900/60 p-6 space-y-4">
+                  <h2 className="text-lg font-black text-white uppercase tracking-widest flex items-center gap-2">
+                    <Music className="h-5 w-5 text-purple-400" /> {t('afterDarkUiVoiceNotes')}
+                  </h2>
+                  <p className="text-xs text-zinc-400">{t('adminUiSelectVaultToInject')}</p>
+                  <select
+                    value={uploadTargetId}
+                    onChange={(event) => setUploadTargetId(event.target.value)}
+                    className="w-full bg-black border-2 border-zinc-700 p-4 text-xs text-white font-black uppercase outline-none focus:border-purple-500"
+                  >
+                    <option value="" disabled>-- {t('adminUiSelectVaultToInject')} --</option>
+                    {personas.map(persona => (
+                      <option key={persona.id} value={persona.id}>{persona.name} ({persona.id})</option>
+                    ))}
+                  </select>
+                </div>
+
+                <input
+                  ref={voiceNoteInputRef}
+                  type="file"
+                  multiple
+                  accept="audio/*"
+                  className="hidden"
+                  onChange={(event) => {
+                    handleVoiceNoteFiles(Array.from(event.target.files || []));
+                    event.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => voiceNoteInputRef.current?.click()}
+                  className="w-full border-2 border-dashed border-purple-700 bg-zinc-950 p-10 text-center hover:border-purple-400 hover:bg-purple-950/20 transition-colors"
+                >
+                  <Music className="mx-auto mb-3 h-10 w-10 text-purple-400" />
+                  <span className="block text-sm font-black uppercase tracking-widest text-white">{t('adminUiBrowseLocalFiles')}</span>
+                  <span className="mt-2 block text-[10px] uppercase tracking-widest text-zinc-500">{t('afterDarkUiVoiceNote')}</span>
+                </button>
+
+                {voiceNoteFiles.length > 0 && (
+                  <div className="bg-black border-2 border-zinc-800 p-6 space-y-4">
+                    <div className="flex justify-between border-b-2 border-zinc-800 pb-2 text-[10px] font-black uppercase tracking-widest">
+                      <span className="text-white">{t('afterDarkUiVoiceNotes')}</span>
+                      <span className="text-purple-400">{t('adminUiFilesCount', { count: voiceNoteFiles.length })}</span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      {voiceNoteFiles.map(file => (
+                        <div key={file.id} className="flex min-w-0 items-center gap-3 border-2 border-zinc-800 bg-zinc-950 p-3">
+                          <Music className="h-5 w-5 shrink-0 text-purple-400" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-xs font-bold text-white">{file.file.name}</p>
+                            <p className="text-[9px] text-zinc-500">{file.size}</p>
+                            <audio controls src={file.preview} className="mt-2 h-8 w-full" aria-label={file.file.name} />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              URL.revokeObjectURL(file.preview);
+                              setVoiceNoteFiles(previous => previous.filter(item => item.id !== file.id));
+                            }}
+                            aria-label={t('adminUiRemove')}
+                            className="p-2 text-zinc-500 hover:bg-red-950 hover:text-red-400"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex gap-4">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          voiceNoteFiles.forEach(({ preview }) => URL.revokeObjectURL(preview));
+                          setVoiceNoteFiles([]);
+                        }}
+                        className="flex-1 border-2 border-zinc-700 px-6 py-4 text-[10px] font-black uppercase tracking-widest text-zinc-400 hover:border-white hover:text-white"
+                      >
+                        {t('adminUiClearQueue')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={executeVoiceNoteUpload}
+                        disabled={isUploading}
+                        className="flex flex-1 items-center justify-center gap-2 border-2 border-purple-500 bg-purple-600 px-6 py-4 text-[10px] font-black uppercase tracking-widest text-black hover:bg-black hover:text-purple-400 disabled:opacity-50"
+                      >
+                        {isUploading ? <RefreshCcw className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                        {isUploading ? t('adminUiInjecting') : t('adminUiExecuteInjection')}
                       </button>
                     </div>
                   </div>
@@ -566,12 +717,20 @@ const handleSetPrimary = async (imageId) => {
                       <h4 className="text-[10px] font-black text-white uppercase tracking-widest flex items-center gap-2">
                         <FileImage className="w-4 h-4 text-purple-400" /> {t('adminUiVaultAssets')}
                       </h4>
-                      <button 
-                        onClick={() => { setSelectedPersona(null); setActiveTab('INJECTION'); setUploadTargetId(selectedPersona.id); }}
-                        className="text-[9px] font-black text-blue-400 border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 uppercase hover:bg-blue-500 hover:text-black transition-colors"
-                      >
-                        {t('adminUiInjectNew')}
-                      </button>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => { setSelectedPersona(null); setActiveTab('INJECTION'); setUploadTargetId(selectedPersona.id); }}
+                          className="text-[9px] font-black text-blue-400 border border-blue-500/30 bg-blue-500/10 px-3 py-1.5 uppercase hover:bg-blue-500 hover:text-black transition-colors"
+                        >
+                          {t('adminUiInjectNew')}
+                        </button>
+                        <button
+                          onClick={() => { setSelectedPersona(null); setActiveTab('VOICE_NOTES'); setUploadTargetId(selectedPersona.id); }}
+                          className="flex items-center gap-1 border border-purple-500/30 bg-purple-500/10 px-3 py-1.5 text-[9px] font-black uppercase text-purple-300 transition-colors hover:bg-purple-500 hover:text-black"
+                        >
+                          <Music className="h-3 w-3" /> {t('afterDarkUiVoiceNotes')}
+                        </button>
+                      </div>
                     </div>
 
                     {isLoadingGallery ? (

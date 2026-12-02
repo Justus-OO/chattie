@@ -68,7 +68,7 @@ CREATE INDEX IF NOT EXISTS idx_ad_posts_ai_safety_queue
 CREATE TABLE IF NOT EXISTS ad_reports (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     reporter_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    target_type VARCHAR(50) NOT NULL CHECK (target_type IN ('creator', 'post', 'message', 'live_session', 'comment')),
+    target_type VARCHAR(50) NOT NULL CHECK (target_type IN ('creator', 'user', 'post', 'message', 'live_session', 'comment')),
     target_id UUID NOT NULL,
     reason VARCHAR(100) NOT NULL,
     details TEXT,

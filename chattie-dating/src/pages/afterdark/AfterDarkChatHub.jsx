@@ -13,6 +13,7 @@ import { useAppDialogs } from '../../components/modals/useAppDialogs';
 import { useAppStore } from '../../store/useAppStore';
 import { afterDarkService } from '../../api/afterdark.service';
 import { useI18n } from '../../i18n';
+import useSessionDraft from '../../hooks/useSessionDraft';
 import { LIVEKIT_URL, WEBSOCKET_URL } from '../../config/backend';
 import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
 import { playCallRingtone, stopCallRingtone } from '../../utils/sounds';
@@ -211,7 +212,9 @@ export default function AfterDarkChatHub() {
   const [isSending, setIsSending] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useSessionDraft(
+    currentUserId && selectedId ? `afterdark-chat-draft:${currentUserId}:${selectedId}` : ''
+  );
   const [attachment, setAttachment] = useState(null);
   const [isExplicit, setIsExplicit] = useState(false);
   const [showPayment, setShowPayment] = useState(false);
