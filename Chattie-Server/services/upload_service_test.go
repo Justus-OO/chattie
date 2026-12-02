@@ -251,6 +251,46 @@ func TestSavePrivateIdentityImageUsesDedicatedPrivateBucket(t *testing.T) {
 	}
 }
 
+func TestReadPrivateIdentityImageLoadsValidatedImageFromPrivateBucket(t *testing.T) {
+	var imageBytes bytes.Buffer
+	sourceImage := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	sourceImage.Set(0, 0, color.White)
+	if err := png.Encode(&imageBytes, sourceImage); err != nil {
+		t.Fatalf("encode test image: %v", err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/kyc-private/identity-verification/user-id/pose.png" {
+			t.Errorf("unexpected private image request: %s %s", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "image/png")
+		_, _ = w.Write(imageBytes.Bytes())
+	}))
+	defer server.Close()
+
+	client := s3.NewFromConfig(aws.Config{
+		Region:      "us-east-1",
+		Credentials: credentials.NewStaticCredentialsProvider("test-key", "test-secret", ""),
+	}, func(options *s3.Options) {
+		options.BaseEndpoint = aws.String(server.URL)
+		options.UsePathStyle = true
+	})
+	storage := &UploadService{
+		Client:                 client,
+		PrivateBucket:          "kyc-private",
+		PrivateBucketConfirmed: true,
+	}
+	got, mimeType, err := storage.ReadPrivateIdentityImage(
+		context.Background(),
+		"identity-verification/user-id/pose.png",
+	)
+	if err != nil {
+		t.Fatalf("ReadPrivateIdentityImage returned an error: %v", err)
+	}
+	if mimeType != "image/png" || !bytes.Equal(got, imageBytes.Bytes()) {
+		t.Fatalf("unexpected private image result: mime=%q, size=%d", mimeType, len(got))
+	}
+}
+
 func TestSavePrivateIdentityImageFailsClosedWithoutPrivateBucketConfirmation(t *testing.T) {
 	storage := &UploadService{PrivateBucket: "kyc-private"}
 	if _, err := storage.SavePrivateIdentityImage(

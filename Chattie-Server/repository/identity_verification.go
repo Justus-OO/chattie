@@ -18,6 +18,8 @@ var (
 	ErrIdentityVerificationConflict        = errors.New("identity verification request is no longer available")
 )
 
+const IdentityPoseAutoPassThreshold = 85
+
 type IdentityVerificationRequest struct {
 	ID          string `json:"id"`
 	Status      string `json:"status"`
@@ -27,14 +29,38 @@ type IdentityVerificationRequest struct {
 }
 
 type IdentityVerificationQueueItem struct {
-	ID          string    `json:"id"`
-	UserID      string    `json:"user_id"`
-	Username    string    `json:"username"`
-	DisplayName string    `json:"display_name"`
-	Status      string    `json:"status"`
-	PoseCode    string    `json:"pose_code"`
-	Instruction string    `json:"instruction"`
-	SubmittedAt time.Time `json:"submitted_at"`
+	ID               string     `json:"id"`
+	UserID           string     `json:"user_id"`
+	Username         string     `json:"username"`
+	DisplayName      string     `json:"display_name"`
+	Status           string     `json:"status"`
+	PoseCode         string     `json:"pose_code"`
+	Instruction      string     `json:"instruction"`
+	SubmittedAt      time.Time  `json:"submitted_at"`
+	PoseAIConsent    bool       `json:"pose_ai_consent"`
+	PoseAIStatus     string     `json:"pose_ai_status"`
+	PoseAIMatched    bool       `json:"pose_ai_matched"`
+	PoseAIScore      *int       `json:"pose_ai_score"`
+	PoseAIDetected   string     `json:"pose_ai_detected_pose"`
+	PoseAIFeedback   string     `json:"pose_ai_feedback"`
+	PoseAIModel      string     `json:"pose_ai_model"`
+	PoseAIAnalyzedAt *time.Time `json:"pose_ai_analyzed_at"`
+	PoseAIPassedAt   *time.Time `json:"pose_ai_passed_at"`
+	PoseAIThreshold  int        `json:"pose_ai_threshold"`
+}
+
+type IdentityPoseAnalysisInput struct {
+	Instruction string
+	ImageKey    string
+	Consented   bool
+	Status      string
+	Matched     bool
+	Score       *int
+	Detected    string
+	Feedback    string
+	Model       string
+	AnalyzedAt  *time.Time
+	PassedAt    *time.Time
 }
 
 type IdentityVerificationMedia struct {
@@ -48,6 +74,7 @@ type IdentityVerificationMedia struct {
 func (r *SettingsRepository) CreateIdentityVerificationRequest(
 	ctx context.Context,
 	userID, requestID, frontKey, backKey string,
+	poseAIConsent bool,
 ) (*IdentityVerificationRequest, error) {
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -98,8 +125,8 @@ func (r *SettingsRepository) CreateIdentityVerificationRequest(
 	var request IdentityVerificationRequest
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO identity_verification_requests
-			(id, user_id, pose_id, id_front_key, id_back_key, consented_at)
-		SELECT $1, $2, pose.id, $3, $4, CURRENT_TIMESTAMP
+			(id, user_id, pose_id, id_front_key, id_back_key, pose_ai_consent, consented_at)
+		SELECT $1, $2, pose.id, $3, $4, $5, CURRENT_TIMESTAMP
 		FROM identity_verification_poses pose
 		WHERE pose.is_active = TRUE
 		ORDER BY RANDOM()
@@ -107,7 +134,7 @@ func (r *SettingsRepository) CreateIdentityVerificationRequest(
 		RETURNING id::text, status,
 		          (SELECT code FROM identity_verification_poses WHERE id = pose_id),
 		          (SELECT instruction FROM identity_verification_poses WHERE id = pose_id)
-	`, requestID, userID, frontKey, backKey).Scan(
+	`, requestID, userID, frontKey, backKey, poseAIConsent).Scan(
 		&request.ID, &request.Status, &request.PoseCode, &request.Instruction,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -207,7 +234,11 @@ func (r *AdminRepository) ListIdentityVerificationQueue(ctx context.Context, lim
 	rows, err := r.DB.QueryContext(ctx, `
 		SELECT request.id::text, request.user_id::text, user_account.username,
 		       COALESCE(NULLIF(profile.display_name, ''), user_account.username),
-		       request.status, pose.code, pose.instruction, request.submitted_at
+		       request.status, pose.code, pose.instruction, request.submitted_at,
+		       request.pose_ai_consent,
+		       request.pose_ai_status, request.pose_ai_matched, request.pose_ai_score,
+		       request.pose_ai_detected_pose, request.pose_ai_feedback, request.pose_ai_model,
+		       request.pose_ai_analyzed_at, request.pose_ai_passed_at
 		FROM identity_verification_requests request
 		JOIN users user_account ON user_account.id = request.user_id
 		LEFT JOIN user_profiles profile ON profile.user_id = request.user_id
@@ -223,18 +254,143 @@ func (r *AdminRepository) ListIdentityVerificationQueue(ctx context.Context, lim
 	queue := make([]IdentityVerificationQueueItem, 0)
 	for rows.Next() {
 		var item IdentityVerificationQueueItem
+		var score sql.NullInt64
+		var analyzedAt, passedAt sql.NullTime
 		if err := rows.Scan(
 			&item.ID, &item.UserID, &item.Username, &item.DisplayName,
 			&item.Status, &item.PoseCode, &item.Instruction, &item.SubmittedAt,
+			&item.PoseAIConsent, &item.PoseAIStatus, &item.PoseAIMatched, &score,
+			&item.PoseAIDetected, &item.PoseAIFeedback, &item.PoseAIModel,
+			&analyzedAt, &passedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan identity verification queue: %w", err)
 		}
+		if score.Valid {
+			value := int(score.Int64)
+			item.PoseAIScore = &value
+		}
+		if analyzedAt.Valid {
+			item.PoseAIAnalyzedAt = &analyzedAt.Time
+		}
+		if passedAt.Valid {
+			item.PoseAIPassedAt = &passedAt.Time
+		}
+		item.PoseAIThreshold = IdentityPoseAutoPassThreshold
 		queue = append(queue, item)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate identity verification queue: %w", err)
 	}
 	return queue, nil
+}
+
+func (r *AdminRepository) GetIdentityPoseAnalysisInput(ctx context.Context, requestID string) (*IdentityPoseAnalysisInput, error) {
+	var input IdentityPoseAnalysisInput
+	var score sql.NullInt64
+	var analyzedAt, passedAt sql.NullTime
+	err := r.DB.QueryRowContext(ctx, `
+		SELECT pose.instruction, request.pose_image_key, request.pose_ai_consent,
+		       request.pose_ai_status, request.pose_ai_matched, request.pose_ai_score,
+		       request.pose_ai_detected_pose, request.pose_ai_feedback, request.pose_ai_model,
+		       request.pose_ai_analyzed_at, request.pose_ai_passed_at
+		FROM identity_verification_requests request
+		JOIN identity_verification_poses pose ON pose.id = request.pose_id
+		WHERE request.id = $1 AND request.status = 'pending_review'
+		  AND request.user_id IS NOT NULL
+		  AND request.pose_image_key IS NOT NULL AND request.pose_image_key <> ''
+	`, requestID).Scan(
+		&input.Instruction, &input.ImageKey, &input.Consented,
+		&input.Status, &input.Matched, &score,
+		&input.Detected, &input.Feedback, &input.Model,
+		&analyzedAt, &passedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrIdentityVerificationNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get identity pose analysis input: %w", err)
+	}
+	if score.Valid {
+		value := int(score.Int64)
+		input.Score = &value
+	}
+	if analyzedAt.Valid {
+		input.AnalyzedAt = &analyzedAt.Time
+	}
+	if passedAt.Valid {
+		input.PassedAt = &passedAt.Time
+	}
+	return &input, nil
+}
+
+func (r *AdminRepository) SaveIdentityPoseAssessment(
+	ctx context.Context,
+	adminID, requestID, status string,
+	matched bool,
+	score, threshold int,
+	detected, feedback, model string,
+) error {
+	if status != "passed" && status != "needs_review" {
+		return errors.New("identity pose assessment status is invalid")
+	}
+	if score < 0 || score > 100 || threshold < 1 || threshold > 100 ||
+		strings.TrimSpace(detected) == "" || len(detected) > 120 ||
+		strings.TrimSpace(feedback) == "" || len(feedback) > 600 ||
+		strings.TrimSpace(model) == "" || len(model) > 100 {
+		return errors.New("identity pose assessment values are invalid")
+	}
+	expectedStatus := "needs_review"
+	if matched && score >= threshold {
+		expectedStatus = "passed"
+	}
+	if status != expectedStatus {
+		return errors.New("identity pose assessment does not satisfy the automatic pass policy")
+	}
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin identity pose assessment: %w", err)
+	}
+	defer tx.Rollback()
+
+	result, err := tx.ExecContext(ctx, `
+		UPDATE identity_verification_requests
+		SET pose_ai_status = $2, pose_ai_matched = $3, pose_ai_score = $4,
+		    pose_ai_detected_pose = $5, pose_ai_feedback = $6, pose_ai_model = $7,
+		    pose_ai_analyzed_at = CURRENT_TIMESTAMP,
+		    pose_ai_passed_at = CASE WHEN $2 = 'passed' THEN CURRENT_TIMESTAMP ELSE NULL END,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1 AND status = 'pending_review'
+		  AND user_id IS NOT NULL
+		  AND pose_image_key IS NOT NULL AND pose_image_key <> ''
+		  AND pose_ai_consent = TRUE AND pose_ai_status = 'not_analyzed'
+	`, requestID, status, matched, score, detected, feedback, model)
+	if err != nil {
+		return fmt.Errorf("save identity pose assessment: %w", err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check identity pose assessment update: %w", err)
+	}
+	if updated != 1 {
+		return ErrIdentityVerificationConflict
+	}
+	action := "IDENTITY_POSE_AI_NEEDS_REVIEW"
+	if status == "passed" {
+		action = "IDENTITY_POSE_AI_PASSED"
+	}
+	reason := fmt.Sprintf("Gemini pose score %d/100; auto-pass threshold %d; model %s", score, threshold, model)
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO admin_audit_logs (admin_id, action, target_id, reason)
+		SELECT $1, $2, user_id, $3
+		FROM identity_verification_requests
+		WHERE id = $4
+	`, adminID, action, reason, requestID); err != nil {
+		return fmt.Errorf("audit identity pose assessment: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit identity pose assessment: %w", err)
+	}
+	return nil
 }
 
 func (r *AdminRepository) GetIdentityVerificationMedia(ctx context.Context, requestID string) (*IdentityVerificationMedia, error) {

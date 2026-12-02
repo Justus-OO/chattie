@@ -9,6 +9,7 @@ const getErrorMessage = (error, fallback) => error?.response?.data?.error || fal
 
 export default function IdentityVerificationModal({ isOpen, onClose, onVerified, zIndex = 50 }) {
   const [consent, setConsent] = useState(false);
+  const [poseAIConsent, setPoseAIConsent] = useState(false);
   const [frontImage, setFrontImage] = useState(null);
   const [backImage, setBackImage] = useState(null);
   const [request, setRequest] = useState(null);
@@ -34,6 +35,7 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
     let active = true;
     didNotifyVerified.current = false;
     setConsent(false);
+    setPoseAIConsent(false);
     setFrontImage(null);
     setBackImage(null);
     setPoseImage(null);
@@ -160,7 +162,7 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
     setBusy(true);
     setError('');
     try {
-      const created = await settingsService.startIdentityVerification(frontImage, backImage);
+      const created = await settingsService.startIdentityVerification(frontImage, backImage, poseAIConsent);
       setRequest(created);
       setStatus(created.status);
     } catch (requestError) {
@@ -265,7 +267,7 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-alt)', color: 'var(--text-secondary)' }}
           >
             <LockKeyhole className="mt-0.5 shrink-0" size={17} style={{ color: 'var(--accent)' }} />
-            <span>The ID and pose images are uploaded to private storage for authorized admin review. Pose scoring runs locally in this browser; the photos are not sent to the model host.</span>
+            <span>            Your ID images stay in private storage for authorized admin review. With your consent, only the live pose photo is sent to Google Gemini for gesture assessment; it cannot clear your identity verification.</span>
           </div>
 
           {(status === 'rejected' || status === 'expired') && request?.review_note && (
@@ -306,7 +308,17 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
                   className="mt-1"
                   style={{ accentColor: 'var(--accent)' }}
                 />
-                <span>I consent to upload my ID images and pose photo for identity verification and manual review. I understand the gesture model scores the pose locally on this device and does not decide my identity.</span>
+                <span>I consent to private storage and authorized admin review of my ID images and pose photo for identity verification.</span>
+              </label>
+              <label className="flex items-start gap-3 text-xs leading-5" style={{ color: 'var(--text-secondary)' }}>
+                <input
+                  type="checkbox"
+                  checked={poseAIConsent}
+                  onChange={(event) => setPoseAIConsent(event.target.checked)}
+                  className="mt-1"
+                  style={{ accentColor: 'var(--accent)' }}
+                />
+                <span>Optional: I consent to sending only my live pose photo (not my ID images) to Google Gemini to assess the requested gesture. The AI may be wrong and can only pass the pose check; an admin makes the final identity decision. If unchecked, my request will be reviewed manually.</span>
               </label>
               <button
                 type="button"

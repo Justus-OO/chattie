@@ -19,6 +19,7 @@ type AdminHandler struct {
 	Repo    *repository.AdminRepository
 	Events  *services.EventHandler // For admin notifications
 	Storage *services.UploadService
+	Gemini  *services.GeminiService
 }
 
 func NewAdminHandler(repo *repository.AdminRepository, events *services.EventHandler) *AdminHandler {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -43,6 +44,15 @@ func (h *SettingsHandler) StartIdentityVerification(w http.ResponseWriter, r *ht
 		writeIdentityVerificationError(w, http.StatusBadRequest, "Identity verification consent is required")
 		return
 	}
+	poseAIConsent := false
+	if consentValue := strings.TrimSpace(r.FormValue("gemini_pose_consent")); consentValue != "" {
+		parsedConsent, err := strconv.ParseBool(consentValue)
+		if err != nil {
+			writeIdentityVerificationError(w, http.StatusBadRequest, "Gemini pose assessment consent must be true or false")
+			return
+		}
+		poseAIConsent = parsedConsent
+	}
 
 	frontFile, frontHeader, err := r.FormFile("id_front")
 	if err != nil {
@@ -75,7 +85,9 @@ func (h *SettingsHandler) StartIdentityVerification(w http.ResponseWriter, r *ht
 	}
 
 	requestID := uuid.NewString()
-	request, err := h.Repo.CreateIdentityVerificationRequest(r.Context(), userID, requestID, frontKey, backKey)
+	request, err := h.Repo.CreateIdentityVerificationRequest(
+		r.Context(), userID, requestID, frontKey, backKey, poseAIConsent,
+	)
 	if err != nil {
 		for _, key := range []string{frontKey, backKey} {
 			if cleanupErr := h.Storage.DeletePrivateIdentityImage(context.Background(), key); cleanupErr != nil {
@@ -276,6 +288,103 @@ func (h *AdminHandler) GetIdentityVerificationMedia(w http.ResponseWriter, r *ht
 		"id_front_url": frontURL,
 		"id_back_url":  backURL,
 		"pose_url":     poseURL,
+	})
+}
+
+func (h *AdminHandler) AnalyzeIdentityVerificationPose(w http.ResponseWriter, r *http.Request) {
+	adminID, ok := r.Context().Value(middlewares.UserIDKey).(string)
+	if !ok || adminID == "" {
+		writeIdentityVerificationError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	if _, err := uuid.Parse(adminID); err != nil {
+		writeIdentityVerificationError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	requestID := chi.URLParam(r, "requestID")
+	if _, err := uuid.Parse(requestID); err != nil {
+		writeIdentityVerificationError(w, http.StatusBadRequest, "Invalid verification request")
+		return
+	}
+	if h.Gemini == nil || !h.Gemini.Available() {
+		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Gemini pose assessment is not configured")
+		return
+	}
+	if h.Storage == nil {
+		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Private identity document storage is not configured")
+		return
+	}
+	input, err := h.Repo.GetIdentityPoseAnalysisInput(r.Context(), requestID)
+	if errors.Is(err, repository.ErrIdentityVerificationNotFound) {
+		writeIdentityVerificationError(w, http.StatusNotFound, "Verification request is no longer available")
+		return
+	}
+	if err != nil {
+		log.Printf("[KYC ADMIN] Could not load pose assessment input for request %s: %v", requestID, err)
+		writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not load pose assessment")
+		return
+	}
+	if !input.Consented {
+		writeIdentityVerificationError(w, http.StatusForbidden, "This request did not consent to Gemini pose assessment")
+		return
+	}
+	if input.Status != "not_analyzed" && input.Score != nil {
+		writeIdentityPoseAssessment(w, input.Status, input.Matched, *input.Score, input.Detected, input.Feedback, input.Model, input.AnalyzedAt, repository.IdentityPoseAutoPassThreshold)
+		return
+	}
+
+	imageData, mimeType, err := h.Storage.ReadPrivateIdentityImage(r.Context(), input.ImageKey)
+	if err != nil {
+		log.Printf("[KYC ADMIN] Could not read pose image for request %s: %v", requestID, err)
+		writeIdentityVerificationError(w, http.StatusBadGateway, "Could not load the private pose image")
+		return
+	}
+	assessment, err := h.Gemini.AssessIdentityPose(r.Context(), input.Instruction, imageData, mimeType)
+	if err != nil {
+		log.Printf("[KYC ADMIN] Gemini pose assessment failed for request %s: %v", requestID, err)
+		writeIdentityVerificationError(w, http.StatusBadGateway, "Gemini could not assess this pose. You can retry or review it manually.")
+		return
+	}
+	status := "needs_review"
+	if assessment.Matched && assessment.Score >= repository.IdentityPoseAutoPassThreshold {
+		status = "passed"
+	}
+	model := h.Gemini.ModelName()
+	if err := h.Repo.SaveIdentityPoseAssessment(
+		r.Context(), adminID, requestID, status, assessment.Matched,
+		assessment.Score, repository.IdentityPoseAutoPassThreshold,
+		assessment.DetectedPose, assessment.Feedback, model,
+	); errors.Is(err, repository.ErrIdentityVerificationConflict) {
+		writeIdentityVerificationError(w, http.StatusConflict, "The pose assessment was already completed or this request changed")
+		return
+	} else if err != nil {
+		log.Printf("[KYC ADMIN] Could not save Gemini pose assessment for request %s: %v", requestID, err)
+		writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not save pose assessment")
+		return
+	}
+	writeIdentityPoseAssessment(w, status, assessment.Matched, assessment.Score, assessment.DetectedPose, assessment.Feedback, model, nil, repository.IdentityPoseAutoPassThreshold)
+}
+
+func writeIdentityPoseAssessment(
+	w http.ResponseWriter,
+	status string,
+	matched bool,
+	score int,
+	detected, feedback, model string,
+	analyzedAt *time.Time,
+	threshold int,
+) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "private, no-store")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+		"status":        status,
+		"matched":       matched,
+		"score":         score,
+		"detected_pose": detected,
+		"feedback":      feedback,
+		"model":         model,
+		"analyzed_at":   analyzedAt,
+		"threshold":     threshold,
 	})
 }
 

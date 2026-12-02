@@ -136,6 +136,46 @@ func (s *UploadService) PresignPrivateIdentityImage(ctx context.Context, key str
 	return request.URL, nil
 }
 
+func (s *UploadService) ReadPrivateIdentityImage(ctx context.Context, key string) ([]byte, string, error) {
+	if s == nil || s.Client == nil || s.PrivateBucket == "" || !s.PrivateBucketConfirmed {
+		return nil, "", fmt.Errorf("private identity document storage is not configured")
+	}
+	if !strings.HasPrefix(key, "identity-verification/") || strings.Contains(key, "..") || strings.Contains(key, "\\") {
+		return nil, "", fmt.Errorf("invalid private identity image key")
+	}
+	readCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	result, err := s.Client.GetObject(readCtx, &s3.GetObjectInput{
+		Bucket: aws.String(s.PrivateBucket),
+		Key:    aws.String(key),
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("read private identity image: %w", err)
+	}
+	defer result.Body.Close()
+	if result.ContentLength != nil && *result.ContentLength > maxPrivateIdentityImageBytes {
+		return nil, "", fmt.Errorf("private identity image exceeds the 8 MB limit")
+	}
+	content, err := io.ReadAll(io.LimitReader(result.Body, maxPrivateIdentityImageBytes+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("read private identity image body: %w", err)
+	}
+	if len(content) == 0 || len(content) > maxPrivateIdentityImageBytes {
+		return nil, "", fmt.Errorf("private identity image must be between 1 byte and 8 MB")
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(content))
+	if err != nil || (format != "jpeg" && format != "png") ||
+		config.Width < 1 || config.Height < 1 || config.Width > 10000 || config.Height > 10000 ||
+		int64(config.Width)*int64(config.Height) > 60_000_000 {
+		return nil, "", fmt.Errorf("private identity image is not a valid JPEG or PNG")
+	}
+	contentType := "image/jpeg"
+	if format == "png" {
+		contentType = "image/png"
+	}
+	return content, contentType, nil
+}
+
 func (s *UploadService) DeletePrivateIdentityImage(ctx context.Context, key string) error {
 	if s == nil || s.Client == nil || s.PrivateBucket == "" || !s.PrivateBucketConfirmed {
 		return fmt.Errorf("private identity document storage is not configured")

@@ -212,6 +212,7 @@ func main() {
 	pdfHandler := handlers.NewPDFHandler(repo)
 	adminTSHandler := handlers.NewAdminHandler(adminTSRepo, eventHandler)
 	adminTSHandler.Storage = uploadService
+	adminTSHandler.Gemini = geminiService
 	adminAfterDarkHandler := handlers.NewAdminAfterDarkHandler(adminTSRepo, uploadService, geminiService)
 
 	// =======================================================
@@ -503,6 +504,7 @@ func main() {
 			r.Patch("/settings/afterdark/auto-moderation", adminTSHandler.UpdateAfterDarkAutoModeration)
 			r.Get("/identity-verifications", adminTSHandler.ListIdentityVerificationQueue)
 			r.Get("/identity-verifications/{requestID}/media", adminTSHandler.GetIdentityVerificationMedia)
+			r.Post("/identity-verifications/{requestID}/pose-ai", adminTSHandler.AnalyzeIdentityVerificationPose)
 			r.Post("/identity-verifications/{requestID}/review", adminTSHandler.ReviewIdentityVerification)
 			r.Get("/settings/regions/countries", adminTSHandler.GetRegionalCountries)
 			r.Post("/settings/regions/countries", adminTSHandler.BlockRegionalCountry)

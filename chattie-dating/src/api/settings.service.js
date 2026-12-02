@@ -67,9 +67,10 @@ export const settingsService = {
     return response.data;
   },
 
-  startIdentityVerification: async (idFront, idBack) => {
+  startIdentityVerification: async (idFront, idBack, geminiPoseConsent = false) => {
     const formData = new FormData();
     formData.append('verification_consent', 'true');
+    formData.append('gemini_pose_consent', String(geminiPoseConsent === true));
     formData.append('id_front', idFront);
     formData.append('id_back', idBack);
     const response = await apiClient.post('/settings/identity-verification', formData, {

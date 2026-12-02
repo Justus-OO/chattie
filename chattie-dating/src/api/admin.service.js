@@ -94,6 +94,11 @@ export const adminService = {
     return res.data;
   },
 
+  analyzeIdentityVerificationPose: async (requestId) => {
+    const res = await apiClient.post(`/admin/identity-verifications/${encodeURIComponent(requestId)}/pose-ai`);
+    return res.data;
+  },
+
   reviewIdentityVerification: async (requestId, decision, reason = '') => {
     const res = await apiClient.post(
       `/admin/identity-verifications/${encodeURIComponent(requestId)}/review`,
