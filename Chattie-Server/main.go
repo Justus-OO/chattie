@@ -143,6 +143,12 @@ func main() {
 	eventHandler := services.NewEventHandler(repo, notifService)
 	chatHub.Events = eventHandler
 	supportHandler.Events = eventHandler
+	if geminiService.Available() {
+		identityVerificationAIWorker := workers.NewIdentityVerificationAIWorker(
+			adminTSRepo, uploadService, geminiService, eventHandler,
+		)
+		identityVerificationAIWorker.Start(context.Background())
+	}
 
 	// =======================================================
 	// 4. START BACKGROUND WORKERS
@@ -506,6 +512,14 @@ func main() {
 			r.Get("/identity-verifications/{requestID}/media", adminTSHandler.GetIdentityVerificationMedia)
 			r.Post("/identity-verifications/{requestID}/pose-ai", adminTSHandler.AnalyzeIdentityVerificationPose)
 			r.Post("/identity-verifications/{requestID}/review", adminTSHandler.ReviewIdentityVerification)
+			r.Get("/identity-verification/poses", adminTSHandler.ListIdentityVerificationPoses)
+			r.Put("/identity-verification/poses/{code}/reference", adminTSHandler.UploadIdentityVerificationPoseReference)
+			r.Get("/settings/identity-verification-ai", adminTSHandler.GetIdentityVerificationAISettings)
+			r.Patch("/settings/identity-verification-ai", adminTSHandler.UpdateIdentityVerificationAISettings)
+			r.Get("/identity-verification/poses", adminTSHandler.ListIdentityVerificationPoses)
+			r.Put("/identity-verification/poses/{code}/reference", adminTSHandler.UploadIdentityVerificationPoseReference)
+			r.Get("/settings/identity-verification-ai", adminTSHandler.GetIdentityVerificationAISettings)
+			r.Patch("/settings/identity-verification-ai", adminTSHandler.UpdateIdentityVerificationAISettings)
 			r.Get("/settings/regions/countries", adminTSHandler.GetRegionalCountries)
 			r.Post("/settings/regions/countries", adminTSHandler.BlockRegionalCountry)
 			r.Delete("/settings/regions/countries/{code}", adminTSHandler.UnblockRegionalCountry)

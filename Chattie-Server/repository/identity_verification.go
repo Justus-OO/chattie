@@ -21,32 +21,51 @@ var (
 const IdentityPoseAutoPassThreshold = 85
 
 type IdentityVerificationRequest struct {
-	ID          string `json:"id"`
-	Status      string `json:"status"`
-	PoseCode    string `json:"pose_code"`
-	Instruction string `json:"instruction"`
-	ReviewNote  string `json:"review_note"`
+	ID               string `json:"id"`
+	Status           string `json:"status"`
+	PoseCode         string `json:"pose_code"`
+	Instruction      string `json:"instruction"`
+	PoseReferenceKey string `json:"-"`
+	PoseReferenceURL string `json:"pose_reference_url,omitempty"`
+	ReviewNote       string `json:"review_note"`
+}
+
+type IdentityVerificationPose struct {
+	Code              string `json:"code"`
+	Instruction       string `json:"instruction"`
+	HasReferenceImage bool   `json:"has_reference_image"`
+	ReferenceImageKey string `json:"-"`
+	ReferenceImageURL string `json:"reference_image_url,omitempty"`
+}
+
+type IdentityVerificationAISettings struct {
+	AutoProcessEnabled   bool `json:"auto_process_enabled"`
+	AutoApproveThreshold int  `json:"auto_approve_threshold"`
 }
 
 type IdentityVerificationQueueItem struct {
-	ID               string     `json:"id"`
-	UserID           string     `json:"user_id"`
-	Username         string     `json:"username"`
-	DisplayName      string     `json:"display_name"`
-	Status           string     `json:"status"`
-	PoseCode         string     `json:"pose_code"`
-	Instruction      string     `json:"instruction"`
-	SubmittedAt      time.Time  `json:"submitted_at"`
-	PoseAIConsent    bool       `json:"pose_ai_consent"`
-	PoseAIStatus     string     `json:"pose_ai_status"`
-	PoseAIMatched    bool       `json:"pose_ai_matched"`
-	PoseAIScore      *int       `json:"pose_ai_score"`
-	PoseAIDetected   string     `json:"pose_ai_detected_pose"`
-	PoseAIFeedback   string     `json:"pose_ai_feedback"`
-	PoseAIModel      string     `json:"pose_ai_model"`
-	PoseAIAnalyzedAt *time.Time `json:"pose_ai_analyzed_at"`
-	PoseAIPassedAt   *time.Time `json:"pose_ai_passed_at"`
-	PoseAIThreshold  int        `json:"pose_ai_threshold"`
+	ID                     string     `json:"id"`
+	UserID                 string     `json:"user_id"`
+	Username               string     `json:"username"`
+	DisplayName            string     `json:"display_name"`
+	Status                 string     `json:"status"`
+	PoseCode               string     `json:"pose_code"`
+	Instruction            string     `json:"instruction"`
+	SubmittedAt            time.Time  `json:"submitted_at"`
+	VerificationAIConsent  bool       `json:"verification_ai_consent"`
+	PoseAIStatus           string     `json:"pose_ai_status"`
+	PoseAIMatched          bool       `json:"pose_ai_matched"`
+	PoseAIScore            *int       `json:"pose_ai_score"`
+	PoseAIDetected         string     `json:"pose_ai_detected_pose"`
+	PoseAIFeedback         string     `json:"pose_ai_feedback"`
+	PoseAIModel            string     `json:"pose_ai_model"`
+	PoseAIAnalyzedAt       *time.Time `json:"pose_ai_analyzed_at"`
+	PoseAIPassedAt         *time.Time `json:"pose_ai_passed_at"`
+	PoseAIThreshold        int        `json:"pose_ai_threshold"`
+	FaceAIMatched          bool       `json:"face_ai_matched"`
+	FaceAIScore            *int       `json:"face_ai_score"`
+	VerificationAIStatus   string     `json:"verification_ai_status"`
+	VerificationAIFeedback string     `json:"verification_ai_feedback"`
 }
 
 type IdentityPoseAnalysisInput struct {
@@ -63,18 +82,44 @@ type IdentityPoseAnalysisInput struct {
 	PassedAt    *time.Time
 }
 
-type IdentityVerificationMedia struct {
-	ID           string
+type IdentityVerificationAssessmentInput struct {
+	ID                string
+	UserID            string
+	Instruction       string
+	ReferenceImageKey string
+	PoseImageKey      string
+	IDFrontImageKey   string
+	Consented         bool
+	Status            string
+}
+
+type IdentityVerificationAssessmentResult struct {
+	PoseMatched bool
+	PoseScore   int
+	FaceMatched bool
+	FaceScore   int
+	Feedback    string
+}
+
+type IdentityVerificationAssessmentOutcome struct {
+	AutoApproved bool
 	UserID       string
-	FrontKey     string
-	BackKey      string
-	PoseImageKey string
+	Threshold    int
+}
+
+type IdentityVerificationMedia struct {
+	ID               string
+	UserID           string
+	FrontKey         string
+	BackKey          string
+	PoseImageKey     string
+	PoseReferenceKey string
 }
 
 func (r *SettingsRepository) CreateIdentityVerificationRequest(
 	ctx context.Context,
 	userID, requestID, frontKey, backKey string,
-	poseAIConsent bool,
+	verificationAIConsent bool,
 ) (*IdentityVerificationRequest, error) {
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -125,17 +170,19 @@ func (r *SettingsRepository) CreateIdentityVerificationRequest(
 	var request IdentityVerificationRequest
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO identity_verification_requests
-			(id, user_id, pose_id, id_front_key, id_back_key, pose_ai_consent, consented_at)
+			(id, user_id, pose_id, id_front_key, id_back_key, verification_ai_consent, consented_at)
 		SELECT $1, $2, pose.id, $3, $4, $5, CURRENT_TIMESTAMP
 		FROM identity_verification_poses pose
 		WHERE pose.is_active = TRUE
+		  AND pose.reference_image_key <> ''
 		ORDER BY RANDOM()
 		LIMIT 1
 		RETURNING id::text, status,
 		          (SELECT code FROM identity_verification_poses WHERE id = pose_id),
-		          (SELECT instruction FROM identity_verification_poses WHERE id = pose_id)
-	`, requestID, userID, frontKey, backKey, poseAIConsent).Scan(
-		&request.ID, &request.Status, &request.PoseCode, &request.Instruction,
+		          (SELECT instruction FROM identity_verification_poses WHERE id = pose_id),
+		          (SELECT reference_image_key FROM identity_verification_poses WHERE id = pose_id)
+	`, requestID, userID, frontKey, backKey, verificationAIConsent).Scan(
+		&request.ID, &request.Status, &request.PoseCode, &request.Instruction, &request.PoseReferenceKey,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrIdentityVerificationPoseUnavailable
@@ -177,12 +224,14 @@ func (r *SettingsRepository) GetIdentityVerificationStatus(ctx context.Context, 
 	var request IdentityVerificationRequest
 	err := r.DB.QueryRowContext(ctx, `
 		SELECT request.id::text, request.status, pose.code, pose.instruction,
+		       pose.reference_image_key,
 		       COALESCE(request.review_note, '')
 		FROM identity_verification_requests request
 		JOIN identity_verification_poses pose ON pose.id = request.pose_id
 		WHERE request.id = $1 AND request.user_id = $2
 	`, requestID, userID).Scan(
-		&request.ID, &request.Status, &request.PoseCode, &request.Instruction, &request.ReviewNote,
+		&request.ID, &request.Status, &request.PoseCode, &request.Instruction,
+		&request.PoseReferenceKey, &request.ReviewNote,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrIdentityVerificationNotFound
@@ -197,6 +246,7 @@ func (r *SettingsRepository) GetLatestIdentityVerificationRequest(ctx context.Co
 	var request IdentityVerificationRequest
 	err := r.DB.QueryRowContext(ctx, `
 		SELECT request.id::text, request.status, pose.code, pose.instruction,
+		       pose.reference_image_key,
 		       COALESCE(request.review_note, '')
 		FROM identity_verification_requests request
 		JOIN identity_verification_poses pose ON pose.id = request.pose_id
@@ -204,7 +254,8 @@ func (r *SettingsRepository) GetLatestIdentityVerificationRequest(ctx context.Co
 		ORDER BY request.created_at DESC
 		LIMIT 1
 	`, userID).Scan(
-		&request.ID, &request.Status, &request.PoseCode, &request.Instruction, &request.ReviewNote,
+		&request.ID, &request.Status, &request.PoseCode, &request.Instruction,
+		&request.PoseReferenceKey, &request.ReviewNote,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -235,10 +286,12 @@ func (r *AdminRepository) ListIdentityVerificationQueue(ctx context.Context, lim
 		SELECT request.id::text, request.user_id::text, user_account.username,
 		       COALESCE(NULLIF(profile.display_name, ''), user_account.username),
 		       request.status, pose.code, pose.instruction, request.submitted_at,
-		       request.pose_ai_consent,
+		       request.verification_ai_consent,
 		       request.pose_ai_status, request.pose_ai_matched, request.pose_ai_score,
 		       request.pose_ai_detected_pose, request.pose_ai_feedback, request.pose_ai_model,
-		       request.pose_ai_analyzed_at, request.pose_ai_passed_at
+		       request.pose_ai_analyzed_at, request.pose_ai_passed_at,
+		       request.face_ai_matched, request.face_ai_score,
+		       request.verification_ai_status, request.verification_ai_feedback
 		FROM identity_verification_requests request
 		JOIN users user_account ON user_account.id = request.user_id
 		LEFT JOIN user_profiles profile ON profile.user_id = request.user_id
@@ -255,19 +308,25 @@ func (r *AdminRepository) ListIdentityVerificationQueue(ctx context.Context, lim
 	for rows.Next() {
 		var item IdentityVerificationQueueItem
 		var score sql.NullInt64
+		var faceScore sql.NullInt64
 		var analyzedAt, passedAt sql.NullTime
 		if err := rows.Scan(
 			&item.ID, &item.UserID, &item.Username, &item.DisplayName,
 			&item.Status, &item.PoseCode, &item.Instruction, &item.SubmittedAt,
-			&item.PoseAIConsent, &item.PoseAIStatus, &item.PoseAIMatched, &score,
+			&item.VerificationAIConsent, &item.PoseAIStatus, &item.PoseAIMatched, &score,
 			&item.PoseAIDetected, &item.PoseAIFeedback, &item.PoseAIModel,
-			&analyzedAt, &passedAt,
+			&analyzedAt, &passedAt, &item.FaceAIMatched, &faceScore,
+			&item.VerificationAIStatus, &item.VerificationAIFeedback,
 		); err != nil {
 			return nil, fmt.Errorf("scan identity verification queue: %w", err)
 		}
 		if score.Valid {
 			value := int(score.Int64)
 			item.PoseAIScore = &value
+		}
+		if faceScore.Valid {
+			value := int(faceScore.Int64)
+			item.FaceAIScore = &value
 		}
 		if analyzedAt.Valid {
 			item.PoseAIAnalyzedAt = &analyzedAt.Time
@@ -282,6 +341,336 @@ func (r *AdminRepository) ListIdentityVerificationQueue(ctx context.Context, lim
 		return nil, fmt.Errorf("iterate identity verification queue: %w", err)
 	}
 	return queue, nil
+}
+
+func (r *AdminRepository) ListIdentityVerificationPoses(ctx context.Context) ([]IdentityVerificationPose, error) {
+	rows, err := r.DB.QueryContext(ctx, `
+		SELECT code, instruction, reference_image_key
+		FROM identity_verification_poses
+		WHERE is_active = TRUE
+		ORDER BY code
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list identity verification poses: %w", err)
+	}
+	defer rows.Close()
+	poses := make([]IdentityVerificationPose, 0)
+	for rows.Next() {
+		var pose IdentityVerificationPose
+		if err := rows.Scan(&pose.Code, &pose.Instruction, &pose.ReferenceImageKey); err != nil {
+			return nil, fmt.Errorf("scan identity verification pose: %w", err)
+		}
+		pose.HasReferenceImage = pose.ReferenceImageKey != ""
+		poses = append(poses, pose)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate identity verification poses: %w", err)
+	}
+	return poses, nil
+}
+
+func (r *AdminRepository) UpdateIdentityVerificationPoseReference(ctx context.Context, code, imageKey string) (string, error) {
+	var previousKey string
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("begin identity pose reference update: %w", err)
+	}
+	defer tx.Rollback()
+	err = tx.QueryRowContext(ctx, `
+		SELECT reference_image_key
+		FROM identity_verification_poses
+		WHERE code = $1 AND is_active = TRUE
+		FOR UPDATE
+	`, code).Scan(&previousKey)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrIdentityVerificationPoseUnavailable
+	}
+	if err != nil {
+		return "", fmt.Errorf("update identity verification pose reference image: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE identity_verification_poses
+		SET reference_image_key = $2
+		WHERE code = $1 AND is_active = TRUE
+	`, code, imageKey); err != nil {
+		return "", fmt.Errorf("save identity verification pose reference image: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit identity pose reference update: %w", err)
+	}
+	return previousKey, nil
+}
+
+func (r *AdminRepository) GetIdentityVerificationAISettings(ctx context.Context) (*IdentityVerificationAISettings, error) {
+	var settings IdentityVerificationAISettings
+	err := r.DB.QueryRowContext(ctx, `
+		SELECT auto_process_enabled, auto_approve_threshold
+		FROM identity_verification_ai_settings
+		WHERE id = 1
+	`).Scan(&settings.AutoProcessEnabled, &settings.AutoApproveThreshold)
+	if err != nil {
+		return nil, fmt.Errorf("get identity verification AI settings: %w", err)
+	}
+	return &settings, nil
+}
+
+func (r *AdminRepository) UpdateIdentityVerificationAISettings(
+	ctx context.Context,
+	adminID string,
+	settings IdentityVerificationAISettings,
+) error {
+	if settings.AutoApproveThreshold < 80 || settings.AutoApproveThreshold > 100 {
+		return errors.New("identity verification AI threshold must be between 80 and 100")
+	}
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin identity verification AI settings update: %w", err)
+	}
+	defer tx.Rollback()
+
+	var previousEnabled bool
+	var previousThreshold int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT auto_process_enabled, auto_approve_threshold
+		FROM identity_verification_ai_settings
+		WHERE id = 1
+		FOR UPDATE
+	`).Scan(&previousEnabled, &previousThreshold); err != nil {
+		return fmt.Errorf("lock identity verification AI settings: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE identity_verification_ai_settings
+		SET auto_process_enabled = $1, auto_approve_threshold = $2,
+		    updated_by = $3, updated_at = CURRENT_TIMESTAMP
+		WHERE id = 1
+	`, settings.AutoProcessEnabled, settings.AutoApproveThreshold, adminID); err != nil {
+		return fmt.Errorf("save identity verification AI settings: %w", err)
+	}
+	if previousEnabled != settings.AutoProcessEnabled || previousThreshold != settings.AutoApproveThreshold {
+		reason := fmt.Sprintf(
+			"Automatic identity processing %t; minimum pose and face scores %d%%",
+			settings.AutoProcessEnabled, settings.AutoApproveThreshold,
+		)
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO admin_audit_logs (admin_id, action, reason)
+			VALUES ($1, 'IDENTITY_VERIFICATION_AI_SETTINGS_UPDATED', $2)
+		`, adminID, reason); err != nil {
+			return fmt.Errorf("audit identity verification AI settings update: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit identity verification AI settings: %w", err)
+	}
+	return nil
+}
+
+func (r *AdminRepository) ClaimIdentityVerificationAIRequest(
+	ctx context.Context,
+	requestID string,
+) (*IdentityVerificationAssessmentInput, error) {
+	var input IdentityVerificationAssessmentInput
+	var err error
+	if requestID != "" {
+		err = r.DB.QueryRowContext(ctx, `
+			UPDATE identity_verification_requests request
+			SET verification_ai_status = 'processing', updated_at = CURRENT_TIMESTAMP
+			    , verification_ai_claimed_at = CURRENT_TIMESTAMP
+			FROM identity_verification_poses pose
+			WHERE request.pose_id = pose.id
+			  AND request.id = $1
+			  AND request.status = 'pending_review'
+			  AND request.verification_ai_consent = TRUE
+			  AND (
+			      request.verification_ai_status = 'not_analyzed'
+			      OR (request.verification_ai_status = 'processing'
+			          AND request.verification_ai_claimed_at < CURRENT_TIMESTAMP - INTERVAL '15 minutes')
+			  )
+			  AND pose.reference_image_key <> ''
+			  AND request.pose_image_key <> ''
+			  AND request.id_front_key <> ''
+			  RETURNING request.id::text, request.user_id::text, pose.instruction, pose.reference_image_key, request.pose_image_key,
+			          request.id_front_key, request.verification_ai_consent, request.verification_ai_status
+		`, requestID).Scan(
+			&input.ID, &input.UserID, &input.Instruction, &input.ReferenceImageKey, &input.PoseImageKey,
+			&input.IDFrontImageKey, &input.Consented, &input.Status,
+		)
+	} else {
+		err = r.DB.QueryRowContext(ctx, `
+			WITH candidate AS (
+				SELECT request.id
+				FROM identity_verification_requests request
+				JOIN identity_verification_poses pose ON pose.id = request.pose_id
+				WHERE request.status = 'pending_review'
+				  AND request.verification_ai_consent = TRUE
+				  AND (
+				      request.verification_ai_status = 'not_analyzed'
+				      OR (request.verification_ai_status = 'processing'
+				          AND request.verification_ai_claimed_at < CURRENT_TIMESTAMP - INTERVAL '15 minutes')
+				  )
+				  AND pose.reference_image_key <> ''
+				  AND request.pose_image_key <> ''
+				  AND request.id_front_key <> ''
+				ORDER BY request.submitted_at ASC
+				LIMIT 1
+				FOR UPDATE OF request SKIP LOCKED
+			)
+			UPDATE identity_verification_requests request
+			SET verification_ai_status = 'processing', verification_ai_claimed_at = CURRENT_TIMESTAMP,
+			    updated_at = CURRENT_TIMESTAMP
+			FROM candidate, identity_verification_poses pose
+			WHERE request.id = candidate.id AND pose.id = request.pose_id
+			RETURNING request.id::text, request.user_id::text, pose.instruction, pose.reference_image_key,
+			          request.pose_image_key, request.id_front_key, request.verification_ai_consent,
+			          request.verification_ai_status
+		`).Scan(
+			&input.ID, &input.UserID, &input.Instruction, &input.ReferenceImageKey, &input.PoseImageKey,
+			&input.IDFrontImageKey, &input.Consented, &input.Status,
+		)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		if requestID == "" {
+			return nil, nil
+		}
+		return nil, ErrIdentityVerificationNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("claim identity verification AI request: %w", err)
+	}
+	return &input, nil
+}
+
+func (r *AdminRepository) ReleaseIdentityVerificationAIRequest(ctx context.Context, requestID string) error {
+	_, err := r.DB.ExecContext(ctx, `
+		UPDATE identity_verification_requests
+		SET verification_ai_status = 'not_analyzed', verification_ai_claimed_at = NULL,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1 AND status = 'pending_review'
+		  AND verification_ai_status = 'processing'
+	`, requestID)
+	if err != nil {
+		return fmt.Errorf("release identity verification AI request: %w", err)
+	}
+	return nil
+}
+
+func (r *AdminRepository) SaveIdentityVerificationAssessment(
+	ctx context.Context,
+	requestID, model string,
+	assessment IdentityVerificationAssessmentResult,
+) (*IdentityVerificationAssessmentOutcome, error) {
+	if assessment.PoseScore < 0 || assessment.PoseScore > 100 ||
+		assessment.FaceScore < 0 || assessment.FaceScore > 100 ||
+		strings.TrimSpace(assessment.Feedback) == "" || len(assessment.Feedback) > 600 ||
+		strings.TrimSpace(model) == "" || len(model) > 100 {
+		return nil, errors.New("identity verification AI assessment values are invalid")
+	}
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin identity verification AI assessment: %w", err)
+	}
+	defer tx.Rollback()
+
+	var settings IdentityVerificationAISettings
+	if err := tx.QueryRowContext(ctx, `
+		SELECT auto_process_enabled, auto_approve_threshold
+		FROM identity_verification_ai_settings
+		WHERE id = 1
+		FOR SHARE
+	`).Scan(&settings.AutoProcessEnabled, &settings.AutoApproveThreshold); err != nil {
+		return nil, fmt.Errorf("load identity verification AI settings: %w", err)
+	}
+	eligible := assessment.PoseMatched && assessment.FaceMatched &&
+		assessment.PoseScore >= settings.AutoApproveThreshold &&
+		assessment.FaceScore >= settings.AutoApproveThreshold
+	autoApprove := eligible && settings.AutoProcessEnabled
+	verificationStatus := "needs_review"
+	if eligible {
+		verificationStatus = "eligible"
+	}
+	if autoApprove {
+		verificationStatus = "auto_approved"
+		var userID string
+		err := tx.QueryRowContext(ctx, `
+			UPDATE user_profiles
+			SET verified = TRUE
+			WHERE user_id = (
+				SELECT user_id FROM identity_verification_requests WHERE id = $1
+			) AND verified = FALSE
+			RETURNING user_id::text
+		`, requestID).Scan(&userID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrIdentityVerificationConflict
+		}
+		if err != nil {
+			return nil, fmt.Errorf("auto-verify identity profile: %w", err)
+		}
+	}
+	poseStatus := "needs_review"
+	if assessment.PoseMatched && assessment.PoseScore >= settings.AutoApproveThreshold {
+		poseStatus = "passed"
+	}
+	newRequestStatus := "pending_review"
+	if autoApprove {
+		newRequestStatus = "approved"
+	}
+	var userID string
+	err = tx.QueryRowContext(ctx, `
+		UPDATE identity_verification_requests
+		SET pose_ai_status = $2,
+		    pose_ai_matched = $3,
+		    pose_ai_score = $4,
+		    pose_ai_detected_pose = 'Compared with stored reference image',
+		    pose_ai_feedback = $5,
+		    pose_ai_model = $6,
+		    pose_ai_analyzed_at = CURRENT_TIMESTAMP,
+		    pose_ai_passed_at = CASE WHEN $2 = 'passed' THEN CURRENT_TIMESTAMP ELSE NULL END,
+		    face_ai_matched = $7,
+		    face_ai_score = $8,
+		    verification_ai_status = $9,
+		    verification_ai_feedback = $5,
+		    verification_ai_claimed_at = NULL,
+		    verification_ai_processed_at = CURRENT_TIMESTAMP,
+		    status = $10,
+		    reviewed_at = CASE WHEN $10 = 'approved' THEN CURRENT_TIMESTAMP ELSE reviewed_at END,
+		    review_note = CASE WHEN $10 = 'approved' THEN 'Automatically approved after consented AI assessment.' ELSE review_note END,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1 AND status = 'pending_review'
+		  AND verification_ai_consent = TRUE AND verification_ai_status = 'processing'
+		RETURNING user_id::text
+	`, requestID, poseStatus, assessment.PoseMatched, assessment.PoseScore,
+		assessment.Feedback, model, assessment.FaceMatched, assessment.FaceScore,
+		verificationStatus, newRequestStatus).Scan(&userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrIdentityVerificationConflict
+	}
+	if err != nil {
+		return nil, fmt.Errorf("save identity verification AI assessment: %w", err)
+	}
+	action := "IDENTITY_VERIFICATION_AI_NEEDS_REVIEW"
+	if eligible {
+		action = "IDENTITY_VERIFICATION_AI_ELIGIBLE"
+	}
+	if autoApprove {
+		action = "IDENTITY_VERIFICATION_AI_AUTO_APPROVED"
+	}
+	reason := fmt.Sprintf(
+		"Pose score %d/100; face match score %d/100; threshold %d; model %s",
+		assessment.PoseScore, assessment.FaceScore, settings.AutoApproveThreshold, model,
+	)
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO admin_audit_logs (action, target_id, reason)
+		VALUES ($1, $2, $3)
+	`, action, userID, reason); err != nil {
+		return nil, fmt.Errorf("audit identity verification AI assessment: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit identity verification AI assessment: %w", err)
+	}
+	return &IdentityVerificationAssessmentOutcome{
+		AutoApproved: autoApprove,
+		UserID:       userID,
+		Threshold:    settings.AutoApproveThreshold,
+	}, nil
 }
 
 func (r *AdminRepository) GetIdentityPoseAnalysisInput(ctx context.Context, requestID string) (*IdentityPoseAnalysisInput, error) {
@@ -396,11 +785,14 @@ func (r *AdminRepository) SaveIdentityPoseAssessment(
 func (r *AdminRepository) GetIdentityVerificationMedia(ctx context.Context, requestID string) (*IdentityVerificationMedia, error) {
 	var media IdentityVerificationMedia
 	err := r.DB.QueryRowContext(ctx, `
-		SELECT id::text, COALESCE(user_id::text, ''), id_front_key, id_back_key, pose_image_key
-		FROM identity_verification_requests
-		WHERE id = $1 AND status = 'pending_review'
-		  AND pose_image_key IS NOT NULL
-	`, requestID).Scan(&media.ID, &media.UserID, &media.FrontKey, &media.BackKey, &media.PoseImageKey)
+		SELECT request.id::text, COALESCE(request.user_id::text, ''),
+		       request.id_front_key, request.id_back_key, request.pose_image_key,
+		       pose.reference_image_key
+		FROM identity_verification_requests request
+		JOIN identity_verification_poses pose ON pose.id = request.pose_id
+		WHERE request.id = $1 AND request.status = 'pending_review'
+		  AND request.pose_image_key IS NOT NULL
+	`, requestID).Scan(&media.ID, &media.UserID, &media.FrontKey, &media.BackKey, &media.PoseImageKey, &media.PoseReferenceKey)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrIdentityVerificationNotFound
 	}
@@ -435,11 +827,13 @@ func (r *AdminRepository) ReviewIdentityVerification(
 	var status string
 	var userID sql.NullString
 	err = tx.QueryRowContext(ctx, `
-		SELECT user_id::text, id_front_key, id_back_key, pose_image_key, status
-		FROM identity_verification_requests
-		WHERE id = $1
-		FOR UPDATE
-	`, requestID).Scan(&userID, &media.FrontKey, &media.BackKey, &media.PoseImageKey, &status)
+		SELECT request.user_id::text, request.id_front_key, request.id_back_key,
+		       request.pose_image_key, pose.reference_image_key, request.status
+		FROM identity_verification_requests request
+		JOIN identity_verification_poses pose ON pose.id = request.pose_id
+		WHERE request.id = $1
+		FOR UPDATE OF request
+	`, requestID).Scan(&userID, &media.FrontKey, &media.BackKey, &media.PoseImageKey, &media.PoseReferenceKey, &status)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrIdentityVerificationNotFound
 	}

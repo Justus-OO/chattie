@@ -30,13 +30,16 @@ var pdfBrowser struct {
 	cancelBrowser    context.CancelFunc
 }
 
+var pdfGenerationMu sync.Mutex
+
 // StartPDFBrowser warms a shared headless Chrome instance for all PDF requests.
 func StartPDFBrowser() error {
 	pdfBrowser.Lock()
 	defer pdfBrowser.Unlock()
-	if pdfBrowser.browserContext != nil {
+	if pdfBrowser.browserContext != nil && pdfBrowser.browserContext.Err() == nil {
 		return nil
 	}
+	stopPDFBrowserLocked()
 
 	chromePath, err := resolveChromeExecutable()
 	if err != nil {
@@ -77,8 +80,14 @@ func StartPDFBrowser() error {
 
 // StopPDFBrowser releases the shared browser during server shutdown.
 func StopPDFBrowser() {
+	pdfGenerationMu.Lock()
+	defer pdfGenerationMu.Unlock()
 	pdfBrowser.Lock()
 	defer pdfBrowser.Unlock()
+	stopPDFBrowserLocked()
+}
+
+func stopPDFBrowserLocked() {
 	if pdfBrowser.cancelBrowser != nil {
 		pdfBrowser.cancelBrowser()
 	}
@@ -99,15 +108,36 @@ func GeneratePDF(htmlContent string) ([]byte, error) {
 	if len(htmlContent) > 10<<20 {
 		return nil, fmt.Errorf("PDF template output exceeds 10 MB")
 	}
+	pdfGenerationMu.Lock()
+	defer pdfGenerationMu.Unlock()
+
 	if err := StartPDFBrowser(); err != nil {
 		return nil, err
 	}
 
+	pdfBuffer, browserContext, err := generatePDFWithBrowser(htmlContent)
+	if err != nil && (errors.Is(err, context.Canceled) || browserContext == nil || browserContext.Err() != nil) {
+		resetPDFBrowser(browserContext)
+		if restartErr := StartPDFBrowser(); restartErr != nil {
+			return nil, fmt.Errorf("restart shared PDF browser after cancellation: %w", restartErr)
+		}
+		pdfBuffer, _, err = generatePDFWithBrowser(htmlContent)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(pdfBuffer) == 0 {
+		return nil, fmt.Errorf("PDF generation resulted in empty buffer")
+	}
+	return pdfBuffer, nil
+}
+
+func generatePDFWithBrowser(htmlContent string) ([]byte, context.Context, error) {
 	pdfBrowser.Lock()
 	browserContext := pdfBrowser.browserContext
 	pdfBrowser.Unlock()
-	if browserContext == nil {
-		return nil, fmt.Errorf("shared PDF browser is not available")
+	if browserContext == nil || browserContext.Err() != nil {
+		return nil, browserContext, fmt.Errorf("shared PDF browser context is unavailable: %w", context.Canceled)
 	}
 
 	taskCtx, taskCancel := chromedp.NewContext(browserContext)
@@ -143,14 +173,17 @@ func GeneratePDF(htmlContent string) ([]byte, error) {
 	)
 
 	if err != nil {
-		return nil, fmt.Errorf("pdf generation pipeline failed: %w", err)
+		return nil, browserContext, fmt.Errorf("pdf generation pipeline failed: %w", err)
 	}
+	return pdfBuffer, browserContext, nil
+}
 
-	if len(pdfBuffer) == 0 {
-		return nil, fmt.Errorf("pdf generation resulted in empty buffer")
+func resetPDFBrowser(browserContext context.Context) {
+	pdfBrowser.Lock()
+	defer pdfBrowser.Unlock()
+	if browserContext == nil || pdfBrowser.browserContext == browserContext {
+		stopPDFBrowserLocked()
 	}
-
-	return pdfBuffer, nil
 }
 
 func resolveChromeExecutable() (string, error) {

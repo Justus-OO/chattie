@@ -1417,6 +1417,7 @@ CREATE TABLE IF NOT EXISTS identity_verification_poses (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     code VARCHAR(50) UNIQUE NOT NULL,
     instruction TEXT NOT NULL,
+    reference_image_key TEXT NOT NULL DEFAULT '',
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -1441,6 +1442,24 @@ CREATE TABLE IF NOT EXISTS identity_verification_requests (
     reviewer_id UUID REFERENCES users(id) ON DELETE SET NULL,
     reviewed_at TIMESTAMP WITH TIME ZONE,
     review_note VARCHAR(1000) NOT NULL DEFAULT '',
+    pose_ai_consent BOOLEAN NOT NULL DEFAULT FALSE,
+    verification_ai_consent BOOLEAN NOT NULL DEFAULT FALSE,
+    pose_ai_status VARCHAR(24) NOT NULL DEFAULT 'not_analyzed'
+        CHECK (pose_ai_status IN ('not_analyzed', 'passed', 'needs_review')),
+    pose_ai_matched BOOLEAN NOT NULL DEFAULT FALSE,
+    pose_ai_score INTEGER CHECK (pose_ai_score IS NULL OR pose_ai_score BETWEEN 0 AND 100),
+    pose_ai_detected_pose VARCHAR(120) NOT NULL DEFAULT '',
+    pose_ai_feedback TEXT NOT NULL DEFAULT '',
+    pose_ai_model VARCHAR(100) NOT NULL DEFAULT '',
+    pose_ai_analyzed_at TIMESTAMP WITH TIME ZONE,
+    pose_ai_passed_at TIMESTAMP WITH TIME ZONE,
+    face_ai_matched BOOLEAN NOT NULL DEFAULT FALSE,
+    face_ai_score INTEGER CHECK (face_ai_score IS NULL OR face_ai_score BETWEEN 0 AND 100),
+    verification_ai_status VARCHAR(24) NOT NULL DEFAULT 'not_analyzed'
+        CHECK (verification_ai_status IN ('not_analyzed', 'processing', 'eligible', 'needs_review', 'auto_approved')),
+    verification_ai_feedback TEXT NOT NULL DEFAULT '',
+    verification_ai_claimed_at TIMESTAMP WITH TIME ZONE,
+    verification_ai_processed_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -1469,6 +1488,18 @@ CREATE TABLE IF NOT EXISTS admin_audit_logs (
                                                 reason TEXT,
                                                 created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS identity_verification_ai_settings (
+    id SMALLINT PRIMARY KEY CHECK (id = 1),
+    auto_process_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+    auto_approve_threshold SMALLINT NOT NULL DEFAULT 95
+        CHECK (auto_approve_threshold BETWEEN 80 AND 100),
+    updated_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+INSERT INTO identity_verification_ai_settings (id, auto_process_enabled, auto_approve_threshold)
+VALUES (1, FALSE, 95)
+ON CONFLICT (id) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS ad_afterdark_moderation_settings (
     id SMALLINT PRIMARY KEY CHECK (id = 1),

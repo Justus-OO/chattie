@@ -99,6 +99,32 @@ export const adminService = {
     return res.data;
   },
 
+  getIdentityVerificationPoses: async () => {
+    const res = await apiClient.get('/admin/identity-verification/poses');
+    return res.data;
+  },
+
+  uploadIdentityVerificationPoseReference: async (code, image) => {
+    const formData = new FormData();
+    formData.append('reference_image', image);
+    const res = await apiClient.put(
+      `/admin/identity-verification/poses/${encodeURIComponent(code)}/reference`,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } },
+    );
+    return res.data;
+  },
+
+  getIdentityVerificationAISettings: async () => {
+    const res = await apiClient.get('/admin/settings/identity-verification-ai');
+    return res.data;
+  },
+
+  updateIdentityVerificationAISettings: async (settings) => {
+    const res = await apiClient.patch('/admin/settings/identity-verification-ai', settings);
+    return res.data;
+  },
+
   reviewIdentityVerification: async (requestId, decision, reason = '') => {
     const res = await apiClient.post(
       `/admin/identity-verifications/${encodeURIComponent(requestId)}/review`,
