@@ -122,7 +122,7 @@ func processExportJob(ctx context.Context, repo *repository.Repository, settings
 	}
 
 	// Generate PDF
-	pdfBytes, err := services.GeneratePDF(htmlBuffer.String())
+	pdfBytes, err := services.GeneratePDF(ctx, htmlBuffer.String())
 	if err != nil {
 		return fmt.Errorf("generate pdf: %w", err)
 	}
@@ -262,7 +262,7 @@ func processAfterDarkExportJob(ctx context.Context, repo *repository.Repository,
 	if err := tmpl.Execute(&htmlBuffer, data); err != nil {
 		return fmt.Errorf("render After Dark archive: %w", err)
 	}
-	pdfBytes, err := services.GeneratePDF(htmlBuffer.String())
+	pdfBytes, err := services.GeneratePDF(ctx, htmlBuffer.String())
 	if err != nil {
 		return fmt.Errorf("generate After Dark archive PDF: %w", err)
 	}

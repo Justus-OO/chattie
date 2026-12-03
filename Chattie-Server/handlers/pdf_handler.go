@@ -442,14 +442,14 @@ func (h *PDFHandler) renderAndStreamPDF(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	pdfBytes, err := services.GeneratePDF(htmlBuffer.String())
+	pdfBytes, err := services.GeneratePDF(r.Context(), htmlBuffer.String())
 	if err != nil {
 		log.Printf("PDF Generation error: %v", err)
 		status := http.StatusInternalServerError
 		message := localized(r.Context(), "ErrFailedGeneratePdf", "Failed to generate PDF document")
-		if errors.Is(err, services.ErrPDFBrowserUnavailable) {
+		if errors.Is(err, services.ErrPDFServiceUnavailable) {
 			status = http.StatusServiceUnavailable
-			message = "PDF generation is unavailable. Install Chrome or Chromium, or configure CHROME_BIN."
+			message = "PDF generation is unavailable. Configure the private PDF rendering service."
 		} else if errors.Is(err, context.DeadlineExceeded) {
 			status = http.StatusGatewayTimeout
 			message = "PDF generation timed out. Retry the report shortly."

@@ -33,11 +33,6 @@ func main() {
 	if err != nil {
 		log.Fatalf("Invalid server configuration: %v", err)
 	}
-	if err := services.StartPDFBrowser(); err != nil {
-		log.Printf("PDF browser warm-up failed; PDF requests will retry browser startup: %v", err)
-	}
-	defer services.StopPDFBrowser()
-
 	cityArchivePath := strings.TrimSpace(os.Getenv("GEONAMES_CITIES_FILE"))
 	if cityArchivePath == "" {
 		cityArchivePath = filepath.Join("data", "geo", "cities500.zip")
