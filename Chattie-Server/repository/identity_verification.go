@@ -648,24 +648,24 @@ func (r *AdminRepository) SaveIdentityVerificationAssessment(
 	var userID string
 	err = tx.QueryRowContext(ctx, `
 		UPDATE identity_verification_requests
-		SET pose_ai_status = $2,
+		SET pose_ai_status = $2::varchar,
 		    pose_ai_matched = $3,
 		    pose_ai_score = $4,
 		    pose_ai_detected_pose = 'Compared with stored reference image',
-		    pose_ai_feedback = $5,
-		    pose_ai_model = $6,
+		    pose_ai_feedback = $5::varchar,
+		    pose_ai_model = $6::varchar,
 		    pose_ai_analyzed_at = CURRENT_TIMESTAMP,
-		    pose_ai_passed_at = CASE WHEN $2 = 'passed' THEN CURRENT_TIMESTAMP ELSE NULL END,
+		    pose_ai_passed_at = CASE WHEN $2::varchar = 'passed' THEN CURRENT_TIMESTAMP ELSE NULL END,
 		    face_ai_matched = $7,
 		    face_ai_score = $8,
-		    verification_ai_status = $9,
+		    verification_ai_status = $9::varchar,
 		    verification_ai_threshold = $11,
-		    verification_ai_feedback = $5,
+		    verification_ai_feedback = $5::varchar,
 		    verification_ai_claimed_at = NULL,
 		    verification_ai_processed_at = CURRENT_TIMESTAMP,
-		    status = $10,
-		    reviewed_at = CASE WHEN $10 = 'approved' THEN CURRENT_TIMESTAMP ELSE reviewed_at END,
-		    review_note = CASE WHEN $10 = 'approved' THEN 'Automatically approved after consented AI assessment.' ELSE review_note END,
+		    status = $10::varchar,
+		    reviewed_at = CASE WHEN $10::varchar = 'approved' THEN CURRENT_TIMESTAMP ELSE reviewed_at END,
+		    review_note = CASE WHEN $10::varchar = 'approved' THEN 'Automatically approved after consented AI assessment.' ELSE review_note END,
 		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1 AND status = 'pending_review'
 		  AND verification_ai_consent = TRUE AND verification_ai_status = 'processing'
