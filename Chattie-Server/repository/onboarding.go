@@ -6,12 +6,19 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
 )
 
-var ErrInvalidOnboardingProfile = errors.New("invalid onboarding profile")
+var (
+	ErrInvalidOnboardingProfile  = errors.New("invalid onboarding profile")
+	ErrImmutableProfileFields    = errors.New("phone number, date of birth, and gender cannot be changed after onboarding")
+	ErrPhoneVerificationRequired = errors.New("a verified phone number is required")
+)
+
+var onboardingPhonePattern = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
 
 func validateOnboardingProfile(profile *models.UserProfile) error {
 	if utf8.RuneCountInString(strings.TrimSpace(profile.DisplayName)) < 2 ||
@@ -52,7 +59,7 @@ func NormalizeOnboardingTags(tags []string) ([]string, error) {
 }
 
 // CreateUserProfile handles Step 2 of registration
-func (r *Repository) CreateUserProfile(profile *models.UserProfile) error {
+func (r *Repository) CreateUserProfile(ctx context.Context, profile *models.UserProfile) error {
 	if err := validateOnboardingProfile(profile); err != nil {
 		return err
 	}
@@ -60,27 +67,124 @@ func (r *Repository) CreateUserProfile(profile *models.UserProfile) error {
 	if err != nil {
 		return err
 	}
+	phoneNumber := strings.TrimSpace(profile.PhoneNumber)
+	if !onboardingPhonePattern.MatchString(phoneNumber) {
+		return ErrPhoneVerificationRequired
+	}
+
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var lockedUserID string
+	if err := tx.QueryRowContext(ctx, `SELECT id::text FROM users WHERE id = $1 FOR UPDATE`, profile.UserID).Scan(&lockedUserID); err != nil {
+		return err
+	}
+
+	var existingDateOfBirth time.Time
+	var existingGender, existingPhone string
+	var existingVerifiedAt sql.NullTime
+	err = tx.QueryRowContext(ctx, `
+		SELECT date_of_birth, gender, COALESCE(phone_number, ''), phone_verified_at
+		FROM user_profiles WHERE user_id = $1 FOR UPDATE
+	`, profile.UserID).Scan(&existingDateOfBirth, &existingGender, &existingPhone, &existingVerifiedAt)
+	hasExistingProfile := err == nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if hasExistingProfile {
+		if existingDateOfBirth.Format("2006-01-02") != strings.TrimSpace(profile.DateOfBirth) ||
+			existingGender != gender {
+			return ErrImmutableProfileFields
+		}
+		if existingVerifiedAt.Valid && existingPhone != phoneNumber {
+			return ErrImmutableProfileFields
+		}
+	}
+
+	var phoneVerifiedAt time.Time
+	var phoneChallengeID string
+	if hasExistingProfile && existingVerifiedAt.Valid {
+		phoneVerifiedAt = existingVerifiedAt.Time
+	} else {
+		phoneChallengeID = strings.TrimSpace(profile.PhoneVerificationChallengeID)
+		if !onboardingPhonePattern.MatchString(phoneNumber) || phoneChallengeID == "" {
+			return ErrPhoneVerificationRequired
+		}
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(4102, hashtext($1))`, phoneNumber); err != nil {
+			return err
+		}
+		var phoneInUse bool
+		if err := tx.QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM user_profiles
+				WHERE phone_number = $1 AND phone_verified_at IS NOT NULL AND user_id <> $2
+			)
+		`, phoneNumber, profile.UserID).Scan(&phoneInUse); err != nil {
+			return err
+		}
+		if phoneInUse {
+			return ErrPhoneNumberAlreadyInUse
+		}
+		err := tx.QueryRowContext(ctx, `
+			SELECT target_value, verified_at
+			FROM auth_verification_codes
+			WHERE id = $1 AND user_id = $2 AND purpose = 'phone_verification'
+			  AND target_value = $3 AND verified_at IS NOT NULL AND consumed_at IS NULL
+			  AND created_at > CURRENT_TIMESTAMP - INTERVAL '24 hours'
+			FOR UPDATE
+		`, phoneChallengeID, profile.UserID, phoneNumber).Scan(&existingPhone, &phoneVerifiedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrPhoneVerificationRequired
+		}
+		if err != nil {
+			return err
+		}
+	}
+
 	query := `
-       INSERT INTO user_profiles (user_id, display_name, phone_number, date_of_birth, gender, bio, height_cm) 
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       INSERT INTO user_profiles (user_id, display_name, phone_number, date_of_birth, gender, bio, height_cm, phone_verified_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (user_id) DO UPDATE SET
            display_name = EXCLUDED.display_name,
-           phone_number = EXCLUDED.phone_number,
-           date_of_birth = EXCLUDED.date_of_birth,
-           gender = EXCLUDED.gender,
+           phone_number = CASE WHEN user_profiles.phone_verified_at IS NULL THEN EXCLUDED.phone_number ELSE user_profiles.phone_number END,
+           phone_verified_at = COALESCE(user_profiles.phone_verified_at, EXCLUDED.phone_verified_at),
            bio = EXCLUDED.bio,
            height_cm = EXCLUDED.height_cm`
 
-	_, err = r.DB.Exec(query,
+	if _, err := tx.ExecContext(ctx, query,
 		profile.UserID,
 		profile.DisplayName,
-		profile.PhoneNumber,
+		phoneNumber,
 		profile.DateOfBirth,
 		gender,
 		profile.Bio,
 		profile.HeightCm,
-	)
-	return err
+		phoneVerifiedAt,
+	); err != nil {
+		return err
+	}
+	if phoneChallengeID != "" {
+		result, err := tx.ExecContext(ctx, `
+			UPDATE auth_verification_codes
+			SET consumed_at = CURRENT_TIMESTAMP
+			WHERE id = $1 AND user_id = $2 AND purpose = 'phone_verification'
+			  AND verified_at IS NOT NULL AND consumed_at IS NULL
+		`, phoneChallengeID, profile.UserID)
+		if err != nil {
+			return err
+		}
+		rows, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if rows != 1 {
+			return ErrPhoneVerificationRequired
+		}
+	}
+	return tx.Commit()
 }
 
 // CreateUserLocation handles Step 3 of registration
@@ -230,6 +334,8 @@ func (r *Repository) ActivateUserSecure(ctx context.Context, userID string, cons
 				SELECT 1 FROM user_profiles p
 				WHERE p.user_id = $1
 				  AND CHAR_LENGTH(BTRIM(p.display_name)) >= 2
+				  AND NULLIF(BTRIM(p.phone_number), '') IS NOT NULL
+				  AND p.phone_verified_at IS NOT NULL
 				  AND p.date_of_birth <= CURRENT_DATE - INTERVAL '18 years'
 				  AND p.gender IN ('male', 'female', 'other')
 				  AND CHAR_LENGTH(BTRIM(COALESCE(p.bio, ''))) >= 10
@@ -268,7 +374,7 @@ func (r *Repository) ActivateUserSecure(ctx context.Context, userID string, cons
 
 	var missing []string
 	if !hasProfile {
-		missing = append(missing, "profile details (name, adult date of birth, gender, bio, and height)")
+		missing = append(missing, "profile details (name, verified phone, adult date of birth, gender, bio, and height)")
 	}
 	if !hasPhoto {
 		missing = append(missing, "at least one profile photo")

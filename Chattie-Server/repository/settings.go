@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 )
 
 var (
@@ -15,6 +16,7 @@ var (
 	ErrPlaidIdentityVerificationNotFound    = errors.New("Plaid Identity Verification session not found")
 	ErrPlaidIdentityVerificationConflict    = errors.New("Plaid Identity Verification session is already attached")
 	ErrInvalidLanguage                      = errors.New("invalid language")
+	ErrPhoneNumberLocked                    = errors.New("phone number cannot be changed through profile settings")
 )
 
 type SettingsRepository struct {
@@ -171,26 +173,49 @@ func (r *SettingsRepository) UpdateSettings(userID string, data models.SettingsP
 		return err
 	}
 	defer tx.Rollback()
+	if phoneNumber := strings.TrimSpace(data.PhoneNumber); phoneNumber != "" {
+		var currentPhoneNumber string
+		if err := tx.QueryRowContext(context.Background(), `
+			SELECT COALESCE(phone_number, '') FROM user_profiles WHERE user_id = $1 FOR UPDATE
+		`, userID).Scan(&currentPhoneNumber); err != nil {
+			return err
+		}
+		if phoneNumber != strings.TrimSpace(currentPhoneNumber) {
+			return ErrPhoneNumberLocked
+		}
+	}
 	avatarURL := data.Avatar
 	if data.AvatarStorageURL != "" {
 		avatarURL = data.AvatarStorageURL
+	}
+	var currentAvatar string
+	var photoMatchingEnabled bool
+	if err := tx.QueryRowContext(context.Background(), `
+		SELECT COALESCE(avatar_url, ''), profile_photo_matching_enabled
+		FROM user_profiles
+		WHERE user_id = $1
+		FOR UPDATE
+	`, userID).Scan(&currentAvatar, &photoMatchingEnabled); err != nil {
+		return err
+	}
+	if photoMatchingEnabled && !data.PreserveAvatar && avatarURL != currentAvatar {
+		return ErrProfilePhotoMatchReviewRequired
 	}
 	coverURL := data.Cover
 	if data.CoverStorageURL != "" {
 		coverURL = data.CoverStorageURL
 	}
 
-	// 1. Update Profile (Now includes phone_number)
+	// 1. Update mutable profile fields; verified identity fields are onboarding-only.
 	_, err = tx.Exec(`
        UPDATE user_profiles 
        SET display_name = $1, bio = $2, intent = $3,
-           avatar_url = CASE WHEN $9 THEN avatar_url ELSE $4 END,
+           avatar_url = CASE WHEN $8 THEN avatar_url ELSE $4 END,
            job_title = $5,
-           cover_url = CASE WHEN $10 THEN cover_url ELSE $6 END,
-           phone_number = $7
-       WHERE user_id = $8`,
+           cover_url = CASE WHEN $9 THEN cover_url ELSE $6 END
+       WHERE user_id = $7`,
 		data.Name, data.Bio, data.Intent, avatarURL, data.Job, coverURL,
-		data.PhoneNumber, userID, data.PreserveAvatar, data.PreserveCover)
+		userID, data.PreserveAvatar, data.PreserveCover)
 	if err != nil {
 		tx.Rollback()
 		return err
@@ -485,22 +510,24 @@ func (r *SettingsRepository) SetPrimaryMedia(userID string, mediaID string) erro
 	}
 	defer tx.Rollback()
 
-	_, err = tx.Exec(`UPDATE user_media SET is_primary = FALSE WHERE user_id = $1`, userID)
-	if err != nil {
+	var mediaURL string
+	if err := tx.QueryRow(`
+		SELECT media.url
+		FROM user_media media
+		JOIN user_profiles profile ON profile.user_id = media.user_id
+		WHERE media.id = $1 AND media.user_id = $2
+		  AND profile.profile_photo_matching_enabled = FALSE
+		FOR UPDATE OF media, profile
+	`, mediaID, userID).Scan(&mediaURL); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrProfilePhotoMatchReviewRequired
+		}
 		return err
 	}
-
-	_, err = tx.Exec(`UPDATE user_media SET is_primary = TRUE WHERE id = $1 AND user_id = $2`, mediaID, userID)
-	if err != nil {
+	if _, err := tx.Exec(`UPDATE user_media SET is_primary = (id = $2) WHERE user_id = $1`, userID, mediaID); err != nil {
 		return err
 	}
-
-	_, err = tx.Exec(`
-       UPDATE user_profiles 
-       SET avatar_url = (SELECT url FROM user_media WHERE id = $1)
-       WHERE user_id = $2
-    `, mediaID, userID)
-	if err != nil {
+	if _, err := tx.Exec(`UPDATE user_profiles SET avatar_url = $2 WHERE user_id = $1`, userID, mediaURL); err != nil {
 		return err
 	}
 

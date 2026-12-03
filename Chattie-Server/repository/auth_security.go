@@ -2,11 +2,16 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 )
 
-var ErrAuthChallengeRateLimited = errors.New("too many verification codes requested")
+var (
+	ErrAuthChallengeRateLimited = errors.New("too many verification codes requested")
+	ErrPhoneNumberAlreadyInUse  = errors.New("phone number is already verified by another account")
+	ErrPhoneVerificationInvalid = errors.New("phone verification challenge is invalid or expired")
+)
 
 type AuthDetails struct {
 	UserID           string
@@ -93,6 +98,138 @@ func (r *Repository) CreateAuthChallenge(ctx context.Context, id, userID, purpos
 		return err
 	}
 	return tx.Commit()
+}
+
+func (r *Repository) CreatePhoneVerificationChallenge(
+	ctx context.Context,
+	id, userID, phoneNumber, codeHash string,
+	expiresAt time.Time,
+) error {
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(4101, hashtext($1))`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(4102, hashtext($1))`, phoneNumber); err != nil {
+		return err
+	}
+	var phoneInUse bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM user_profiles
+			WHERE phone_number = $1 AND phone_verified_at IS NOT NULL AND user_id <> $2
+		)
+	`, phoneNumber, userID).Scan(&phoneInUse); err != nil {
+		return err
+	}
+	if phoneInUse {
+		return ErrPhoneNumberAlreadyInUse
+	}
+
+	var recentCount int
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COUNT(*)
+		FROM auth_verification_codes
+		WHERE purpose = 'phone_verification'
+		  AND created_at > CURRENT_TIMESTAMP - INTERVAL '15 minutes'
+		  AND (user_id = $1 OR target_value = $2)
+	`, userID, phoneNumber).Scan(&recentCount); err != nil {
+		return err
+	}
+	if recentCount >= 3 {
+		return ErrAuthChallengeRateLimited
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE auth_verification_codes
+		SET consumed_at = CURRENT_TIMESTAMP
+		WHERE user_id = $1 AND purpose = 'phone_verification' AND consumed_at IS NULL
+	`, userID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO auth_verification_codes
+			(id, user_id, purpose, channel, target_value, code_hash, expires_at)
+		VALUES ($1, $2, 'phone_verification', 'whatsapp', $3, $4, $5)
+	`, id, userID, phoneNumber, codeHash, expiresAt); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (r *Repository) VerifyPhoneVerificationChallenge(
+	ctx context.Context,
+	id, userID, codeHash string,
+) (string, error) {
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+
+	var phoneNumber, storedHash string
+	var attempts int
+	var verifiedAt sql.NullTime
+	err = tx.QueryRowContext(ctx, `
+		SELECT target_value, code_hash, attempts, verified_at
+		FROM auth_verification_codes
+		WHERE id = $1 AND user_id = $2 AND purpose = 'phone_verification'
+		  AND consumed_at IS NULL AND expires_at > CURRENT_TIMESTAMP AND attempts < 5
+		FOR UPDATE
+	`, id, userID).Scan(&phoneNumber, &storedHash, &attempts, &verifiedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrPhoneVerificationInvalid
+	}
+	if err != nil {
+		return "", err
+	}
+	if verifiedAt.Valid {
+		return phoneNumber, tx.Commit()
+	}
+	if !equalVerificationHashes(storedHash, codeHash) {
+		_, updateErr := tx.ExecContext(ctx, `
+			UPDATE auth_verification_codes
+			SET attempts = attempts + 1,
+			    consumed_at = CASE WHEN attempts + 1 >= 5 THEN CURRENT_TIMESTAMP ELSE consumed_at END
+			WHERE id = $1
+		`, id)
+		if updateErr != nil {
+			return "", updateErr
+		}
+		if err := tx.Commit(); err != nil {
+			return "", err
+		}
+		return "", ErrPhoneVerificationInvalid
+	}
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE auth_verification_codes SET verified_at = CURRENT_TIMESTAMP WHERE id = $1
+	`, id); err != nil {
+		return "", err
+	}
+	return phoneNumber, tx.Commit()
+}
+
+func equalVerificationHashes(left, right string) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	var mismatch byte
+	for i := range left {
+		mismatch |= left[i] ^ right[i]
+	}
+	return mismatch == 0
+}
+
+func (r *Repository) InvalidatePhoneVerificationChallenge(ctx context.Context, id, userID string) error {
+	_, err := r.DB.ExecContext(ctx, `
+		UPDATE auth_verification_codes
+		SET consumed_at = CURRENT_TIMESTAMP
+		WHERE id = $1 AND user_id = $2 AND purpose = 'phone_verification' AND consumed_at IS NULL
+	`, id, userID)
+	return err
 }
 
 func (r *Repository) GetAuthChallenge(ctx context.Context, id, purpose string) (*AuthChallenge, error) {

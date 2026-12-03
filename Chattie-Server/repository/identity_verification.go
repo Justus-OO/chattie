@@ -115,12 +115,13 @@ type IdentityVerificationMedia struct {
 	BackKey          string
 	PoseImageKey     string
 	PoseReferenceKey string
+	RetainPoseImage  bool
 }
 
 func (r *SettingsRepository) CreateIdentityVerificationRequest(
 	ctx context.Context,
 	userID, requestID, frontKey, backKey string,
-	verificationAIConsent bool,
+	verificationAIConsent, profilePhotoMatchingConsent bool,
 ) (*IdentityVerificationRequest, error) {
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -171,8 +172,9 @@ func (r *SettingsRepository) CreateIdentityVerificationRequest(
 	var request IdentityVerificationRequest
 	err = tx.QueryRowContext(ctx, `
 		INSERT INTO identity_verification_requests
-			(id, user_id, pose_id, id_front_key, id_back_key, verification_ai_consent, consented_at)
-		SELECT $1, $2, pose.id, $3, $4, $5, CURRENT_TIMESTAMP
+			(id, user_id, pose_id, id_front_key, id_back_key, verification_ai_consent,
+			 profile_photo_matching_consent, consented_at)
+		SELECT $1, $2, pose.id, $3, $4, $5, $6, CURRENT_TIMESTAMP
 		FROM identity_verification_poses pose
 		WHERE pose.is_active = TRUE
 		  AND pose.reference_image_key <> ''
@@ -182,7 +184,7 @@ func (r *SettingsRepository) CreateIdentityVerificationRequest(
 		          (SELECT code FROM identity_verification_poses WHERE id = pose_id),
 		          (SELECT instruction FROM identity_verification_poses WHERE id = pose_id),
 		          (SELECT reference_image_key FROM identity_verification_poses WHERE id = pose_id)
-	`, requestID, userID, frontKey, backKey, verificationAIConsent).Scan(
+	`, requestID, userID, frontKey, backKey, verificationAIConsent, profilePhotoMatchingConsent).Scan(
 		&request.ID, &request.Status, &request.PoseCode, &request.Instruction, &request.PoseReferenceKey,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -613,11 +615,20 @@ func (r *AdminRepository) SaveIdentityVerificationAssessment(
 		var userID string
 		err := tx.QueryRowContext(ctx, `
 			UPDATE user_profiles
-			SET verified = TRUE
-			WHERE user_id = (
-				SELECT user_id FROM identity_verification_requests WHERE id = $1
-			) AND verified = FALSE
-			RETURNING user_id::text
+			SET verified = TRUE,
+			    profile_photo_matching_enabled = request.profile_photo_matching_consent,
+			    profile_photo_reference_key = CASE
+			        WHEN request.profile_photo_matching_consent THEN request.pose_image_key
+			        ELSE profile_photo_reference_key
+			    END,
+			    profile_photo_reference_expires_at = CASE
+			        WHEN request.profile_photo_matching_consent THEN CURRENT_TIMESTAMP + INTERVAL '90 days'
+			        ELSE profile_photo_reference_expires_at
+			    END
+			FROM identity_verification_requests AS request
+			WHERE user_profiles.user_id = request.user_id
+			  AND request.id = $1 AND user_profiles.verified = FALSE
+			RETURNING user_profiles.user_id::text
 		`, requestID).Scan(&userID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrIdentityVerificationConflict
@@ -848,14 +859,19 @@ func (r *AdminRepository) ReviewIdentityVerification(
 	media := &IdentityVerificationMedia{ID: requestID}
 	var status string
 	var userID sql.NullString
+	var profilePhotoMatchingConsent bool
 	err = tx.QueryRowContext(ctx, `
 		SELECT request.user_id::text, request.id_front_key, request.id_back_key,
-		       request.pose_image_key, pose.reference_image_key, request.status
+		       request.pose_image_key, pose.reference_image_key, request.status,
+		       request.profile_photo_matching_consent
 		FROM identity_verification_requests request
 		JOIN identity_verification_poses pose ON pose.id = request.pose_id
 		WHERE request.id = $1
 		FOR UPDATE OF request
-	`, requestID).Scan(&userID, &media.FrontKey, &media.BackKey, &media.PoseImageKey, &media.PoseReferenceKey, &status)
+	`, requestID).Scan(
+		&userID, &media.FrontKey, &media.BackKey, &media.PoseImageKey,
+		&media.PoseReferenceKey, &status, &profilePhotoMatchingConsent,
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrIdentityVerificationNotFound
 	}
@@ -873,9 +889,18 @@ func (r *AdminRepository) ReviewIdentityVerification(
 	if decision == "approve" {
 		newStatus = "approved"
 		result, err := tx.ExecContext(ctx, `
-			UPDATE user_profiles SET verified = TRUE
+			UPDATE user_profiles
+			SET verified = TRUE,
+			    profile_photo_matching_enabled = $2,
+			    profile_photo_reference_key = CASE
+			        WHEN $2 THEN $3 ELSE profile_photo_reference_key
+			    END,
+			    profile_photo_reference_expires_at = CASE
+			        WHEN $2 THEN CURRENT_TIMESTAMP + INTERVAL '90 days'
+			        ELSE profile_photo_reference_expires_at
+			    END
 			WHERE user_id = $1
-		`, media.UserID)
+		`, media.UserID, profilePhotoMatchingConsent, media.PoseImageKey)
 		if err != nil {
 			return nil, fmt.Errorf("verify user profile: %w", err)
 		}
@@ -886,6 +911,7 @@ func (r *AdminRepository) ReviewIdentityVerification(
 		if updated != 1 {
 			return nil, errors.New("user profile is unavailable for verification")
 		}
+		media.RetainPoseImage = profilePhotoMatchingConsent
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE identity_verification_requests
@@ -909,9 +935,16 @@ func (r *AdminRepository) ReviewIdentityVerification(
 
 func (r *AdminRepository) ClearIdentityVerificationMedia(ctx context.Context, requestID string) error {
 	_, err := r.DB.ExecContext(ctx, `
-		UPDATE identity_verification_requests
-		SET id_front_key = '', id_back_key = '', pose_image_key = NULL, updated_at = CURRENT_TIMESTAMP
-		WHERE id = $1 AND status IN ('approved', 'rejected', 'expired')
+		UPDATE identity_verification_requests AS request
+		SET id_front_key = '', id_back_key = '',
+		    pose_image_key = CASE
+		        WHEN (SELECT profile.profile_photo_reference_key FROM user_profiles profile
+		              WHERE profile.user_id = request.user_id) = request.pose_image_key
+		        THEN request.pose_image_key ELSE NULL
+		    END,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE request.id = $1
+		  AND request.status IN ('approved', 'rejected', 'expired')
 	`, requestID)
 	if err != nil {
 		return fmt.Errorf("clear reviewed identity verification media keys: %w", err)
@@ -944,11 +977,17 @@ func (r *AdminRepository) ExpireAbandonedIdentityVerificationRequests(ctx contex
 
 func (r *AdminRepository) ListIdentityVerificationMediaForCleanup(ctx context.Context, limit int) ([]IdentityVerificationMedia, error) {
 	rows, err := r.DB.QueryContext(ctx, `
-		SELECT id::text, COALESCE(user_id::text, ''), id_front_key, id_back_key, COALESCE(pose_image_key, '')
-		FROM identity_verification_requests
-		WHERE status IN ('approved', 'rejected', 'expired')
-		  AND (id_front_key <> '' OR id_back_key <> '' OR pose_image_key IS NOT NULL)
-		ORDER BY reviewed_at NULLS FIRST, updated_at ASC
+		SELECT request.id::text, COALESCE(request.user_id::text, ''),
+		       request.id_front_key, request.id_back_key,
+		       CASE WHEN profile.profile_photo_reference_key = request.pose_image_key
+		            THEN '' ELSE COALESCE(request.pose_image_key, '') END
+		FROM identity_verification_requests request
+		LEFT JOIN user_profiles profile ON profile.user_id = request.user_id
+		WHERE request.status IN ('approved', 'rejected', 'expired')
+		  AND (request.id_front_key <> '' OR request.id_back_key <> ''
+		       OR (request.pose_image_key IS NOT NULL
+		           AND profile.profile_photo_reference_key IS DISTINCT FROM request.pose_image_key))
+		ORDER BY request.reviewed_at NULLS FIRST, request.updated_at ASC
 		LIMIT $1
 	`, limit)
 	if err != nil {

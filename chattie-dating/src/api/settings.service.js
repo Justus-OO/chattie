@@ -67,10 +67,11 @@ export const settingsService = {
     return response.data;
   },
 
-  startIdentityVerification: async (idFront, idBack, geminiIdentityConsent = false) => {
+  startIdentityVerification: async (idFront, idBack, geminiIdentityConsent = false, profilePhotoMatchingConsent = false) => {
     const formData = new FormData();
     formData.append('verification_consent', 'true');
     formData.append('gemini_identity_consent', String(geminiIdentityConsent === true));
+    formData.append('profile_photo_matching_consent', String(profilePhotoMatchingConsent === true));
     formData.append('id_front', idFront);
     formData.append('id_back', idBack);
     const response = await apiClient.post('/settings/identity-verification', formData, {
@@ -94,6 +95,11 @@ export const settingsService = {
     const response = await apiClient.get(
       `/settings/identity-verification/${encodeURIComponent(requestId)}`,
     );
+    return response.data;
+  },
+
+  withdrawProfilePhotoMatching: async () => {
+    const response = await apiClient.delete('/settings/profile-photo-matching');
     return response.data;
   },
 

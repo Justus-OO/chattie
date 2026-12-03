@@ -4,15 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"text/template"
 	"time"
 
 	"chattie-backend/repository"
 )
+
+var ErrSMSDeliveryNotConfigured = errors.New("SMS delivery is not configured")
 
 type SMSClient struct {
 	APIURL   string
@@ -40,7 +44,7 @@ func (c *SMSClient) ConfigureQueue(repo *repository.Repository) {
 }
 
 func (c *SMSClient) isConfigured() bool {
-	return c.APIURL != "" && c.APIKey != ""
+	return strings.TrimSpace(c.APIURL) != "" && strings.TrimSpace(c.APIKey) != ""
 }
 
 // ============================================================================
@@ -91,8 +95,7 @@ func (c *SMSClient) SendTemplatedSMS(ctx context.Context, to, templateName strin
 // dispatchRawSMS handles the actual HTTP request to your SMS provider
 func (c *SMSClient) dispatchRawSMS(ctx context.Context, to, message string) error {
 	if !c.isConfigured() {
-		log.Printf("[SMS STUB] Would have sent to %s: %s", to, message)
-		return nil
+		return ErrSMSDeliveryNotConfigured
 	}
 
 	// Example JSON Payload structure (adapt to Twilio, Africa's Talking, Infobip, etc.)
@@ -113,15 +116,15 @@ func (c *SMSClient) dispatchRawSMS(ctx context.Context, to, message string) erro
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("network error sending SMS to %s: %w", to, err)
+		return fmt.Errorf("network error sending SMS: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("provider rejected SMS to %s with status: %d", to, resp.StatusCode)
+		return fmt.Errorf("SMS provider rejected delivery with status: %d", resp.StatusCode)
 	}
 
-	log.Printf("[SMS SUCCESS] Sent message to %s", to)
+	log.Printf("[SMS SUCCESS] Message sent")
 	return nil
 }
 
@@ -131,6 +134,9 @@ func (c *SMSClient) dispatchRawSMS(ctx context.Context, to, message string) erro
 
 // QueueTemplatedSMS compiles the template and pushes the final string to Postgres
 func (c *SMSClient) QueueTemplatedSMS(ctx context.Context, to, templateName string, data map[string]any) error {
+	if !c.isConfigured() {
+		return ErrSMSDeliveryNotConfigured
+	}
 	if c.Repo == nil {
 		return c.SendTemplatedSMS(ctx, to, templateName, data)
 	}
@@ -198,7 +204,7 @@ func (c *SMSClient) processBatch(ctx context.Context, jobs []*repository.SMSJob)
 			if err := c.Repo.CompleteSMSJob(ctx, job.ID); err != nil {
 				log.Printf("[SMS QUEUE] Failed to complete %s: %v", job.ID, err)
 			} else {
-				log.Printf("[SMS QUEUE] Batched & sent to %s", job.PhoneNumber)
+				log.Printf("[SMS QUEUE] Message sent for job %s", job.ID)
 			}
 		}
 	}

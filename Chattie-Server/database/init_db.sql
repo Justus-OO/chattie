@@ -660,6 +660,9 @@ CREATE TABLE IF NOT EXISTS user_profiles (
                                              job_title VARCHAR(255) DEFAULT '',
                                              phone_number VARCHAR(20) DEFAULT '',
                                              phone_verified_at TIMESTAMP WITH TIME ZONE,
+                                             profile_photo_matching_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                                             profile_photo_reference_key TEXT NOT NULL DEFAULT '',
+                                             profile_photo_reference_expires_at TIMESTAMP WITH TIME ZONE,
                                              intent VARCHAR(50) DEFAULT 'All',
                                              verified BOOLEAN DEFAULT FALSE,
                                              created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -738,6 +741,27 @@ CREATE TABLE IF NOT EXISTS user_media (
                                           watermarked BOOLEAN DEFAULT TRUE,
                                           created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS profile_photo_change_reviews (
+    id UUID PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    media_id UUID NOT NULL REFERENCES user_media(id) ON DELETE CASCADE,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+    ai_matched BOOLEAN,
+    ai_score SMALLINT CHECK (ai_score IS NULL OR ai_score BETWEEN 0 AND 100),
+    ai_feedback VARCHAR(600) NOT NULL DEFAULT '',
+    review_reason VARCHAR(1000) NOT NULL DEFAULT '',
+    reviewer_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at TIMESTAMP WITH TIME ZONE
+);
+CREATE UNIQUE INDEX IF NOT EXISTS profile_photo_change_reviews_pending_unique
+    ON profile_photo_change_reviews (user_id, media_id)
+    WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS profile_photo_change_reviews_queue_idx
+    ON profile_photo_change_reviews (created_at ASC)
+    WHERE status = 'pending';
 
 CREATE TABLE IF NOT EXISTS user_subscriptions (
                                                   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -1314,16 +1338,34 @@ CREATE TABLE IF NOT EXISTS sms_templates (
 CREATE TABLE IF NOT EXISTS auth_verification_codes (
     id UUID PRIMARY KEY,
     user_id UUID REFERENCES users(id) ON DELETE CASCADE,
-    purpose VARCHAR(30) NOT NULL CHECK (purpose IN ('login_2fa', 'enable_2fa', 'disable_2fa', 'password_reset')),
-    channel VARCHAR(10) NOT NULL CHECK (channel IN ('email', 'sms')),
+    purpose VARCHAR(30) NOT NULL CHECK (purpose IN ('login_2fa', 'enable_2fa', 'disable_2fa', 'password_reset', 'phone_verification')),
+    channel VARCHAR(10) NOT NULL CHECK (channel IN ('email', 'sms', 'whatsapp')),
+    target_value VARCHAR(32),
     code_hash VARCHAR(100) NOT NULL,
     expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
+    verified_at TIMESTAMP WITH TIME ZONE,
     consumed_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS auth_verification_codes_user_purpose_idx
     ON auth_verification_codes (user_id, purpose, created_at DESC);
+CREATE INDEX IF NOT EXISTS auth_verification_codes_phone_target_idx
+    ON auth_verification_codes (target_value, created_at DESC)
+    WHERE purpose = 'phone_verification';
+WITH duplicate_verified_phone_numbers AS (
+    SELECT phone_number
+    FROM user_profiles
+    WHERE phone_verified_at IS NOT NULL AND NULLIF(BTRIM(phone_number), '') IS NOT NULL
+    GROUP BY phone_number
+    HAVING COUNT(*) > 1
+)
+UPDATE user_profiles
+SET phone_verified_at = NULL
+WHERE phone_number IN (SELECT phone_number FROM duplicate_verified_phone_numbers);
+CREATE UNIQUE INDEX IF NOT EXISTS user_profiles_verified_phone_unique_idx
+    ON user_profiles (phone_number)
+    WHERE phone_verified_at IS NOT NULL AND NULLIF(BTRIM(phone_number), '') IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS auth_sessions (
     id UUID PRIMARY KEY,
@@ -1454,6 +1496,7 @@ CREATE TABLE IF NOT EXISTS identity_verification_requests (
     pose_ai_analyzed_at TIMESTAMP WITH TIME ZONE,
     pose_ai_passed_at TIMESTAMP WITH TIME ZONE,
     face_ai_matched BOOLEAN NOT NULL DEFAULT FALSE,
+    profile_photo_matching_consent BOOLEAN NOT NULL DEFAULT FALSE,
     face_ai_score INTEGER CHECK (face_ai_score IS NULL OR face_ai_score BETWEEN 0 AND 100),
     verification_ai_status VARCHAR(24) NOT NULL DEFAULT 'not_analyzed'
         CHECK (verification_ai_status IN ('not_analyzed', 'processing', 'eligible', 'needs_review', 'auto_approved')),

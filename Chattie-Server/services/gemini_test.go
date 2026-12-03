@@ -207,6 +207,48 @@ func TestGeminiAssessIdentityVerificationSendsReferencePoseAndIDFront(t *testing
 	}
 }
 
+func TestGeminiCompareProfilePhotoSendsBothImagesAndReturnsScore(t *testing.T) {
+	imageData := []byte{0x01, 0x02, 0x03}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Contents []struct {
+				Parts []struct {
+					InlineData *struct {
+						MIMEType string `json:"mimeType"`
+						Data     string `json:"data"`
+					} `json:"inlineData"`
+				} `json:"parts"`
+			} `json:"contents"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if len(request.Contents) != 1 || len(request.Contents[0].Parts) != 3 {
+			t.Fatalf("expected prompt and two images, got %+v", request)
+		}
+		for _, part := range request.Contents[0].Parts[1:] {
+			if part.InlineData == nil || part.InlineData.MIMEType != "image/jpeg" || part.InlineData.Data != "AQID" {
+				t.Errorf("unexpected image data: %+v", part.InlineData)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"{\"same_person\":true,\"similarity_score\":97,\"feedback\":\"The visible faces are strongly similar.\"}"}]}}]}`))
+	}))
+	defer server.Close()
+
+	service := NewGeminiService("test-secret", "gemini-test")
+	service.client = server.Client()
+	service.endpoint = server.URL + "/"
+
+	got, err := service.CompareProfilePhoto(context.Background(), imageData, imageData, "image/jpeg", "image/jpeg")
+	if err != nil {
+		t.Fatalf("CompareProfilePhoto returned an error: %v", err)
+	}
+	if !got.SamePerson || got.Score != 97 || got.Feedback == "" {
+		t.Errorf("unexpected assessment: %+v", got)
+	}
+}
+
 func TestGeminiGenerateRejectsMissingKey(t *testing.T) {
 	service := NewGeminiService("", "")
 	if _, err := service.Generate(context.Background(), "system", "prompt", 128); err == nil {

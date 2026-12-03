@@ -492,8 +492,10 @@ export default function UserSettings() {
                   <input
                     type="text"
                     value={fullSettings.phone_number}
-                    onChange={(e) => setFullSettings(prev => ({ ...prev, phone_number: e.target.value }))}
-                    className="w-full bg-black border-2 border-zinc-800 rounded-none px-3 py-2 text-xs font-bold text-white text-right focus:outline-none focus:border-white transition-colors"
+                    readOnly
+                    aria-readonly="true"
+                    title="Phone numbers cannot be changed in profile settings."
+                    className="w-full cursor-not-allowed border-2 border-zinc-800 bg-black px-3 py-2 text-right text-xs font-bold text-zinc-400"
                   />
                 </div>
               </div>

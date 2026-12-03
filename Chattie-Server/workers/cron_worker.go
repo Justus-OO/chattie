@@ -104,6 +104,18 @@ func (w *CronWorker) cleanupIdentityVerificationMedia(ctx context.Context) {
 	if w.AdminRepo == nil {
 		return
 	}
+	expiredReferences, err := w.AdminRepo.CleanupExpiredProfilePhotoReferences(ctx, 100)
+	if err != nil {
+		log.Printf("[CRON ERROR] Failed to expire profile photo matching references: %v", err)
+	} else if w.Storage != nil {
+		for _, key := range expiredReferences {
+			if err := w.Storage.DeletePrivateIdentityImage(ctx, key); err != nil {
+				if queueErr := w.AdminRepo.QueueIdentityVerificationMediaCleanup(ctx, key); queueErr != nil {
+					log.Printf("[CRON WARN] Failed to delete or queue expired profile photo reference: %v", err)
+				}
+			}
+		}
+	}
 	expired, err := w.AdminRepo.ExpireAbandonedIdentityVerificationRequests(ctx)
 	if err != nil {
 		log.Printf("[CRON ERROR] Failed to expire abandoned identity verification requests: %v", err)

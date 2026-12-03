@@ -12,6 +12,28 @@ export const profileService = {
     }
   },
 
+  requestPhoneOTP: async (phoneNumber, token) => {
+    try {
+      const response = await apiClient.post('/profile/request-phone-otp', { phone_number: phoneNumber }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      return response.data;
+    } catch (error) {
+      throw new Error(error.response?.data?.error || 'Could not send phone verification code');
+    }
+  },
+
+  verifyPhoneOTP: async (challengeId, code, token) => {
+    try {
+      const response = await apiClient.post('/profile/verify-phone-otp', { challenge_id: challengeId, code }, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      return response.data;
+    } catch (error) {
+      throw new Error(error.response?.data?.error || 'Invalid phone verification code');
+    }
+  },
+
   verifyOTP: async (code, token) => {
     try {
       const response = await apiClient.post('/profile/verify-otp', { code }, {

@@ -9,6 +9,7 @@ const getErrorMessage = (error, fallback) => error?.response?.data?.error || fal
 export default function IdentityVerificationModal({ isOpen, onClose, onVerified, zIndex = 50 }) {
   const [consent, setConsent] = useState(false);
   const [verificationAIConsent, setVerificationAIConsent] = useState(false);
+  const [profilePhotoMatchingConsent, setProfilePhotoMatchingConsent] = useState(false);
   const [frontImage, setFrontImage] = useState(null);
   const [backImage, setBackImage] = useState(null);
   const [request, setRequest] = useState(null);
@@ -33,6 +34,7 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
     didNotifyVerified.current = false;
     setConsent(false);
     setVerificationAIConsent(false);
+    setProfilePhotoMatchingConsent(false);
     setFrontImage(null);
     setBackImage(null);
     setPoseImage(null);
@@ -137,7 +139,12 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
     setBusy(true);
     setError('');
     try {
-      const created = await settingsService.startIdentityVerification(frontImage, backImage, verificationAIConsent);
+      const created = await settingsService.startIdentityVerification(
+        frontImage,
+        backImage,
+        verificationAIConsent,
+        profilePhotoMatchingConsent,
+      );
       setRequest(created);
       setStatus(created.status);
     } catch (requestError) {
@@ -293,6 +300,16 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
                   style={{ accentColor: 'var(--accent)' }}
                 />
                 <span>Optional: I consent to sending the stored pose reference, my live pose photo, and the front of my ID to Google Gemini to assess pose similarity and whether the portraits appear visually similar. The ID back is excluded. These estimates are not proof of identity and can be wrong. If unchecked, my request will be reviewed manually.</span>
+              </label>
+              <label className="flex items-start gap-3 text-xs leading-5" style={{ color: 'var(--text-secondary)' }}>
+                <input
+                  type="checkbox"
+                  checked={profilePhotoMatchingConsent}
+                  onChange={(event) => setProfilePhotoMatchingConsent(event.target.checked)}
+                  className="mt-1"
+                  style={{ accentColor: 'var(--accent)' }}
+                />
+                <span>Optional: I consent to securely retaining my live pose photo as a private reference for up to 90 days after approval. During that period, proposed profile-photo changes may be compared with it by Google Gemini. Uncertain changes will be held for admin review. I can withdraw this consent any time in settings.</span>
               </label>
               <button
                 type="button"

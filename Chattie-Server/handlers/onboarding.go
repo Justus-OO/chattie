@@ -49,7 +49,7 @@ func (h *OnboardingHandler) SetupProfile(w http.ResponseWriter, r *http.Request)
 	}
 	profile.UserID = userID
 
-	if err := h.Repo.CreateUserProfile(&profile); err != nil {
+	if err := h.Repo.CreateUserProfile(r.Context(), &profile); err != nil {
 		log.Printf("[ONBOARDING ERROR] Failed to save profile for user %s: %v", userID, err)
 		if errors.Is(err, repository.ErrInvalidOnboardingProfile) {
 			w.WriteHeader(http.StatusBadRequest)
@@ -59,6 +59,21 @@ func (h *OnboardingHandler) SetupProfile(w http.ResponseWriter, r *http.Request)
 		if errors.Is(err, repository.ErrInvalidDiscoveryPreferences) {
 			w.WriteHeader(http.StatusBadRequest)
 			json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrInvalidGender", "Invalid gender")})
+			return
+		}
+		if errors.Is(err, repository.ErrPhoneVerificationRequired) {
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "Verify your phone number before continuing."})
+			return
+		}
+		if errors.Is(err, repository.ErrPhoneNumberAlreadyInUse) {
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(map[string]string{"error": "Phone verification could not be completed. Check the number and try again."})
+			return
+		}
+		if errors.Is(err, repository.ErrImmutableProfileFields) {
+			w.WriteHeader(http.StatusConflict)
+			json.NewEncoder(w).Encode(map[string]string{"error": "Phone number, date of birth, and gender cannot be changed after onboarding."})
 			return
 		}
 		w.WriteHeader(http.StatusInternalServerError)

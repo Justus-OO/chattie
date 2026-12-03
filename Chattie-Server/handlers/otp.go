@@ -1,32 +1,45 @@
 package handlers
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
 	"math/big"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
 	"chattie-backend/middlewares"
 	"chattie-backend/repository"
 	"chattie-backend/services"
+
+	"github.com/google/uuid"
 )
 
 type OTPHandler struct {
-	Repo  *repository.Repository
-	SMS   *services.SMSClient
-	Email *EmailHandler
+	Repo       *repository.Repository
+	WhatsApp   *services.WhatsAppOTPClient
+	Email      *EmailHandler
+	HashSecret []byte
 }
 
-// NewOTPHandler injects both the SMS client and your internal EmailHandler
-func NewOTPHandler(repo *repository.Repository, sms *services.SMSClient, email *EmailHandler) *OTPHandler {
+// NewOTPHandler injects the configured phone and email verification services.
+func NewOTPHandler(
+	repo *repository.Repository,
+	email *EmailHandler,
+	whatsApp *services.WhatsAppOTPClient,
+	hashSecret []byte,
+) *OTPHandler {
 	return &OTPHandler{
-		Repo:  repo,
-		SMS:   sms,
-		Email: email,
+		Repo:       repo,
+		Email:      email,
+		WhatsApp:   whatsApp,
+		HashSecret: hashSecret,
 	}
 }
 
@@ -49,9 +62,9 @@ func (h *OTPHandler) RequestOTP(w http.ResponseWriter, r *http.Request) {
 	payload.Channel = strings.ToLower(strings.TrimSpace(payload.Channel))
 	payload.Target = strings.TrimSpace(payload.Target)
 
-	if payload.Channel != "sms" && payload.Channel != "email" {
+	if payload.Channel != "email" {
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrChannelMustBeSmsOrEmail", "Channel must be 'sms' or 'email'")})
+		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrChannelMustBeSmsOrEmail", "Use the dedicated phone verification flow for phone codes")})
 		return
 	}
 
@@ -80,17 +93,6 @@ func (h *OTPHandler) RequestOTP(w http.ResponseWriter, r *http.Request) {
 			json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrEmailDeliveryIsUnavailable", "Email delivery is unavailable")})
 			return
 		}
-	} else {
-		if payload.Target == "" {
-			w.WriteHeader(http.StatusBadRequest)
-			json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrAPhoneNumberIsRequired", "A phone number is required")})
-			return
-		}
-		if h.SMS == nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrSMSDeliveryIsUnavailable", "SMS delivery is unavailable")})
-			return
-		}
 	}
 
 	// 1. Generate Cryptographically Secure 6-Digit OTP
@@ -116,27 +118,138 @@ func (h *OTPHandler) RequestOTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 3. Route to the requested channel
-	if payload.Channel == "sms" {
-		templateData := map[string]any{"Code": otpCode}
-		if err := h.SMS.QueueTemplatedSMS(r.Context(), payload.Target, "otp_verification_sms", templateData); err != nil {
-			log.Printf("[SMS QUEUE ERROR] Failed to queue OTP for %s: %v", payload.Target, err)
-			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedToQueueSMSDelivery", "Failed to queue SMS delivery")})
-			return
-		}
-	} else if payload.Channel == "email" {
-		if err := h.Email.SendOTPEmail(r.Context(), payload.Target, otpCode); err != nil {
-			log.Printf("[EMAIL DELIVERY ERROR] Failed to send OTP for %s: %v", payload.Target, err)
-			w.WriteHeader(http.StatusInternalServerError)
-			json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedToQueueEmailDelivery", "Failed to send verification email")})
-			return
-		}
+	if err := h.Email.SendOTPEmail(r.Context(), payload.Target, otpCode); err != nil {
+		log.Printf("[EMAIL DELIVERY ERROR] Failed to send OTP for user %s: %v", userID, err)
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedToQueueEmailDelivery", "Failed to send verification email")})
+		return
 	}
 
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{
 		"message": localized(r.Context(), "MsgVerificationCodeSentSuccessfully", "Verification code sent successfully"),
 	})
+}
+
+var e164PhonePattern = regexp.MustCompile(`^\+[1-9][0-9]{7,14}$`)
+
+func (h *OTPHandler) RequestPhoneOTP(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(middlewares.UserIDKey).(string)
+	if !ok || userID == "" {
+		writeIdentityVerificationError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	if _, err := uuid.Parse(userID); err != nil {
+		writeIdentityVerificationError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	if h.WhatsApp == nil || !h.WhatsApp.Configured() {
+		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Phone verification is temporarily unavailable.")
+		return
+	}
+	if len(h.HashSecret) < 32 {
+		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Phone verification is temporarily unavailable.")
+		return
+	}
+
+	var payload struct {
+		PhoneNumber string `json:"phone_number"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<10)).Decode(&payload); err != nil {
+		writeIdentityVerificationError(w, http.StatusBadRequest, "Enter a valid phone number.")
+		return
+	}
+	phoneNumber := strings.TrimSpace(payload.PhoneNumber)
+	if !e164PhonePattern.MatchString(phoneNumber) {
+		writeIdentityVerificationError(w, http.StatusBadRequest, "Use an international phone number, for example +254712345678.")
+		return
+	}
+
+	code, err := generateSecureOTP(6)
+	if err != nil {
+		log.Printf("[PHONE OTP] Could not generate a verification code for user %s: %v", userID, err)
+		writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not start phone verification.")
+		return
+	}
+	challengeID := uuid.NewString()
+	codeHash := hashPhoneVerificationCode(h.HashSecret, challengeID, code)
+	if err := h.Repo.CreatePhoneVerificationChallenge(
+		r.Context(), challengeID, userID, phoneNumber, codeHash, time.Now().Add(10*time.Minute),
+	); err != nil {
+		switch {
+		case errors.Is(err, repository.ErrAuthChallengeRateLimited):
+			writeIdentityVerificationError(w, http.StatusTooManyRequests, "Too many verification codes requested. Try again later.")
+		case errors.Is(err, repository.ErrPhoneNumberAlreadyInUse):
+			writeIdentityVerificationError(w, http.StatusConflict, "That phone number could not be verified. Check it and try again.")
+		default:
+			log.Printf("[PHONE OTP] Could not create a verification challenge for user %s: %v", userID, err)
+			writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not start phone verification.")
+		}
+		return
+	}
+	if err := h.WhatsApp.SendOTP(r.Context(), phoneNumber, code); err != nil {
+		if invalidateErr := h.Repo.InvalidatePhoneVerificationChallenge(r.Context(), challengeID, userID); invalidateErr != nil {
+			log.Printf("[PHONE OTP] Could not invalidate undelivered challenge %s: %v", challengeID, invalidateErr)
+		}
+		log.Printf("[PHONE OTP] WhatsApp delivery failed for user %s: %v", userID, err)
+		writeIdentityVerificationError(w, http.StatusBadGateway, "Could not deliver the verification code. Check the number and try again.")
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(map[string]string{"challenge_id": challengeID, "message": "Verification code sent."})
+}
+
+func (h *OTPHandler) VerifyPhoneOTP(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(middlewares.UserIDKey).(string)
+	if !ok || userID == "" {
+		writeIdentityVerificationError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	if _, err := uuid.Parse(userID); err != nil {
+		writeIdentityVerificationError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	var payload struct {
+		ChallengeID string `json:"challenge_id"`
+		Code        string `json:"code"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2<<10)).Decode(&payload); err != nil ||
+		len(payload.Code) != 6 {
+		writeIdentityVerificationError(w, http.StatusBadRequest, "Enter the six-digit verification code.")
+		return
+	}
+	if _, err := uuid.Parse(payload.ChallengeID); err != nil {
+		writeIdentityVerificationError(w, http.StatusBadRequest, "Enter the six-digit verification code.")
+		return
+	}
+	if len(h.HashSecret) < 32 {
+		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Phone verification is temporarily unavailable.")
+		return
+	}
+	phoneNumber, err := h.Repo.VerifyPhoneVerificationChallenge(
+		r.Context(), payload.ChallengeID, userID, hashPhoneVerificationCode(h.HashSecret, payload.ChallengeID, payload.Code),
+	)
+	if err != nil {
+		if !errors.Is(err, repository.ErrPhoneVerificationInvalid) {
+			log.Printf("[PHONE OTP] Could not verify challenge for user %s: %v", userID, err)
+			writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not verify the phone number.")
+			return
+		}
+		writeIdentityVerificationError(w, http.StatusUnauthorized, "The verification code is invalid or expired.")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "private, no-store")
+	_ = json.NewEncoder(w).Encode(map[string]interface{}{"phone_number": phoneNumber, "verified": true})
+}
+
+func hashPhoneVerificationCode(secret []byte, challengeID, code string) string {
+	mac := hmac.New(sha256.New, secret)
+	_, _ = mac.Write([]byte("phone-verification:" + challengeID + ":" + code))
+	return hex.EncodeToString(mac.Sum(nil))
 }
 
 // generateSecureOTP uses crypto/rand to prevent predictable token generation

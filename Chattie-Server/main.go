@@ -85,6 +85,9 @@ func main() {
 	// =======================================================
 	// Storage Service (Backblaze B2)
 	uploadService := services.NewUploadService()
+	if !uploadService.PrivateIdentityStorageConfigured() {
+		log.Printf("[KYC] Private identity storage is unavailable; configure a private B2 KYC bucket before accepting verification uploads")
+	}
 
 	plaidIdentityVerificationService := services.NewPlaidIdentityVerificationService(
 		os.Getenv("PLAID_CLIENT_ID"),
@@ -124,6 +127,10 @@ func main() {
 	smsClient := services.NewSMSClient()
 	smsClient.ConfigureQueue(repo)
 	go smsClient.ProcessQueue(context.Background())
+	whatsAppOTPClient := services.NewWhatsAppOTPClient()
+	if !whatsAppOTPClient.Configured() {
+		log.Printf("[PHONE OTP] Meta WhatsApp verification is unavailable; configure an approved OTP template and its deployment credentials")
+	}
 
 	// Dynamic Billing Router
 	stripeGateway := services.NewStripeGateway()
@@ -163,7 +170,7 @@ func main() {
 	// 5. INITIALIZE HTTP HANDLERS
 	// =======================================================
 	// Onboarding & Auth Handlers
-	otpHandler := handlers.NewOTPHandler(repo, smsClient, emailHandler)
+	otpHandler := handlers.NewOTPHandler(repo, emailHandler, whatsAppOTPClient, []byte(os.Getenv("JWT_SECRET")))
 	onboardingHandler := handlers.NewOnboardingHandler(repo, emailHandler, uploadService)
 	authHandler := handlers.NewAuthHandler(repo, eventHandler)
 	authHandler.Email = emailHandler
@@ -186,6 +193,7 @@ func main() {
 		emailHandler,
 		eventHandler,
 		plaidIdentityVerificationService,
+		geminiService,
 	)
 	creatorHandler := handlers.NewCreatorHandler(repo, eventHandler, uploadService)
 
@@ -373,6 +381,8 @@ func main() {
 		r.Route("/api/profile", func(r chi.Router) {
 			r.Post("/request-otp", otpHandler.RequestOTP)
 			r.Post("/verify-otp", onboardingHandler.VerifyOTP)
+			r.Post("/request-phone-otp", otpHandler.RequestPhoneOTP)
+			r.Post("/verify-phone-otp", otpHandler.VerifyPhoneOTP)
 			r.Post("/media/initial", onboardingHandler.SetupInitialMedia)
 			r.Post("/setup", onboardingHandler.SetupProfile)
 			r.Post("/location", onboardingHandler.SetupLocation)
@@ -409,6 +419,7 @@ func main() {
 			r.Post("/media", settingsHandler.UploadMedia)
 			r.Delete("/media/{media_id}", settingsHandler.DeleteMedia)
 			r.Put("/media/{media_id}/primary", settingsHandler.SetPrimaryMedia)
+			r.Delete("/profile-photo-matching", settingsHandler.WithdrawProfilePhotoMatching)
 		})
 
 		// Discovery Routes

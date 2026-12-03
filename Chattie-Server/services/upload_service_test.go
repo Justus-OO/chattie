@@ -3,6 +3,7 @@ package services
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -298,7 +299,10 @@ func TestSavePrivateIdentityImageFailsClosedWithoutPrivateBucketConfirmation(t *
 		nil,
 		nil,
 		"identity-verification/user-id",
-	); err == nil {
+	); !errors.Is(err, ErrPrivateIdentityStorageNotConfigured) {
 		t.Fatal("expected identity image upload to fail without confirmed private bucket configuration")
+	}
+	if storage.PrivateIdentityStorageConfigured() {
+		t.Fatal("storage without a client and explicit private-bucket confirmation must be unavailable")
 	}
 }

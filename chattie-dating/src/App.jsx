@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, NavLink, useLocation, useParams } from 'react-router-dom';
-import { Toaster } from 'sonner';
+import { BrowserRouter as Router, Routes, Route, Navigate, NavLink, useLocation, useParams, useNavigate } from 'react-router-dom';
+import { toast, Toaster } from 'sonner';
 import { Globe, SunMedium, Moon, MoreHorizontal, X } from 'lucide-react';
 import { useAppStore } from './store/useAppStore';
 import { useI18n } from './i18n';
@@ -73,6 +73,22 @@ const RoutePage = ({ component: Component }) => {
       <Component />
     </Suspense>
   );
+};
+
+const AppNavigationBridge = () => {
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    const handleNavigation = (event) => {
+      if (typeof event.detail === 'string' && event.detail.startsWith('/') && !event.detail.startsWith('//')) {
+        navigate(event.detail);
+      }
+    };
+    window.addEventListener('chattie:navigate', handleNavigation);
+    return () => window.removeEventListener('chattie:navigate', handleNavigation);
+  }, [navigate]);
+
+  return null;
 };
 
 const DirectMessageRedirect = () => {
@@ -191,9 +207,20 @@ export default function App() {
       socket.onmessage = event => {
         try {
           const incoming = JSON.parse(event.data);
-          const notification = incoming?.data;
-          if (notification?.notification_id || (notification?.id && notification?.title)) {
+          const notification = incoming?.data || incoming;
+          const isMessageNotification = incoming?.type === 'notification';
+          if (notification?.notification_id || (notification?.id && notification?.title) || isMessageNotification) {
             playNotificationSound();
+            toast(notification.title || (isMessageNotification ? t('newMessages') : t('notifications')), {
+              description: notification.message || notification.body || incoming.content || t('notifications'),
+              duration: 8000,
+              action: {
+                label: t('coreUiOpen'),
+                onClick: () => window.dispatchEvent(new CustomEvent('chattie:navigate', {
+                  detail: notification.action_url || (isMessageNotification ? '/messages' : '/notifications'),
+                })),
+              },
+            });
           }
         } catch (error) {
           console.error('Could not parse a notification event:', error);
@@ -211,7 +238,7 @@ export default function App() {
       window.clearTimeout(reconnectTimer);
       socket?.close(1000, 'Notification listener stopped');
     };
-  }, [appToken, isAuthenticated]);
+  }, [appToken, isAuthenticated, t]);
 
   useEffect(() => {
     const body = document.body;
@@ -316,6 +343,7 @@ export default function App() {
     <Router>
       <SeoMetadata />
       <RouteRecovery />
+      <AppNavigationBridge />
       <div className="app-global-actions" data-open={areGlobalActionsOpen}>
         <div className="app-global-actions__items" id="app-global-actions-items">
           {areGlobalActionsOpen && (

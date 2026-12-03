@@ -28,7 +28,7 @@ func (h *SettingsHandler) StartIdentityVerification(w http.ResponseWriter, r *ht
 		writeIdentityVerificationError(w, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
-	if h.Storage == nil {
+	if !h.Storage.PrivateIdentityStorageConfigured() {
 		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Private identity document storage is not configured")
 		return
 	}
@@ -52,6 +52,15 @@ func (h *SettingsHandler) StartIdentityVerification(w http.ResponseWriter, r *ht
 			return
 		}
 		verificationAIConsent = parsedConsent
+	}
+	profilePhotoMatchingConsent := false
+	if consentValue := strings.TrimSpace(r.FormValue("profile_photo_matching_consent")); consentValue != "" {
+		parsedConsent, err := strconv.ParseBool(consentValue)
+		if err != nil {
+			writeIdentityVerificationError(w, http.StatusBadRequest, "Profile photo matching consent must be true or false")
+			return
+		}
+		profilePhotoMatchingConsent = parsedConsent
 	}
 
 	frontFile, frontHeader, err := r.FormFile("id_front")
@@ -86,7 +95,7 @@ func (h *SettingsHandler) StartIdentityVerification(w http.ResponseWriter, r *ht
 
 	requestID := uuid.NewString()
 	request, err := h.Repo.CreateIdentityVerificationRequest(
-		r.Context(), userID, requestID, frontKey, backKey, verificationAIConsent,
+		r.Context(), userID, requestID, frontKey, backKey, verificationAIConsent, profilePhotoMatchingConsent,
 	)
 	if err != nil {
 		for _, key := range []string{frontKey, backKey} {
@@ -652,7 +661,11 @@ func (h *AdminHandler) ReviewIdentityVerification(w http.ResponseWriter, r *http
 
 	if h.Storage != nil {
 		deleted := true
-		for _, key := range []string{media.FrontKey, media.BackKey, media.PoseImageKey} {
+		keys := []string{media.FrontKey, media.BackKey}
+		if !media.RetainPoseImage {
+			keys = append(keys, media.PoseImageKey)
+		}
+		for _, key := range keys {
 			if key == "" {
 				continue
 			}
@@ -699,6 +712,10 @@ func (h *AdminHandler) ReviewIdentityVerification(w http.ResponseWriter, r *http
 
 func writeIdentityVerificationUploadError(w http.ResponseWriter, userID string, err error) {
 	log.Printf("[KYC] Private identity upload failed for user %s: %v", userID, err)
+	if errors.Is(err, services.ErrPrivateIdentityStorageNotConfigured) {
+		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Identity verification is temporarily unavailable. Please try again later.")
+		return
+	}
 	writeIdentityVerificationError(w, http.StatusBadRequest, "Upload a valid JPEG or PNG image up to 8 MB")
 }
 

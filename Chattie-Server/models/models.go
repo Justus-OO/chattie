@@ -17,14 +17,15 @@ type User struct {
 }
 
 type UserProfile struct {
-	UserID      string `json:"user_id"`
-	DisplayName string `json:"display_name"`
-	PhoneNumber string `json:"phone_number"`
-	DateOfBirth string `json:"date_of_birth"` // Format: YYYY-MM-DD
-	Gender      string `json:"gender"`
-	Bio         string `json:"bio"`
-	HeightCm    int    `json:"height_cm"`
-	Verified    bool   `json:"verified"`
+	UserID                       string `json:"user_id"`
+	DisplayName                  string `json:"display_name"`
+	PhoneNumber                  string `json:"phone_number"`
+	PhoneVerificationChallengeID string `json:"phone_verification_challenge_id"`
+	DateOfBirth                  string `json:"date_of_birth"` // Format: YYYY-MM-DD
+	Gender                       string `json:"gender"`
+	Bio                          string `json:"bio"`
+	HeightCm                     int    `json:"height_cm"`
+	Verified                     bool   `json:"verified"`
 }
 
 type UserLocation struct {

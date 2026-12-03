@@ -81,6 +81,8 @@ export default function Onboarding() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [isRequestingOtp, setIsRequestingOtp] = useState(false);
+  const [isRequestingPhoneOtp, setIsRequestingPhoneOtp] = useState(false);
+  const [isPhoneVerified, setIsPhoneVerified] = useState(false);
   
   // --- AI SCANNER STATE ---
   const [isAnalyzingFace, setIsAnalyzingFace] = useState(false);
@@ -88,6 +90,9 @@ export default function Onboarding() {
   const [profileData, setProfileData] = useState({
     // Step 1: Security
     otp: '',
+    phoneNumber: '',
+    phoneOtp: '',
+    phoneChallengeId: '',
     // Step 2: Basics
     displayName: '',
     dob: '',
@@ -116,6 +121,30 @@ export default function Onboarding() {
   const [rotation, setRotation] = useState(0);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
   const fileInputRef = useRef(null);
+
+  const requestPhoneVerificationCode = async () => {
+    if (isRequestingPhoneOtp || isPhoneVerified) return;
+    const phoneNumber = profileData.phoneNumber.trim();
+    if (!/^\+[1-9][0-9]{7,14}$/.test(phoneNumber)) {
+      toast.error('Enter your phone number in international format, including the + and country code.');
+      return;
+    }
+    setIsRequestingPhoneOtp(true);
+    try {
+      const challenge = await profileService.requestPhoneOTP(phoneNumber, appToken);
+      setProfileData((current) => ({
+        ...current,
+        phoneChallengeId: challenge.challenge_id || '',
+        phoneOtp: '',
+      }));
+      toast.success('WhatsApp verification code sent.');
+    } catch (error) {
+      console.error('Could not send onboarding phone verification code:', error);
+      toast.error(error.message || 'Could not send phone verification code.');
+    } finally {
+      setIsRequestingPhoneOtp(false);
+    }
+  };
 
   // ============================================================================
   // HANDLERS: MAGIC AI UPLOAD & CROP
@@ -289,6 +318,32 @@ export default function Onboarding() {
       if (!Number.isInteger(heightCm) || heightCm < 100 || heightCm > 250) {
         return toast.error(t('heightRequired'));
       }
+      if (!/^\+[1-9][0-9]{7,14}$/.test(profileData.phoneNumber.trim())) {
+        return toast.error('Enter your phone number in international format, including the + and country code.');
+      }
+      if (!isPhoneVerified && (!profileData.phoneChallengeId || profileData.phoneOtp.trim().length !== 6)) {
+        return toast.error('Request and enter your WhatsApp verification code before continuing.');
+      }
+      if (!isPhoneVerified) {
+        setIsSubmitting(true);
+        try {
+          const verification = await profileService.verifyPhoneOTP(
+            profileData.phoneChallengeId,
+            profileData.phoneOtp.trim(),
+            appToken,
+          );
+          if (verification.phone_number !== profileData.phoneNumber.trim()) {
+            throw new Error('Verified phone number did not match the number entered.');
+          }
+          setIsPhoneVerified(true);
+          toast.success('Phone number verified.');
+        } catch (error) {
+          toast.error(error.message || 'Could not verify phone number.');
+          return;
+        } finally {
+          setIsSubmitting(false);
+        }
+      }
     }
     
     // Step 3 Validation (Vibe)
@@ -319,6 +374,8 @@ export default function Onboarding() {
         // 1. Submit Core Profile Demographics
         await profileService.setupBasics({
           display_name: profileData.displayName,
+          phone_number: profileData.phoneNumber.trim(),
+          phone_verification_challenge_id: profileData.phoneChallengeId,
           date_of_birth: profileData.dob,
           gender: profileData.gender,
           bio: profileData.bio,
@@ -522,6 +579,56 @@ export default function Onboarding() {
                         placeholder={t('displayNamePlaceholder')}
                         className="w-full bg-black border-2 border-zinc-800 rounded-none pl-11 pr-4 py-3 text-[10px] font-bold text-white uppercase tracking-widest focus:outline-none focus:border-white transition-colors placeholder:text-zinc-700"
                       />
+                    </div>
+                    <div className="space-y-3 border border-zinc-800 p-4">
+                      <label htmlFor="onboarding-phone-number" className="block text-[9px] font-bold uppercase tracking-widest text-zinc-400">
+                        Phone number for WhatsApp verification
+                      </label>
+                      <input
+                        id="onboarding-phone-number"
+                        type="tel"
+                        autoComplete="tel"
+                        disabled={isRequestingPhoneOtp || isSubmitting || isPhoneVerified}
+                        value={profileData.phoneNumber}
+                        onChange={(event) => {
+                          setIsPhoneVerified(false);
+                          setProfileData((current) => ({
+                            ...current,
+                            phoneNumber: event.target.value,
+                            phoneChallengeId: '',
+                            phoneOtp: '',
+                          }));
+                        }}
+                        placeholder="+254712345678"
+                        className="w-full border-2 border-zinc-800 bg-black px-4 py-3 text-center text-sm font-bold tracking-widest text-white focus:border-white focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={requestPhoneVerificationCode}
+                        disabled={isRequestingPhoneOtp || isSubmitting || isPhoneVerified}
+                        className="w-full border border-zinc-700 px-3 py-2 text-[10px] font-bold uppercase tracking-widest text-zinc-400 transition-colors hover:border-white hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {isPhoneVerified ? 'Phone verified' : isRequestingPhoneOtp ? 'Sending WhatsApp code...' : 'Send WhatsApp code'}
+                      </button>
+                      {profileData.phoneChallengeId && (
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete="one-time-code"
+                          value={profileData.phoneOtp}
+                          disabled={isPhoneVerified}
+                          onChange={(event) => setProfileData((current) => ({
+                            ...current,
+                            phoneOtp: event.target.value.replace(/\D/g, '').slice(0, 6),
+                          }))}
+                          placeholder="6-digit WhatsApp code"
+                          aria-label="WhatsApp verification code"
+                          className="w-full border-2 border-zinc-800 bg-black px-4 py-3 text-center text-lg font-bold tracking-[0.5em] text-white focus:border-white focus:outline-none"
+                        />
+                      )}
+                      <p className="text-center text-[9px] font-bold uppercase tracking-widest text-zinc-500">
+                        Use E.164 format. Phone verification is required to finish onboarding.
+                      </p>
                     </div>
                   </div>
 

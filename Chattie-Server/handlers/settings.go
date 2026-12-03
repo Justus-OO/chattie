@@ -26,6 +26,7 @@ type SettingsHandler struct {
 	Email   *EmailHandler
 	Plaid   *services.PlaidIdentityVerificationService
 	Events  *services.EventHandler
+	Gemini  *services.GeminiService
 }
 
 func NewSettingsHandler(
@@ -34,6 +35,7 @@ func NewSettingsHandler(
 	emailHandler *EmailHandler,
 	events *services.EventHandler,
 	plaid *services.PlaidIdentityVerificationService,
+	gemini *services.GeminiService,
 ) *SettingsHandler {
 	return &SettingsHandler{
 		Repo:    repo,
@@ -41,6 +43,7 @@ func NewSettingsHandler(
 		Email:   emailHandler,
 		Plaid:   plaid,
 		Events:  events,
+		Gemini:  gemini,
 	}
 }
 
@@ -234,8 +237,16 @@ func (h *SettingsHandler) UpdateSettings(w http.ResponseWriter, r *http.Request)
 
 	if err := h.Repo.UpdateSettings(userID, payload); err != nil {
 		log.Printf("500 Error in UpdateSettings for user %s: %v\n", userID, err)
+		if errors.Is(err, repository.ErrPhoneNumberLocked) {
+			http.Error(w, fmt.Sprintf(`{"error":%q}`, "Phone number cannot be changed in profile settings."), http.StatusConflict)
+			return
+		}
 		if errors.Is(err, repository.ErrInvalidDiscoveryPreferences) {
 			http.Error(w, fmt.Sprintf(`{"error":%q}`, localized(r.Context(), "ErrInvalidMatchingPreferences", "Invalid matching preferences")), http.StatusBadRequest)
+			return
+		}
+		if errors.Is(err, repository.ErrProfilePhotoMatchReviewRequired) {
+			http.Error(w, fmt.Sprintf(`{"error":%q}`, "Profile photo changes require media-vault review and cannot be changed through general settings."), http.StatusConflict)
 			return
 		}
 		w.WriteHeader(http.StatusInternalServerError)
@@ -261,12 +272,27 @@ func (h *SettingsHandler) DeleteAccount(w http.ResponseWriter, r *http.Request) 
 		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
+	var referenceKey string
+	if h.Repo != nil {
+		_ = h.Repo.DB.QueryRowContext(r.Context(), `
+			SELECT COALESCE(profile_photo_reference_key, '')
+			FROM user_profiles
+			WHERE user_id = $1
+		`, userID).Scan(&referenceKey)
+	}
 
 	if err := h.Repo.DeleteAccount(userID); err != nil {
 		log.Printf("500 Error deleting account for user %s: %v\n", userID, err)
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedDeleteAccount", "Failed to delete account")})
 		return
+	}
+	if referenceKey != "" && h.Storage != nil {
+		if err := h.Storage.DeletePrivateIdentityImage(context.Background(), referenceKey); err != nil {
+			if queueErr := h.Repo.QueueIdentityVerificationMediaCleanup(context.Background(), referenceKey); queueErr != nil {
+				log.Printf("[PROFILE PHOTO] Could not queue reference deletion for deleted user %s: %v", userID, queueErr)
+			}
+		}
 	}
 
 	ActionLogQueue <- models.ActionLog{
@@ -445,6 +471,88 @@ func (h *SettingsHandler) SetPrimaryMedia(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	input, err := h.Repo.GetProfilePhotoMatchInput(r.Context(), userID, mediaID)
+	if err != nil {
+		if errors.Is(err, repository.ErrProfilePhotoMediaNotFound) {
+			writeIdentityVerificationError(w, http.StatusNotFound, "Profile photo not found")
+			return
+		}
+		if errors.Is(err, repository.ErrProfilePhotoReferenceUnavailable) {
+			writeIdentityVerificationError(w, http.StatusConflict, "Your profile photo matching consent or reference has expired")
+			return
+		}
+		log.Printf("[PROFILE PHOTO] Could not load matching input for user %s: %v", userID, err)
+		writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not assess profile photo")
+		return
+	}
+
+	if input.MatchingEnabled {
+		if h.Storage == nil || h.Gemini == nil {
+			writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Profile photo matching is temporarily unavailable")
+			return
+		}
+		reference, referenceType, err := h.Storage.ReadPrivateIdentityImage(r.Context(), input.ReferenceKey)
+		if err != nil {
+			log.Printf("[PROFILE PHOTO] Could not read private reference for user %s: %v", userID, err)
+			writeIdentityVerificationError(w, http.StatusBadGateway, "Could not assess the profile photo")
+			return
+		}
+		candidate, candidateType, err := h.Storage.ReadProfileImage(r.Context(), input.MediaURL)
+		if err != nil {
+			log.Printf("[PROFILE PHOTO] Could not read candidate for user %s: %v", userID, err)
+			writeIdentityVerificationError(w, http.StatusBadGateway, "Could not assess the profile photo")
+			return
+		}
+		assessment, err := h.Gemini.CompareProfilePhoto(
+			r.Context(), reference, candidate, referenceType, candidateType,
+		)
+		if err != nil {
+			log.Printf("[PROFILE PHOTO] Gemini assessment failed for user %s: %v", userID, err)
+			writeIdentityVerificationError(w, http.StatusBadGateway, "Profile photo assessment is temporarily unavailable")
+			return
+		}
+
+		var decision string
+		switch {
+		case assessment.SamePerson && assessment.Score >= 95:
+			decision = "approved"
+		case !assessment.SamePerson && assessment.Score <= 20:
+			decision = "rejected"
+		default:
+			decision = "pending"
+		}
+		matched := assessment.SamePerson
+		score := assessment.Score
+		reason := fmt.Sprintf("Gemini visual comparison; model estimate %d/100", assessment.Score)
+		if err := h.Repo.RecordProfilePhotoAssessment(
+			r.Context(), userID, mediaID, input.ReferenceKey,
+			decision, &matched, &score, assessment.Feedback, reason,
+		); err != nil {
+			log.Printf("[PROFILE PHOTO] Could not record assessment for user %s: %v", userID, err)
+			writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not save profile photo assessment")
+			return
+		}
+		if decision == "approved" {
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(map[string]string{"message": "Profile photo updated!", "status": "approved"})
+			return
+		}
+		if decision == "rejected" {
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"error":  "This photo was blocked because it appears to show a different person.",
+				"status": "rejected",
+			})
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"message": "This photo is awaiting admin review.",
+			"status":  "pending",
+		})
+		return
+	}
+
 	if err := h.Repo.SetPrimaryMedia(userID, mediaID); err != nil {
 		log.Printf("500 Error setting primary media %s for user %s: %v\n", mediaID, userID, err)
 		w.WriteHeader(http.StatusInternalServerError)
@@ -454,6 +562,32 @@ func (h *SettingsHandler) SetPrimaryMedia(w http.ResponseWriter, r *http.Request
 
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{"message": localized(r.Context(), "MsgProfilePictureUpdated", "Profile picture updated!")})
+}
+
+func (h *SettingsHandler) WithdrawProfilePhotoMatching(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(middlewares.UserIDKey).(string)
+	if !ok || userID == "" {
+		writeIdentityVerificationError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+	key, err := h.Repo.WithdrawProfilePhotoMatching(r.Context(), userID)
+	if err != nil {
+		log.Printf("[PROFILE PHOTO] Could not withdraw matching consent for user %s: %v", userID, err)
+		writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not withdraw profile photo matching")
+		return
+	}
+	if key != "" && h.Storage != nil {
+		if err := h.Storage.DeletePrivateIdentityImage(r.Context(), key); err != nil {
+			if queueErr := h.Repo.QueueIdentityVerificationMediaCleanup(context.Background(), key); queueErr != nil {
+				log.Printf("[PROFILE PHOTO] Could not queue withdrawn reference deletion for user %s: %v", userID, queueErr)
+			}
+		}
+	}
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"message": "Profile photo matching was withdrawn.",
+		"enabled": "false",
+	})
 }
 
 // ============================================================================

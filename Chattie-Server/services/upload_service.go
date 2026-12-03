@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"io"
@@ -25,6 +26,8 @@ import (
 	_ "image/png"
 )
 
+var ErrPrivateIdentityStorageNotConfigured = errors.New("private identity document storage is not configured")
+
 type UploadService struct {
 	Client                 *s3.Client
 	Bucket                 string
@@ -32,6 +35,10 @@ type UploadService struct {
 	PublicBucket           bool
 	PrivateBucket          string
 	PrivateBucketConfirmed bool
+}
+
+func (s *UploadService) PrivateIdentityStorageConfigured() bool {
+	return s != nil && s.Client != nil && s.PrivateBucket != "" && s.PrivateBucketConfirmed
 }
 
 // NewUploadService initializes the Backblaze B2 (S3-Compatible) engine
@@ -72,8 +79,8 @@ func NewUploadService() *UploadService {
 const maxPrivateIdentityImageBytes = 8 << 20
 
 func (s *UploadService) SavePrivateIdentityImage(ctx context.Context, file multipart.File, header *multipart.FileHeader, prefix string) (string, error) {
-	if s == nil || s.Client == nil || s.PrivateBucket == "" || !s.PrivateBucketConfirmed {
-		return "", fmt.Errorf("private identity document storage is not configured")
+	if !s.PrivateIdentityStorageConfigured() {
+		return "", ErrPrivateIdentityStorageNotConfigured
 	}
 	if file == nil || header == nil || header.Size <= 0 || header.Size > maxPrivateIdentityImageBytes {
 		return "", fmt.Errorf("identity image must be between 1 byte and 8 MB")
@@ -117,8 +124,8 @@ func (s *UploadService) SavePrivateIdentityImage(ctx context.Context, file multi
 }
 
 func (s *UploadService) PresignPrivateIdentityImage(ctx context.Context, key string, expires time.Duration) (string, error) {
-	if s == nil || s.Client == nil || s.PrivateBucket == "" || !s.PrivateBucketConfirmed {
-		return "", fmt.Errorf("private identity document storage is not configured")
+	if !s.PrivateIdentityStorageConfigured() {
+		return "", ErrPrivateIdentityStorageNotConfigured
 	}
 	if !strings.HasPrefix(key, "identity-verification/") || strings.Contains(key, "..") || strings.Contains(key, "\\") {
 		return "", fmt.Errorf("invalid private identity image key")
@@ -137,8 +144,8 @@ func (s *UploadService) PresignPrivateIdentityImage(ctx context.Context, key str
 }
 
 func (s *UploadService) ReadPrivateIdentityImage(ctx context.Context, key string) ([]byte, string, error) {
-	if s == nil || s.Client == nil || s.PrivateBucket == "" || !s.PrivateBucketConfirmed {
-		return nil, "", fmt.Errorf("private identity document storage is not configured")
+	if !s.PrivateIdentityStorageConfigured() {
+		return nil, "", ErrPrivateIdentityStorageNotConfigured
 	}
 	if !strings.HasPrefix(key, "identity-verification/") || strings.Contains(key, "..") || strings.Contains(key, "\\") {
 		return nil, "", fmt.Errorf("invalid private identity image key")
@@ -176,9 +183,48 @@ func (s *UploadService) ReadPrivateIdentityImage(ctx context.Context, key string
 	return content, contentType, nil
 }
 
+func (s *UploadService) ReadProfileImage(ctx context.Context, fileURL string) ([]byte, string, error) {
+	canonicalURL, err := s.CanonicalFileURL(fileURL)
+	if err != nil {
+		return nil, "", fmt.Errorf("validate profile image URL: %w", err)
+	}
+	objectKey := strings.TrimPrefix(canonicalURL, strings.TrimRight(s.PublicURL, "/")+"/")
+	readCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	result, err := s.Client.GetObject(readCtx, &s3.GetObjectInput{
+		Bucket: aws.String(s.Bucket),
+		Key:    aws.String(objectKey),
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("read profile image: %w", err)
+	}
+	defer result.Body.Close()
+	if result.ContentLength != nil && *result.ContentLength > maxPrivateIdentityImageBytes {
+		return nil, "", fmt.Errorf("profile image exceeds the 8 MB assessment limit")
+	}
+	content, err := io.ReadAll(io.LimitReader(result.Body, maxPrivateIdentityImageBytes+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("read profile image body: %w", err)
+	}
+	if len(content) == 0 || len(content) > maxPrivateIdentityImageBytes {
+		return nil, "", fmt.Errorf("profile image must be between 1 byte and 8 MB")
+	}
+	config, format, err := image.DecodeConfig(bytes.NewReader(content))
+	if err != nil || (format != "jpeg" && format != "png") ||
+		config.Width < 1 || config.Height < 1 || config.Width > 10000 || config.Height > 10000 ||
+		int64(config.Width)*int64(config.Height) > 60_000_000 {
+		return nil, "", fmt.Errorf("profile image must be a JPEG or PNG with reasonable dimensions")
+	}
+	contentType := "image/jpeg"
+	if format == "png" {
+		contentType = "image/png"
+	}
+	return content, contentType, nil
+}
+
 func (s *UploadService) DeletePrivateIdentityImage(ctx context.Context, key string) error {
-	if s == nil || s.Client == nil || s.PrivateBucket == "" || !s.PrivateBucketConfirmed {
-		return fmt.Errorf("private identity document storage is not configured")
+	if !s.PrivateIdentityStorageConfigured() {
+		return ErrPrivateIdentityStorageNotConfigured
 	}
 	if !strings.HasPrefix(key, "identity-verification/") || strings.Contains(key, "..") || strings.Contains(key, "\\") {
 		return fmt.Errorf("invalid private identity image key")
