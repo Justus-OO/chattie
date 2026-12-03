@@ -187,7 +187,7 @@ func TestCanonicalFileURLRejectsOtherStorageHosts(t *testing.T) {
 	}
 }
 
-func TestSavePrivateIdentityImageUsesDedicatedPrivateBucket(t *testing.T) {
+func TestSavePrivateIdentityImageUsesExistingBucketWithKYCFolder(t *testing.T) {
 	type uploadedObject struct {
 		method string
 		path   string
@@ -209,7 +209,8 @@ func TestSavePrivateIdentityImageUsesDedicatedPrivateBucket(t *testing.T) {
 	})
 	storage := &UploadService{
 		Client:                 client,
-		PrivateBucket:          "kyc-private",
+		Bucket:                 "shared-private",
+		PrivateBucket:          "shared-private",
 		PrivateBucketConfirmed: true,
 	}
 	var imageBytes bytes.Buffer
@@ -244,8 +245,8 @@ func TestSavePrivateIdentityImageUsesDedicatedPrivateBucket(t *testing.T) {
 	}
 	select {
 	case uploaded := <-received:
-		if uploaded.method != http.MethodPut || !strings.HasPrefix(uploaded.path, "/kyc-private/identity-verification/user-id/") {
-			t.Fatalf("identity image was not uploaded to the dedicated private bucket: %+v", uploaded)
+		if uploaded.method != http.MethodPut || !strings.HasPrefix(uploaded.path, "/shared-private/identity-verification/user-id/") {
+			t.Fatalf("identity image was not uploaded under the KYC folder in the existing bucket: %+v", uploaded)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("private S3-compatible endpoint did not receive the identity image")
@@ -304,5 +305,26 @@ func TestSavePrivateIdentityImageFailsClosedWithoutPrivateBucketConfirmation(t *
 	}
 	if storage.PrivateIdentityStorageConfigured() {
 		t.Fatal("storage without a client and explicit private-bucket confirmation must be unavailable")
+	}
+}
+
+func TestNewUploadServiceReusesOnlyConfirmedPrivateB2BucketForKYC(t *testing.T) {
+	t.Setenv("B2_ENDPOINT", "https://s3.example.test")
+	t.Setenv("B2_REGION", "us-east-1")
+	t.Setenv("B2_BUCKET_NAME", "shared-bucket")
+	t.Setenv("B2_KEY_ID", "test-key")
+	t.Setenv("B2_APPLICATION_KEY", "test-secret")
+	t.Setenv("B2_PUBLIC_URL", "https://download.example.test/shared-bucket")
+
+	t.Setenv("B2_BUCKET_PUBLIC", "false")
+	privateStorage := NewUploadService()
+	if privateStorage.PrivateBucket != "shared-bucket" || !privateStorage.PrivateIdentityStorageConfigured() {
+		t.Fatal("expected KYC to reuse the existing bucket when it is explicitly private")
+	}
+
+	t.Setenv("B2_BUCKET_PUBLIC", "true")
+	publicStorage := NewUploadService()
+	if publicStorage.PrivateIdentityStorageConfigured() {
+		t.Fatal("KYC storage must fail closed when the shared bucket is public")
 	}
 }

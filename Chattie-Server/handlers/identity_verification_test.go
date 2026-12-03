@@ -1,7 +1,7 @@
 package handlers
 
 import (
-	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -25,9 +25,19 @@ func TestWriteIdentityVerificationUploadErrorReportsUnavailableStorage(t *testin
 func TestWriteIdentityVerificationUploadErrorKeepsInvalidImagesAsBadRequest(t *testing.T) {
 	response := httptest.NewRecorder()
 
-	writeIdentityVerificationUploadError(response, "user-id", errors.New("invalid image"))
+	writeIdentityVerificationUploadError(response, "user-id", fmt.Errorf("%w: invalid image", services.ErrInvalidIdentityImage))
 
 	if response.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+}
+
+func TestWriteIdentityVerificationUploadErrorDistinguishesStorageFailure(t *testing.T) {
+	response := httptest.NewRecorder()
+
+	writeIdentityVerificationUploadError(response, "user-id", fmt.Errorf("%w: stage=put_object: access denied", services.ErrPrivateIdentityStorageFailure))
+
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusServiceUnavailable)
 	}
 }

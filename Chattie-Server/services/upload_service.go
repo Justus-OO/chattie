@@ -26,7 +26,11 @@ import (
 	_ "image/png"
 )
 
-var ErrPrivateIdentityStorageNotConfigured = errors.New("private identity document storage is not configured")
+var (
+	ErrPrivateIdentityStorageNotConfigured = errors.New("private identity document storage is not configured")
+	ErrInvalidIdentityImage                = errors.New("invalid identity image")
+	ErrPrivateIdentityStorageFailure       = errors.New("private identity storage operation failed")
+)
 
 type UploadService struct {
 	Client                 *s3.Client
@@ -71,8 +75,8 @@ func NewUploadService() *UploadService {
 		Bucket:                 bucket,
 		PublicURL:              strings.TrimRight(publicURL, "/"), // Clean trailing slashes
 		PublicBucket:           publicBucket,
-		PrivateBucket:          strings.TrimSpace(os.Getenv("B2_KYC_BUCKET_NAME")),
-		PrivateBucketConfirmed: strings.EqualFold(strings.TrimSpace(os.Getenv("B2_KYC_BUCKET_PRIVATE")), "true"),
+		PrivateBucket:          bucket,
+		PrivateBucketConfirmed: strings.EqualFold(strings.TrimSpace(os.Getenv("B2_BUCKET_PUBLIC")), "false"),
 	}
 }
 
@@ -83,23 +87,23 @@ func (s *UploadService) SavePrivateIdentityImage(ctx context.Context, file multi
 		return "", ErrPrivateIdentityStorageNotConfigured
 	}
 	if file == nil || header == nil || header.Size <= 0 || header.Size > maxPrivateIdentityImageBytes {
-		return "", fmt.Errorf("identity image must be between 1 byte and 8 MB")
+		return "", fmt.Errorf("%w: file must be between 1 byte and 8 MB", ErrInvalidIdentityImage)
 	}
 	if !strings.HasPrefix(prefix, "identity-verification/") || strings.Contains(prefix, "..") || strings.Contains(prefix, "\\") {
 		return "", fmt.Errorf("invalid identity image storage prefix")
 	}
 	content, err := io.ReadAll(io.LimitReader(file, maxPrivateIdentityImageBytes+1))
 	if err != nil {
-		return "", fmt.Errorf("read identity image: %w", err)
+		return "", fmt.Errorf("%w: read image stream: %v", ErrInvalidIdentityImage, err)
 	}
 	if len(content) == 0 || len(content) > maxPrivateIdentityImageBytes {
-		return "", fmt.Errorf("identity image must be between 1 byte and 8 MB")
+		return "", fmt.Errorf("%w: file must be between 1 byte and 8 MB", ErrInvalidIdentityImage)
 	}
 	config, format, err := image.DecodeConfig(bytes.NewReader(content))
 	if err != nil || (format != "jpeg" && format != "png") ||
 		config.Width < 1 || config.Height < 1 || config.Width > 10000 || config.Height > 10000 ||
 		int64(config.Width)*int64(config.Height) > 60_000_000 {
-		return "", fmt.Errorf("identity image must be a valid JPEG or PNG with reasonable dimensions")
+		return "", fmt.Errorf("%w: expected a valid JPEG or PNG under 8 MB with dimensions no larger than 10000x10000 or 60 megapixels", ErrInvalidIdentityImage)
 	}
 	randomName := make([]byte, 16)
 	if _, err := rand.Read(randomName); err != nil {
@@ -118,7 +122,7 @@ func (s *UploadService) SavePrivateIdentityImage(ctx context.Context, file multi
 		Body:        bytes.NewReader(content),
 		ContentType: aws.String(contentType),
 	}); err != nil {
-		return "", fmt.Errorf("store private identity image: %w", err)
+		return "", fmt.Errorf("%w: stage=put_object: %v", ErrPrivateIdentityStorageFailure, err)
 	}
 	return key, nil
 }

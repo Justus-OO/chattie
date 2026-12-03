@@ -29,11 +29,13 @@ func (h *SettingsHandler) StartIdentityVerification(w http.ResponseWriter, r *ht
 		return
 	}
 	if !h.Storage.PrivateIdentityStorageConfigured() {
+		log.Printf("[KYC] upload failed stage=configuration cause=private bucket is not configured as private")
 		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Private identity document storage is not configured")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 17<<20)
 	if err := r.ParseMultipartForm(1 << 20); err != nil {
+		log.Printf("[KYC] upload failed stage=multipart_parse user=%s cause=%v", userID, err)
 		writeIdentityVerificationError(w, http.StatusBadRequest, "Upload valid identity document images up to 8 MB each")
 		return
 	}
@@ -79,7 +81,7 @@ func (h *SettingsHandler) StartIdentityVerification(w http.ResponseWriter, r *ht
 	prefix := "identity-verification/" + userID
 	frontKey, err := h.Storage.SavePrivateIdentityImage(r.Context(), frontFile, frontHeader, prefix)
 	if err != nil {
-		writeIdentityVerificationUploadError(w, userID, err)
+		writeIdentityVerificationUploadErrorForField(w, userID, "id_front", err)
 		return
 	}
 	backKey, err := h.Storage.SavePrivateIdentityImage(r.Context(), backFile, backHeader, prefix)
@@ -89,7 +91,7 @@ func (h *SettingsHandler) StartIdentityVerification(w http.ResponseWriter, r *ht
 				log.Printf("[KYC] Could not queue incomplete identity image cleanup for user %s: %v (delete error: %v)", userID, queueErr, cleanupErr)
 			}
 		}
-		writeIdentityVerificationUploadError(w, userID, err)
+		writeIdentityVerificationUploadErrorForField(w, userID, "id_back", err)
 		return
 	}
 
@@ -711,12 +713,27 @@ func (h *AdminHandler) ReviewIdentityVerification(w http.ResponseWriter, r *http
 }
 
 func writeIdentityVerificationUploadError(w http.ResponseWriter, userID string, err error) {
-	log.Printf("[KYC] Private identity upload failed for user %s: %v", userID, err)
+	writeIdentityVerificationUploadErrorForField(w, userID, "image", err)
+}
+
+func writeIdentityVerificationUploadErrorForField(w http.ResponseWriter, userID, field string, err error) {
 	if errors.Is(err, services.ErrPrivateIdentityStorageNotConfigured) {
+		log.Printf("[KYC] upload failed stage=configuration field=%s user=%s cause=%v", field, userID, err)
 		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Identity verification is temporarily unavailable. Please try again later.")
 		return
 	}
-	writeIdentityVerificationError(w, http.StatusBadRequest, "Upload a valid JPEG or PNG image up to 8 MB")
+	if errors.Is(err, services.ErrInvalidIdentityImage) {
+		log.Printf("[KYC] upload failed stage=validation field=%s user=%s cause=%v", field, userID, err)
+		writeIdentityVerificationError(w, http.StatusBadRequest, "Upload a valid JPEG or PNG image up to 8 MB with supported dimensions.")
+		return
+	}
+	if errors.Is(err, services.ErrPrivateIdentityStorageFailure) {
+		log.Printf("[KYC] upload failed stage=storage field=%s user=%s cause=%v", field, userID, err)
+		writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Secure image storage is temporarily unavailable. Please try again later.")
+		return
+	}
+	log.Printf("[KYC] upload failed stage=internal field=%s user=%s cause=%v", field, userID, err)
+	writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not process the verification image.")
 }
 
 func writeIdentityVerificationError(w http.ResponseWriter, status int, message string) {
