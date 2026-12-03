@@ -1,13 +1,11 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"log"
 	"time"
 
@@ -110,19 +108,19 @@ func processExportJob(ctx context.Context, repo *repository.Repository, settings
 		"MatchCount": len(dossier.Matches),
 	}
 
-	// Render HTML template
-	tmpl, err := template.ParseFiles("templates/data_export.html")
+	htmlContent, err := renderPDFHTML("dossier.html", pdfTemplateDocument{
+		Title:       "Personal Data Dossier",
+		AccountID:   job.UserID,
+		ExportedAt:  dossier.GeneratedAt,
+		DocumentRef: job.ID,
+		Payload:     data,
+	})
 	if err != nil {
-		return fmt.Errorf("parse template: %w", err)
-	}
-
-	var htmlBuffer bytes.Buffer
-	if err := tmpl.Execute(&htmlBuffer, data); err != nil {
-		return fmt.Errorf("execute template: %w", err)
+		return fmt.Errorf("render data dossier template: %w", err)
 	}
 
 	// Generate PDF
-	pdfBytes, err := services.GeneratePDF(ctx, htmlBuffer.String())
+	pdfBytes, err := services.GeneratePDF(ctx, htmlContent)
 	if err != nil {
 		return fmt.Errorf("generate pdf: %w", err)
 	}
@@ -241,9 +239,10 @@ func processAfterDarkExportJob(ctx context.Context, repo *repository.Repository,
 	}
 	ledgerRows.Close()
 
+	exportedAt := time.Now().Format("January 02, 2006 at 15:04:05 MST")
 	data := map[string]interface{}{
 		"UserID":            job.UserID,
-		"ExportDate":        time.Now().Format("January 02, 2006 at 15:04:05 MST"),
+		"ExportDate":        exportedAt,
 		"Profile":           profile,
 		"ShowExplicit":      explicitContent,
 		"Discoverable":      discoverable,
@@ -254,15 +253,17 @@ func processAfterDarkExportJob(ctx context.Context, repo *repository.Repository,
 		"Ledger":            ledger,
 		"LedgerCount":       len(ledger),
 	}
-	tmpl, err := template.ParseFiles("templates/after_dark_data_export.html")
+	htmlContent, err := renderPDFHTML("after_dark_data_export.html", pdfTemplateDocument{
+		Title:       "After Dark Data Archive",
+		AccountID:   job.UserID,
+		ExportedAt:  exportedAt,
+		DocumentRef: job.ID,
+		Payload:     data,
+	})
 	if err != nil {
-		return fmt.Errorf("parse After Dark archive template: %w", err)
+		return fmt.Errorf("render After Dark archive template: %w", err)
 	}
-	var htmlBuffer bytes.Buffer
-	if err := tmpl.Execute(&htmlBuffer, data); err != nil {
-		return fmt.Errorf("render After Dark archive: %w", err)
-	}
-	pdfBytes, err := services.GeneratePDF(ctx, htmlBuffer.String())
+	pdfBytes, err := services.GeneratePDF(ctx, htmlContent)
 	if err != nil {
 		return fmt.Errorf("generate After Dark archive PDF: %w", err)
 	}

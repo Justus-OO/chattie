@@ -1,0 +1,159 @@
+{{define "content"}}
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">01</span> Account &amp; Profile Identity</h2>
+    <span class="section-count">Verified record</span>
+  </div>
+  <div class="kv-grid">
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Display name</span><span class="kv-value">{{.Payload.Dossier.Profile.DisplayName}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Username</span><span class="kv-value mono">@{{.Payload.Dossier.Profile.Username}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Email</span><span class="kv-value">{{.Payload.Dossier.Profile.Email}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Email verified</span><span class="kv-value">{{if .Payload.Dossier.Profile.EmailVerifiedAt}}{{.Payload.Dossier.Profile.EmailVerifiedAt}}{{else}}Not verified{{end}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Account role / status</span><span class="kv-value">{{.Payload.Dossier.Profile.Role}} / {{.Payload.Dossier.Profile.Status}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Verification</span><span class="kv-value"><span class="pill {{if .Payload.Dossier.Profile.IsVerified}}pill-active{{else}}pill-neutral{{end}}">{{if .Payload.Dossier.Profile.IsVerified}}Verified{{else}}Unverified{{end}}</span></span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Gender / date of birth</span><span class="kv-value">{{.Payload.Dossier.Profile.Gender}} / {{.Payload.Dossier.Profile.DateOfBirth}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Sign-in provider / created</span><span class="kv-value">{{.Payload.Dossier.Profile.Provider}} / {{.Payload.Dossier.Profile.CreatedAt}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Phone / verified</span><span class="kv-value">{{if .Payload.Dossier.Profile.PhoneNumber}}{{.Payload.Dossier.Profile.PhoneNumber}}{{else}}Not provided{{end}} / {{if .Payload.Dossier.Profile.PhoneVerifiedAt}}{{.Payload.Dossier.Profile.PhoneVerifiedAt}}{{else}}Not verified{{end}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Job / intent / height</span><span class="kv-value">{{if .Payload.Dossier.Profile.JobTitle}}{{.Payload.Dossier.Profile.JobTitle}}{{else}}Not provided{{end}} / {{.Payload.Dossier.Profile.Intent}} / {{if .Payload.Dossier.Profile.HeightCm}}{{.Payload.Dossier.Profile.HeightCm}} cm{{else}}Not provided{{end}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Location</span><span class="kv-value">{{.Payload.Dossier.Profile.City}}, {{.Payload.Dossier.Profile.Country}} ({{.Payload.Dossier.Profile.CountryCode}})</span></div>
+      <div class="kv-cell"><span class="kv-label">Coordinates</span><span class="kv-value mono">{{.Payload.Dossier.Profile.Latitude}}, {{.Payload.Dossier.Profile.Longitude}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Profile bio</span><span class="kv-value">{{if .Payload.Dossier.Profile.Bio}}{{.Payload.Dossier.Profile.Bio}}{{else}}Not provided{{end}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Avatar / cover URL</span><span class="kv-value">{{if .Payload.Dossier.Profile.AvatarURL}}{{.Payload.Dossier.Profile.AvatarURL}}{{else}}Not provided{{end}} / {{if .Payload.Dossier.Profile.CoverURL}}{{.Payload.Dossier.Profile.CoverURL}}{{else}}Not provided{{end}}</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">02</span> Subscription &amp; Billing</h2>
+    <span class="section-count">{{.Payload.Dossier.Subscription.Plan}}</span>
+  </div>
+  <div class="kv-grid">
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Plan</span><span class="kv-value">{{.Payload.Dossier.Subscription.Plan}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Status</span><span class="kv-value">{{.Payload.Dossier.Subscription.Status}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Started</span><span class="kv-value">{{if .Payload.Dossier.Subscription.StartedAt}}{{.Payload.Dossier.Subscription.StartedAt}}{{else}}Not recorded{{end}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Expires / renews</span><span class="kv-value">{{if .Payload.Dossier.Subscription.ExpiresAt}}{{.Payload.Dossier.Subscription.ExpiresAt}}{{else}}Not recorded{{end}}</span></div>
+    </div>
+  </div>
+  <div class="subsection">
+    <h3 class="subsection-title">Transactions ({{len .Payload.Dossier.Transactions}})</h3>
+    {{if .Payload.Dossier.Transactions}}
+    <table class="ledger-table"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Status</th><th>Counterparty</th></tr></thead><tbody>
+      {{range .Payload.Dossier.Transactions}}<tr><td>{{.Date}}</td><td>{{.Type}}</td><td>{{.Amount}}</td><td>{{.Status}}</td><td>{{.Counterparty}}</td></tr>{{end}}
+    </tbody></table>
+    {{else}}<div class="empty-state">No transactions found.</div>{{end}}
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">03</span> Discovery &amp; Privacy Settings</h2>
+    <span class="section-count">Preferences</span>
+  </div>
+  <div class="kv-grid">
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Language</span><span class="kv-value">{{if .Payload.Dossier.Settings.Language}}{{.Payload.Dossier.Settings.Language}}{{else}}System default{{end}} {{if .Payload.Dossier.Settings.LanguageAuto}}(location default){{end}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Global mode / incognito</span><span class="kv-value">{{if .Payload.Dossier.Settings.GlobalMode}}Enabled{{else}}Disabled{{end}} / {{if .Payload.Dossier.Settings.Incognito}}Enabled{{else}}Disabled{{end}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Show me / interested in</span><span class="kv-value">{{.Payload.Dossier.Settings.ShowMe}} / {{.Payload.Dossier.Settings.InterestedIn}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Age range / distance</span><span class="kv-value">{{.Payload.Dossier.Settings.MinAge}}–{{.Payload.Dossier.Settings.MaxAge}} / {{.Payload.Dossier.Settings.MaxDistanceKm}} km</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Read receipts</span><span class="kv-value">{{if .Payload.Dossier.Settings.ReadReceipts}}Enabled{{else}}Disabled{{end}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Notifications: matches / messages / super likes / offers</span><span class="kv-value">{{.Payload.Dossier.Settings.NotifyMatches}} / {{.Payload.Dossier.Settings.NotifyMessages}} / {{.Payload.Dossier.Settings.NotifySuperLikes}} / {{.Payload.Dossier.Settings.NotifyOffers}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Connected services</span><span class="kv-value">Spotify: {{.Payload.Dossier.Settings.SpotifyConnected}} / Instagram: {{.Payload.Dossier.Settings.InstagramConnected}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Profile tags</span><span class="kv-value">{{if .Payload.Dossier.Tags}}{{range $i, $tag := .Payload.Dossier.Tags}}{{if $i}}, {{end}}{{$tag}}{{end}}{{else}}None{{end}}</span></div>
+    </div>
+  </div>
+  <div class="subsection">
+    <h3 class="subsection-title">Discovery interactions ({{len .Payload.Dossier.Interactions}})</h3>
+    {{if .Payload.Dossier.Interactions}}
+    <table class="ledger-table"><thead><tr><th>Action</th><th>Profile</th><th>Date</th><th>Match</th></tr></thead><tbody>
+      {{range .Payload.Dossier.Interactions}}<tr><td>{{.Action}}</td><td>{{.PeerName}}</td><td>{{.CreatedAt}}</td><td>{{.IsMatch}}</td></tr>{{end}}
+    </tbody></table>
+    {{else}}<div class="empty-state">No discovery interactions found.</div>{{end}}
+  </div>
+  <div class="subsection">
+    <h3 class="subsection-title">Profile media ({{len .Payload.Dossier.Media}})</h3>
+    {{if .Payload.Dossier.Media}}
+    <table class="ledger-table"><thead><tr><th>ID</th><th>URL</th><th>Type</th><th>Primary</th><th>Added</th></tr></thead><tbody>
+      {{range .Payload.Dossier.Media}}<tr><td class="mono">{{.ID}}</td><td>{{.URL}}</td><td>{{.MimeType}}</td><td>{{.IsPrimary}}</td><td>{{.CreatedAt}}</td></tr>{{end}}
+    </tbody></table>
+    {{else}}<div class="empty-state">No profile media found.</div>{{end}}
+  </div>
+</section>
+
+<section class="section-table-wrap">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">04</span> Connection Roster</h2>
+    <span class="section-count">{{len .Payload.Dossier.Matches}} matches</span>
+  </div>
+  {{if .Payload.Dossier.Matches}}
+  <table class="ledger-table"><thead><tr><th>Connection ID</th><th>Peer name</th><th>Matched at</th><th>Status</th></tr></thead><tbody>
+    {{range .Payload.Dossier.Matches}}<tr><td class="mono">{{.ID}}</td><td><strong>{{.PeerName}}</strong></td><td>{{.MatchedAt}}</td><td>{{.Status}}</td></tr>{{end}}
+  </tbody></table>
+  {{else}}<div class="empty-state">No matches found on record.</div>{{end}}
+</section>
+
+<section class="section-table-wrap">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">05</span> Communication Logs</h2>
+    <span class="section-count">{{len .Payload.Dossier.Messages}} messages</span>
+  </div>
+  {{if .Payload.Dossier.Messages}}
+  <table class="ledger-table"><thead><tr><th>Timestamp</th><th>Direction</th><th>Recipient / room</th><th>Type</th><th>Content</th><th>Media</th></tr></thead><tbody>
+    {{range .Payload.Dossier.Messages}}<tr><td>{{.SentAt}}</td><td>{{.Direction}}</td><td>{{.Recipient}}</td><td>{{.Type}}</td><td>{{.Content}}</td><td>{{.Media}}</td></tr>{{end}}
+  </tbody></table>
+  {{else}}<div class="empty-state">No message history found on record.</div>{{end}}
+</section>
+
+<section class="section-table-wrap">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">06</span> Safety, Blocks &amp; Sessions</h2>
+    <span class="section-count">{{len .Payload.Dossier.Sessions}} sessions</span>
+  </div>
+  <div class="subsection">
+    <h3 class="subsection-title">Blocks ({{len .Payload.Dossier.Blocks}})</h3>
+    {{if .Payload.Dossier.Blocks}}
+    <table class="ledger-table"><thead><tr><th>Relationship</th><th>Username</th><th>Date</th></tr></thead><tbody>
+      {{range .Payload.Dossier.Blocks}}<tr><td>{{.Direction}}</td><td>{{.Username}}</td><td>{{.CreatedAt}}</td></tr>{{end}}
+    </tbody></table>
+    {{else}}<div class="empty-state">No blocks found.</div>{{end}}
+  </div>
+  <div class="subsection">
+    <h3 class="subsection-title">Account sessions ({{len .Payload.Dossier.Sessions}})</h3>
+    {{if .Payload.Dossier.Sessions}}
+    <table class="ledger-table"><thead><tr><th>Device</th><th>IP address</th><th>Created</th><th>Last active</th><th>State</th></tr></thead><tbody>
+      {{range .Payload.Dossier.Sessions}}<tr><td>{{.Device}}</td><td class="mono">{{.IPAddress}}</td><td>{{.CreatedAt}}</td><td>{{.LastActive}}</td><td>{{.State}}</td></tr>{{end}}
+    </tbody></table>
+    {{else}}<div class="empty-state">No account sessions found.</div>{{end}}
+  </div>
+  <div class="subsection">
+    <h3 class="subsection-title">Safety reports ({{len .Payload.Dossier.Reports}})</h3>
+    {{if .Payload.Dossier.Reports}}
+    <table class="ledger-table"><thead><tr><th>Direction</th><th>Target</th><th>Reason</th><th>Description</th><th>Status</th><th>Date</th></tr></thead><tbody>
+      {{range .Payload.Dossier.Reports}}<tr><td>{{.Direction}}</td><td>{{.Target}}</td><td>{{.Reason}}</td><td>{{.Description}}</td><td>{{.Status}}</td><td>{{.CreatedAt}}</td></tr>{{end}}
+    </tbody></table>
+    {{else}}<div class="empty-state">No safety reports found.</div>{{end}}
+  </div>
+</section>
+{{end}}

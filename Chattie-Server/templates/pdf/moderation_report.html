@@ -1,0 +1,30 @@
+{{define "content"}}
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">01</span> Moderation Summary</h2>
+    <span class="section-count">Platform reports</span>
+  </div>
+  <div class="kv-grid">
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Open reports</span><span class="kv-value">{{.Payload.OpenReports}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Resolved / closed</span><span class="kv-value">{{.Payload.ResolvedReports}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Recent records included</span><span class="kv-value">{{len .Payload.Recent}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Report generated</span><span class="kv-value">{{.Payload.GeneratedAt}}</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="section-table-wrap">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">02</span> Recent Reports</h2>
+    <span class="section-count">Newest first</span>
+  </div>
+  {{if .Payload.Recent}}
+  <table class="ledger-table"><thead><tr><th>Date</th><th>Target</th><th>Reporter</th><th>Status</th><th>Reason</th></tr></thead><tbody>
+    {{range .Payload.Recent}}<tr><td>{{.Date}}</td><td class="mono">{{.Target}}</td><td class="mono">{{.Reporter}}</td><td>{{.Status}}</td><td>{{.Reason}}</td></tr>{{end}}
+  </tbody></table>
+  {{else}}<div class="empty-state">No reports found.</div>{{end}}
+</section>
+{{end}}

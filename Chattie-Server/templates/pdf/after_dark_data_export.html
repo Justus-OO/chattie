@@ -1,0 +1,64 @@
+{{define "content"}}
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">01</span> After Dark Profile</h2>
+    <span class="section-count">Profile record</span>
+  </div>
+  <div class="kv-grid">
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Display name</span><span class="kv-value">{{.Payload.Profile.DisplayName}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Username</span><span class="kv-value">@{{.Payload.Profile.Username}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Status</span><span class="kv-value">{{.Payload.Profile.Status}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Location</span><span class="kv-value">{{.Payload.Profile.Location}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Bio</span><span class="kv-value">{{if .Payload.Profile.Bio}}{{.Payload.Profile.Bio}}{{else}}Not provided{{end}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Website</span><span class="kv-value">{{if .Payload.Profile.Website}}{{.Payload.Profile.Website}}{{else}}Not provided{{end}}</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">02</span> Viewing &amp; Notification Preferences</h2>
+    <span class="section-count">After Dark only</span>
+  </div>
+  <div class="kv-grid">
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Show explicit content</span><span class="kv-value">{{.Payload.ShowExplicit}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Discoverable</span><span class="kv-value">{{.Payload.Discoverable}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Email notification settings</span><span class="kv-value">{{.Payload.NotificationEmail}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Push notification settings</span><span class="kv-value">{{.Payload.NotificationPush}}</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="section-table-wrap">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">03</span> Payments</h2>
+    <span class="section-count">{{.Payload.PaymentCount}} records</span>
+  </div>
+  {{if .Payload.Payments}}
+  <table class="ledger-table"><thead><tr><th>Type</th><th>Amount</th><th>Status</th><th>Reference</th><th>Date</th></tr></thead><tbody>
+    {{range .Payload.Payments}}<tr><td>{{.PaymentType}}</td><td>{{.Currency}} {{printf "%.2f" .Amount}}</td><td>{{.Status}}</td><td class="mono">{{.Reference}}</td><td>{{.CreatedAt}}</td></tr>{{end}}
+  </tbody></table>
+  {{else}}<div class="empty-state">No After Dark payments were found.</div>{{end}}
+</section>
+
+<section class="section-table-wrap">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">04</span> Wallet Ledger</h2>
+    <span class="section-count">{{.Payload.LedgerCount}} entries</span>
+  </div>
+  {{if .Payload.Ledger}}
+  <table class="ledger-table"><thead><tr><th>Type</th><th>Amount</th><th>Description</th><th>Reference</th><th>Date</th></tr></thead><tbody>
+    {{range .Payload.Ledger}}<tr><td>{{.Type}}</td><td>{{printf "%.2f" .Amount}}</td><td>{{.Description}}</td><td class="mono">{{.Reference}}</td><td>{{.CreatedAt}}</td></tr>{{end}}
+  </tbody></table>
+  {{else}}<div class="empty-state">No After Dark wallet activity was found.</div>{{end}}
+</section>
+<p class="empty-state">This archive contains After Dark account data only; Chattie profile, match, and message data are excluded.</p>
+{{end}}

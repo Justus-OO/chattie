@@ -1,0 +1,42 @@
+{{define "content"}}
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">01</span> Financial Summary</h2>
+    <span class="section-count">{{.Payload.Period}}</span>
+  </div>
+  <div class="kv-grid">
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Gross revenue</span><span class="kv-value">{{.Payload.GrossRevenue}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Platform net</span><span class="kv-value">{{.Payload.NetRevenue}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Total payouts</span><span class="kv-value">{{.Payload.TotalPayouts}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Ledger period</span><span class="kv-value">{{.Payload.Period}}</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="section-table-wrap">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">02</span> Transactions</h2>
+    <span class="section-count">{{len .Payload.Transactions}} records</span>
+  </div>
+  {{if .Payload.Transactions}}
+  <table class="ledger-table"><thead><tr><th>ID</th><th>Date</th><th>Type</th><th>Amount</th><th>Status</th></tr></thead><tbody>
+    {{range .Payload.Transactions}}<tr><td class="mono">{{.ID}}</td><td>{{.Date}}</td><td>{{.Type}}</td><td>{{.Amount}}</td><td>{{.Status}}</td></tr>{{end}}
+  </tbody></table>
+  {{else}}<div class="empty-state">No transactions for this period.</div>{{end}}
+</section>
+
+<section class="section-table-wrap">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">03</span> Top Earners</h2>
+    <span class="section-count">{{len .Payload.TopEarners}} creators</span>
+  </div>
+  {{if .Payload.TopEarners}}
+  <table class="ledger-table"><thead><tr><th>Creator</th><th>Gross revenue</th><th>Creator share</th></tr></thead><tbody>
+    {{range .Payload.TopEarners}}<tr><td>{{.Username}}</td><td>{{.Revenue}}</td><td>{{.Cut}}</td></tr>{{end}}
+  </tbody></table>
+  {{else}}<div class="empty-state">No creator earnings for this period.</div>{{end}}
+</section>
+{{end}}

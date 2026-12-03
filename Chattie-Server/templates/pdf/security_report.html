@@ -1,0 +1,30 @@
+{{define "content"}}
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">01</span> Security Metrics</h2>
+    <span class="section-count">Platform telemetry</span>
+  </div>
+  <div class="kv-grid">
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Active bans</span><span class="kv-value">{{.Payload.ActiveBans}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Firewall drops / 24h</span><span class="kv-value">{{.Payload.FirewallDrops}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">High-risk users</span><span class="kv-value">{{.Payload.HighRiskUsers}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Recent incidents</span><span class="kv-value">{{len .Payload.RecentThreats}}</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="section-table-wrap">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">02</span> Recent Threats</h2>
+    <span class="section-count">{{len .Payload.RecentThreats}} incidents</span>
+  </div>
+  {{if .Payload.RecentThreats}}
+  <table class="ledger-table"><thead><tr><th>Timestamp</th><th>IP address</th><th>Severity</th><th>Incident</th></tr></thead><tbody>
+    {{range .Payload.RecentThreats}}<tr><td>{{.Timestamp}}</td><td class="mono">{{.IP}}</td><td>{{.Severity}}</td><td>{{.Detail}}</td></tr>{{end}}
+  </tbody></table>
+  {{else}}<div class="empty-state">No recent incidents.</div>{{end}}
+</section>
+{{end}}

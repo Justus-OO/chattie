@@ -1,0 +1,22 @@
+{{define "content"}}
+<section class="section">
+  <div class="section-header">
+    <h2 class="section-title"><span class="section-num">01</span> Platform Operations</h2>
+    <span class="section-count">Executive overview</span>
+  </div>
+  <div class="kv-grid">
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Total users</span><span class="kv-value">{{.Payload.TotalUsers}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Total creators</span><span class="kv-value">{{.Payload.TotalCreators}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Active users / 24h</span><span class="kv-value">{{.Payload.ActiveUsers24h}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Pending reports</span><span class="kv-value">{{.Payload.PendingReports}}</span></div>
+    </div>
+    <div class="kv-row">
+      <div class="kv-cell"><span class="kv-label">Open rooms</span><span class="kv-value">{{.Payload.OpenRooms}}</span></div>
+      <div class="kv-cell"><span class="kv-label">Paid checkouts / 24h</span><span class="kv-value">{{.Payload.PaidCheckouts24h}}</span></div>
+    </div>
+  </div>
+</section>
+{{end}}

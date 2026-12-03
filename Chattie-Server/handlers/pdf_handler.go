@@ -1,11 +1,9 @@
 package handlers
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"html/template"
 	"log"
 	"net/http"
 	"time"
@@ -18,16 +16,12 @@ import (
 )
 
 type PDFHandler struct {
-	Repo      *repository.Repository
-	Templates *template.Template
+	Repo *repository.Repository
 }
 
 func NewPDFHandler(repo *repository.Repository) *PDFHandler {
-	// Parse all HTML templates once on startup
-	tmpl := template.Must(template.ParseGlob("templates/*.html"))
 	return &PDFHandler{
-		Repo:      repo,
-		Templates: tmpl,
+		Repo: repo,
 	}
 }
 
@@ -202,12 +196,17 @@ func (h *PDFHandler) GenerateUserReport(w http.ResponseWriter, r *http.Request) 
 		ModHistory: modHistory,
 	}
 
-	// FIX: Passed 'r' into renderAndStreamPDF
 	shortID := targetUserID
 	if len(shortID) > 8 {
 		shortID = shortID[:8]
 	}
-	h.renderAndStreamPDF(w, r, "user_audit.html", data, fmt.Sprintf("audit_%s.pdf", shortID))
+	h.renderAndStreamPDF(w, r, "user_audit.html", pdfTemplateDocument{
+		Title:       data.Title,
+		AccountID:   data.User.ID,
+		ExportedAt:  data.GeneratedAt,
+		DocumentRef: shortID,
+		Payload:     data,
+	}, fmt.Sprintf("audit_%s.pdf", shortID))
 }
 
 // GenerateFinancialLedger builds the platform's revenue and payout statements
@@ -263,8 +262,13 @@ func (h *PDFHandler) GenerateFinancialLedger(w http.ResponseWriter, r *http.Requ
 		TopEarners:   topEarners,
 	}
 
-	// FIX: Passed 'r' into renderAndStreamPDF
-	h.renderAndStreamPDF(w, r, "financial_ledger.html", data, "financial_ledger_"+ledger.Period+".pdf")
+	h.renderAndStreamPDF(w, r, "financial_ledger.html", pdfTemplateDocument{
+		Title:       data.Title,
+		AccountID:   "Platform",
+		ExportedAt:  data.GeneratedAt,
+		DocumentRef: "FIN-" + ledger.Period,
+		Payload:     data,
+	}, "financial_ledger_"+ledger.Period+".pdf")
 }
 
 // GenerateSecurityReport builds a telemetry readout of platform defenses
@@ -306,8 +310,13 @@ func (h *PDFHandler) GenerateSecurityReport(w http.ResponseWriter, r *http.Reque
 		RecentThreats: threats,
 	}
 
-	// FIX: Passed 'r' into renderAndStreamPDF
-	h.renderAndStreamPDF(w, r, "security_report.html", data, "security_telemetry.pdf")
+	h.renderAndStreamPDF(w, r, "security_report.html", pdfTemplateDocument{
+		Title:       data.Title,
+		AccountID:   "Platform",
+		ExportedAt:  data.GeneratedAt,
+		DocumentRef: "SEC-" + time.Now().UTC().Format("20060102"),
+		Payload:     data,
+	}, "security_telemetry.pdf")
 }
 
 // GenerateModerationReport summarizes open, resolved, and recent user reports.
@@ -380,7 +389,13 @@ func (h *PDFHandler) GenerateModerationReport(w http.ResponseWriter, r *http.Req
 		ResolvedReports: resolvedReports,
 		Recent:          entries,
 	}
-	h.renderAndStreamPDF(w, r, "moderation_report.html", data, "moderation_report.pdf")
+	h.renderAndStreamPDF(w, r, "moderation_report.html", pdfTemplateDocument{
+		Title:       data.Title,
+		AccountID:   "Platform",
+		ExportedAt:  data.GeneratedAt,
+		DocumentRef: "MOD-" + time.Now().UTC().Format("20060102"),
+		Payload:     data,
+	}, "moderation_report.pdf")
 }
 
 // GeneratePlatformOverview provides a concise executive operational snapshot.
@@ -417,21 +432,26 @@ func (h *PDFHandler) GeneratePlatformOverview(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
-	h.renderAndStreamPDF(w, r, "platform_overview.html", data, "platform_overview.pdf")
+	h.renderAndStreamPDF(w, r, "platform_overview.html", pdfTemplateDocument{
+		Title:       data.Title,
+		AccountID:   "Platform",
+		ExportedAt:  data.GeneratedAt,
+		DocumentRef: "OPS-" + time.Now().UTC().Format("20060102"),
+		Payload:     data,
+	}, "platform_overview.pdf")
 }
 
 // ============================================================================
 // INTERNAL HELPERS
 // ============================================================================
 
-// FIX: Added 'r *http.Request' to the parameter list
-func (h *PDFHandler) renderAndStreamPDF(w http.ResponseWriter, r *http.Request, templateName string, data interface{}, filename string) {
+func (h *PDFHandler) renderAndStreamPDF(w http.ResponseWriter, r *http.Request, templateName string, data pdfTemplateDocument, filename string) {
 	if len(filename) == 0 || len(templateName) == 0 {
 		http.Error(w, localized(r.Context(), "ErrInvalidReportParameters", "Invalid report parameters"), http.StatusBadRequest)
 		return
 	}
-	var htmlBuffer bytes.Buffer
-	if err := h.Templates.ExecuteTemplate(&htmlBuffer, templateName, data); err != nil {
+	htmlContent, err := renderPDFHTML(templateName, data)
+	if err != nil {
 		log.Printf("Template execution error: %v", err)
 		http.Error(w, localizedMessage(
 			r.Context(),
@@ -442,7 +462,7 @@ func (h *PDFHandler) renderAndStreamPDF(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	pdfBytes, err := services.GeneratePDF(r.Context(), htmlBuffer.String())
+	pdfBytes, err := services.GeneratePDF(r.Context(), htmlContent)
 	if err != nil {
 		log.Printf("PDF Generation error: %v", err)
 		status := http.StatusInternalServerError
