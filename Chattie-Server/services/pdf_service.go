@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,8 +42,10 @@ func StartPDFBrowser() error {
 	}
 	stopPDFBrowserLocked()
 
+	startedAt := time.Now()
 	chromePath, err := resolveChromeExecutable()
 	if err != nil {
+		log.Printf("[PDF] Chrome executable resolution failed: %v", err)
 		return err
 	}
 
@@ -68,6 +71,7 @@ func StartPDFBrowser() error {
 	if err != nil {
 		cancelBrowser()
 		cancelAllocator()
+		log.Printf("[PDF] Chrome startup failed elapsed=%s error=%v", time.Since(startedAt), err)
 		return fmt.Errorf("start shared PDF browser: %w; Chrome output: %s", err, chromeOutput.String())
 	}
 
@@ -75,6 +79,8 @@ func StartPDFBrowser() error {
 	pdfBrowser.cancelAllocator = cancelAllocator
 	pdfBrowser.browserContext = browserContext
 	pdfBrowser.cancelBrowser = cancelBrowser
+	log.Printf("[PDF] shared Chrome browser started elapsed=%s", time.Since(startedAt))
+	monitorPDFBrowser(browserContext, startedAt)
 	return nil
 }
 
@@ -111,32 +117,40 @@ func GeneratePDF(htmlContent string) ([]byte, error) {
 	pdfGenerationMu.Lock()
 	defer pdfGenerationMu.Unlock()
 
+	startedAt := time.Now()
 	if err := StartPDFBrowser(); err != nil {
+		log.Printf("[PDF] generation aborted before render elapsed=%s error=%v", time.Since(startedAt), err)
 		return nil, err
 	}
 
-	pdfBuffer, browserContext, err := generatePDFWithBrowser(htmlContent)
+	pdfBuffer, browserContext, err := generatePDFWithBrowser(htmlContent, 1)
 	if err != nil && (errors.Is(err, context.Canceled) || browserContext == nil || browserContext.Err() != nil) {
+		log.Printf("[PDF] render attempt=1 canceled; restarting shared browser browser_context_error=%v error=%v", contextError(browserContext), err)
 		resetPDFBrowser(browserContext)
 		if restartErr := StartPDFBrowser(); restartErr != nil {
+			log.Printf("[PDF] browser recovery failed elapsed=%s error=%v", time.Since(startedAt), restartErr)
 			return nil, fmt.Errorf("restart shared PDF browser after cancellation: %w", restartErr)
 		}
-		pdfBuffer, _, err = generatePDFWithBrowser(htmlContent)
+		pdfBuffer, _, err = generatePDFWithBrowser(htmlContent, 2)
 	}
 	if err != nil {
+		log.Printf("[PDF] generation failed elapsed=%s error=%v", time.Since(startedAt), err)
 		return nil, err
 	}
 	if len(pdfBuffer) == 0 {
+		log.Printf("[PDF] generation produced an empty document elapsed=%s", time.Since(startedAt))
 		return nil, fmt.Errorf("PDF generation resulted in empty buffer")
 	}
+	log.Printf("[PDF] generation completed elapsed=%s pdf_bytes=%d", time.Since(startedAt), len(pdfBuffer))
 	return pdfBuffer, nil
 }
 
-func generatePDFWithBrowser(htmlContent string) ([]byte, context.Context, error) {
+func generatePDFWithBrowser(htmlContent string, attempt int) ([]byte, context.Context, error) {
 	pdfBrowser.Lock()
 	browserContext := pdfBrowser.browserContext
 	pdfBrowser.Unlock()
 	if browserContext == nil || browserContext.Err() != nil {
+		log.Printf("[PDF] render attempt=%d unavailable browser_context_error=%v", attempt, contextError(browserContext))
 		return nil, browserContext, fmt.Errorf("shared PDF browser context is unavailable: %w", context.Canceled)
 	}
 
@@ -151,10 +165,13 @@ func generatePDFWithBrowser(htmlContent string) ([]byte, context.Context, error)
 	encodedHTML := base64.StdEncoding.EncodeToString([]byte(htmlContent))
 	dataURL := fmt.Sprintf("data:text/html;base64,%s", encodedHTML)
 
-	err := chromedp.Run(taskCtx,
-		chromedp.Navigate(dataURL),
-		chromedp.WaitReady("body", chromedp.ByQuery),
-		chromedp.ActionFunc(func(ctx context.Context) error {
+	stages := []struct {
+		name   string
+		action chromedp.Action
+	}{
+		{name: "navigate", action: chromedp.Navigate(dataURL)},
+		{name: "wait_for_body", action: chromedp.WaitReady("body", chromedp.ByQuery)},
+		{name: "print_to_pdf", action: chromedp.ActionFunc(func(ctx context.Context) error {
 			buf, _, err := page.PrintToPDF().
 				WithPrintBackground(true).
 				WithPreferCSSPageSize(true).
@@ -169,13 +186,43 @@ func generatePDFWithBrowser(htmlContent string) ([]byte, context.Context, error)
 			}
 			pdfBuffer = buf
 			return nil
-		}),
-	)
-
-	if err != nil {
-		return nil, browserContext, fmt.Errorf("pdf generation pipeline failed: %w", err)
+		})},
+	}
+	for _, stage := range stages {
+		stageStartedAt := time.Now()
+		err := chromedp.Run(taskCtx, stage.action)
+		if err != nil {
+			log.Printf("[PDF] render attempt=%d stage=%s failed elapsed=%s task_context_error=%v browser_context_error=%v error=%v",
+				attempt, stage.name, time.Since(stageStartedAt), contextError(taskCtx), contextError(browserContext), err)
+			return nil, browserContext, fmt.Errorf("pdf generation pipeline failed at %s: %w", stage.name, err)
+		}
+		log.Printf("[PDF] render attempt=%d stage=%s completed elapsed=%s", attempt, stage.name, time.Since(stageStartedAt))
 	}
 	return pdfBuffer, browserContext, nil
+}
+
+func monitorPDFBrowser(browserContext context.Context, startedAt time.Time) {
+	chrome := chromedp.FromContext(browserContext).Browser
+	if chrome == nil {
+		log.Printf("[PDF] shared Chrome browser started without a browser handle")
+		return
+	}
+	go func() {
+		select {
+		case <-chrome.LostConnection:
+			if browserContext.Err() == nil {
+				log.Printf("[PDF] Chrome DevTools connection lost uptime=%s", time.Since(startedAt))
+			}
+		case <-browserContext.Done():
+		}
+	}()
+}
+
+func contextError(ctx context.Context) error {
+	if ctx == nil {
+		return nil
+	}
+	return ctx.Err()
 }
 
 func resetPDFBrowser(browserContext context.Context) {
