@@ -28,15 +28,15 @@ function CustomToggle({ label, description, checked, onChange, disabled = false 
       aria-checked={checked}
       aria-label={label}
       disabled={disabled}
-      className={`flex w-full items-start justify-between p-4 text-left border-2 transition-colors ${checked ? 'border-emerald-500 bg-emerald-950/40' : 'border-zinc-700 bg-zinc-950'} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:border-zinc-400'}`}
+      className={`flex w-full items-start justify-between p-4 text-left border-2 transition-colors ${checked ? 'border-[color:var(--accent)] bg-[color:var(--accent-soft)]' : 'border-zinc-700 bg-zinc-950'} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:border-zinc-400'}`}
       onClick={() => onChange(!checked)}
     >
       <span className="flex-1 pr-4">
-        <span className={`mb-1 block text-[10px] font-black uppercase tracking-widest ${checked ? 'text-emerald-300' : 'text-zinc-300'}`}>{label}</span>
+        <span className={`mb-1 block text-[10px] font-black uppercase tracking-widest ${checked ? 'text-[color:var(--accent-strong)]' : 'text-zinc-300'}`}>{label}</span>
         {description && <span className="block text-[9px] font-bold uppercase leading-relaxed text-zinc-500">{description}</span>}
       </span>
-      <span className={`relative flex h-7 w-14 shrink-0 items-center justify-between border-2 px-1 transition-all ${checked ? 'border-emerald-400 bg-emerald-500' : 'border-zinc-500 bg-zinc-900'}`}>
-        <span className={`text-[8px] font-black uppercase tracking-wide ${checked ? 'text-emerald-950' : 'text-transparent'}`}>{t('coreUiOn')}</span>
+      <span className={`relative flex h-7 w-14 shrink-0 items-center justify-between border-2 px-1 transition-all ${checked ? 'border-[color:var(--accent)] bg-[color:var(--accent)]' : 'border-zinc-500 bg-zinc-900'}`}>
+        <span className={`text-[8px] font-black uppercase tracking-wide ${checked ? 'text-[color:var(--text-on-accent)]' : 'text-transparent'}`}>{t('coreUiOn')}</span>
         <span className={`text-[8px] font-black uppercase tracking-wide ${checked ? 'text-transparent' : 'text-zinc-200'}`}>{t('coreUiOff')}</span>
         <span className={`absolute left-1 h-4 w-4 border border-black bg-white shadow-sm transition-transform ${checked ? 'translate-x-7' : 'translate-x-0'}`}></span>
       </span>
@@ -878,11 +878,11 @@ export default function AfterDarkSettings() {
               { id: 'subscribers', label: t('adSubscribersOnly') },
               { id: 'none', label: t('adNoOne') },
             ].map(opt => (
-              <label key={opt.id} className={`flex items-center gap-4 p-4 border-2 cursor-pointer transition-colors ${dmControl === opt.id ? 'border-white bg-zinc-950' : 'border-zinc-800 bg-black hover:border-zinc-600'}`}>
-                <div className={`flex h-4 w-4 items-center justify-center border-2 ${dmControl === opt.id ? 'border-white' : 'border-zinc-600'}`}>
-                  {dmControl === opt.id && <div className="h-2 w-2 bg-white" />}
+              <label key={opt.id} className={`flex items-center gap-4 p-4 border-2 cursor-pointer transition-colors ${dmControl === opt.id ? 'border-[color:var(--accent)] bg-[color:var(--accent-soft)]' : 'border-zinc-800 bg-black hover:border-zinc-600'}`}>
+                <div className={`flex h-4 w-4 items-center justify-center border-2 ${dmControl === opt.id ? 'border-[color:var(--accent)]' : 'border-zinc-600'}`}>
+                  {dmControl === opt.id && <div className="h-2 w-2 bg-[color:var(--accent)]" />}
                 </div>
-                <span className={`text-[10px] font-black uppercase tracking-widest ${dmControl === opt.id ? 'text-white' : 'text-zinc-400'}`}>{opt.label}</span>
+                <span className={`text-[10px] font-black uppercase tracking-widest ${dmControl === opt.id ? 'text-[color:var(--accent-strong)]' : 'text-zinc-400'}`}>{opt.label}</span>
                 <input type="radio" name="dmControl" className="hidden" checked={dmControl === opt.id} onChange={() => setDmControl(opt.id)} />
               </label>
             ))}

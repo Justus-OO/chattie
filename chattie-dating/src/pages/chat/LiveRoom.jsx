@@ -1767,7 +1767,7 @@ export default function LiveRoom() {
                           ['is_read_only', 'Moderator-only posting'],
                         ].map(([key, label]) => (
                           <label key={key} className="flex items-center gap-2 border-2 border-zinc-800 bg-zinc-950 p-3">
-                            <input type="checkbox" checked={Boolean(editRoomForm[key])} onChange={e => setEditRoomForm(p => ({...p, [key]: e.target.checked}))} className="accent-yellow-500" />
+                            <input type="checkbox" checked={Boolean(editRoomForm[key])} onChange={e => setEditRoomForm(p => ({...p, [key]: e.target.checked}))} />
                             {label}
                           </label>
                         ))}

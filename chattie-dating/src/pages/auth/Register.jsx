@@ -440,9 +440,9 @@ export default function Register() {
                       {...register('acceptTerms')}
                       type="checkbox" 
                       disabled={isLoading}
-                      className="peer h-5 w-5 shrink-0 appearance-none border-2 border-zinc-500 bg-zinc-950 transition-colors checked:border-emerald-400 checked:bg-emerald-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="peer h-5 w-5 shrink-0 appearance-none border-2 border-zinc-500 bg-zinc-950 transition-colors checked:border-[color:var(--accent)] checked:bg-[color:var(--accent)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
                     />
-                    <Check aria-hidden="true" className="pointer-events-none absolute h-3.5 w-3.5 text-emerald-950 opacity-0 transition-opacity peer-checked:opacity-100" />
+                    <Check aria-hidden="true" className="pointer-events-none absolute h-3.5 w-3.5 text-[color:var(--text-on-accent)] opacity-0 transition-opacity peer-checked:opacity-100" />
                   </div>
                   <span className={`text-[10px] font-bold uppercase tracking-widest leading-relaxed transition-colors mt-0.5 ${errors.acceptTerms ? 'text-red-500' : 'text-zinc-500 group-hover:text-zinc-300'}`}>
                     {t('termsAgreement')} <Link to="/guidelines" className="text-white hover:text-zinc-300 border-b border-white pb-0.5 transition-colors">{t('termsOfService')}</Link> {t('and')} <span className="text-white hover:text-zinc-300 border-b border-white pb-0.5 transition-colors cursor-pointer">{t('privacyPolicy')}</span>.

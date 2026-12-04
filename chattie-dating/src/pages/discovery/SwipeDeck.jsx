@@ -722,7 +722,7 @@ export default function SwipeDeck() {
                     type="checkbox"
                     checked={discoveryFilters.globalMode}
                     onChange={event => setDiscoveryFilters(filters => ({ ...filters, globalMode: event.target.checked }))}
-                    className="mt-0.5 h-4 w-4 accent-white"
+                    className="mt-0.5 h-4 w-4"
                   />
                   <span>
                     <span className="block font-bold uppercase tracking-widest">{t('coreUiGlobalMode')}</span>
@@ -1067,7 +1067,7 @@ export default function SwipeDeck() {
                     name="report_reason" 
                     checked={reportReason === reason}
                     onChange={() => setReportReason(reason)}
-                    className="accent-zinc-500 w-4 h-4" 
+                    className="w-4 h-4"
                   />
                   <span className="text-[10px] font-bold text-white uppercase tracking-widest">{reason}</span>
                 </label>

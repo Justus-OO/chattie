@@ -291,7 +291,7 @@ export default function Login() {
               <label className="flex items-center gap-2 text-[10px] font-bold text-zinc-500 uppercase tracking-widest cursor-pointer hover:text-white transition-colors">
                 <input 
                   type="checkbox" 
-                  className="w-3.5 h-3.5 accent-zinc-500 rounded-none bg-black border-2 border-zinc-800 cursor-pointer disabled:opacity-50" 
+                  className="w-3.5 h-3.5 rounded-none bg-black border-2 border-zinc-800 cursor-pointer disabled:opacity-50"
                   disabled={isLoading} 
                 /> 
                 {t('rememberMe')}

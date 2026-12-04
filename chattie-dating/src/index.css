@@ -2,6 +2,11 @@
 
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
+input[type='checkbox'],
+input[type='radio'] {
+	accent-color: var(--accent);
+}
+
 @media (max-width: 767px) {
 	.fixed.inset-0.items-center,
 	.fixed.inset-0.items-end {

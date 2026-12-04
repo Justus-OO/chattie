@@ -405,8 +405,8 @@ export default function AfterDarkDirectory() {
               <span className="text-[10px] font-black text-zinc-400 group-hover:text-white uppercase tracking-widest transition-colors flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4" /> Verified Only
               </span>
-              <div className={`flex h-5 w-10 items-center border-2 p-0.5 transition-colors ${showVerifiedOnly ? 'justify-end border-white bg-white' : 'justify-start border-zinc-700 bg-black'}`}>
-                <div className="w-3 h-3 bg-black border border-black" />
+              <div className={`flex h-5 w-10 items-center border-2 p-0.5 transition-colors ${showVerifiedOnly ? 'justify-end border-[color:var(--accent)] bg-[color:var(--accent)]' : 'justify-start border-zinc-700 bg-black'}`}>
+                <div className={`h-3 w-3 border border-black ${showVerifiedOnly ? 'bg-[color:var(--text-on-accent)]' : 'bg-black'}`} />
               </div>
               <input type="checkbox" className="hidden" checked={showVerifiedOnly} onChange={() => setShowVerifiedOnly(!showVerifiedOnly)} />
             </label>
@@ -415,8 +415,8 @@ export default function AfterDarkDirectory() {
               <span className="text-[10px] font-black text-zinc-400 group-hover:text-white uppercase tracking-widest transition-colors flex items-center gap-2">
                 <Activity className="w-4 h-4" /> Online Now
               </span>
-              <div className={`flex h-5 w-10 items-center border-2 p-0.5 transition-colors ${showOnlineOnly ? 'justify-end border-white bg-white' : 'justify-start border-zinc-700 bg-black'}`}>
-                <div className="w-3 h-3 bg-black border border-black" />
+              <div className={`flex h-5 w-10 items-center border-2 p-0.5 transition-colors ${showOnlineOnly ? 'justify-end border-[color:var(--accent)] bg-[color:var(--accent)]' : 'justify-start border-zinc-700 bg-black'}`}>
+                <div className={`h-3 w-3 border border-black ${showOnlineOnly ? 'bg-[color:var(--text-on-accent)]' : 'bg-black'}`} />
               </div>
               <input type="checkbox" className="hidden" checked={showOnlineOnly} onChange={() => setShowOnlineOnly(!showOnlineOnly)} />
             </label>

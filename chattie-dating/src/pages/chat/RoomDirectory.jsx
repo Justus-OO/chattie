@@ -739,7 +739,7 @@ export default function RoomDirectory() {
                       {t('voiceGroupDescription')}
                     </p>
                   </div>
-                  <input type="checkbox" id="isVoiceRoom" name="isVoiceRoom" className="w-4 h-4 accent-purple-500" />
+                  <input type="checkbox" id="isVoiceRoom" name="isVoiceRoom" className="w-4 h-4" />
                 </div>
 
                 {/* Private Room Toggle */}
@@ -755,7 +755,7 @@ export default function RoomDirectory() {
                       {canCreatePrivate ? t('privateGroupInviteDescription') : t('premiumGroupRequired')}
                     </p>
                   </div>
-                  <input type="checkbox" id="isPrivate" name="isPrivate" disabled={!canCreatePrivate} className="w-4 h-4 accent-zinc-500" />
+                  <input type="checkbox" id="isPrivate" name="isPrivate" disabled={!canCreatePrivate} className="w-4 h-4" />
                 </div>
 
               </div>

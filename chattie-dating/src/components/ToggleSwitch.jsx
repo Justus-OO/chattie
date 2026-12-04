@@ -12,13 +12,13 @@ export default function ToggleSwitch({ enabled, onChange, label, disabled = fals
       aria-label={label || 'Setting'}
       disabled={disabled}
       onClick={onChange}
-      className={`relative inline-flex h-7 w-14 shrink-0 items-center border-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 disabled:cursor-not-allowed disabled:opacity-50 ${
-        enabled ? 'border-emerald-400 bg-emerald-500' : 'border-zinc-500 bg-zinc-900'
+      className={`relative inline-flex h-7 w-14 shrink-0 items-center border-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 ${
+        enabled ? 'border-[color:var(--accent)] bg-[color:var(--accent)]' : 'border-zinc-500 bg-zinc-900'
       } ${className}`}
     >
       <span
         aria-hidden="true"
-        className={`absolute left-1 text-[8px] font-black uppercase tracking-wide text-emerald-950 transition-opacity ${
+        className={`absolute left-1 text-[8px] font-black uppercase tracking-wide text-[color:var(--text-on-accent)] transition-opacity ${
           enabled ? 'opacity-100' : 'opacity-0'
         }`}
       >

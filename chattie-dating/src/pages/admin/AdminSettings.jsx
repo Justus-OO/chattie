@@ -396,7 +396,7 @@ export default function AdminSettings() {
               disabled={isLoading || isSavingAutoApprove}
               className={`flex shrink-0 items-center justify-center gap-2 border-2 px-4 py-3 text-[9px] font-black uppercase tracking-widest disabled:opacity-50 ${
                 autoApprovePosts
-                  ? 'border-amber-500 bg-amber-500 text-black hover:bg-amber-400'
+                  ? 'border-[color:var(--accent)] bg-[color:var(--accent)] text-[color:var(--text-on-accent)] hover:brightness-110'
                   : 'border-zinc-700 text-zinc-300 hover:border-white hover:text-white'
               }`}
             >

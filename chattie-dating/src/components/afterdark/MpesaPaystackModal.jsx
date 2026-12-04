@@ -588,7 +588,7 @@ export default function CheckoutModal({
                         checked={useWalletBalance}
                         onChange={event => setUseWalletBalance(event.target.checked)}
                         disabled={isLoadingWallet || walletBalance <= 0}
-                        className="mt-0.5 accent-yellow-400"
+                        className="mt-0.5"
                       />
                       <span>
                         {selectedWalletAmountCents > 0

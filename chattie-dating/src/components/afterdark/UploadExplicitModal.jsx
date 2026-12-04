@@ -226,7 +226,7 @@ export default function UploadExplicitModal({ isOpen, onClose, onSuccess }) {
               )}
 
               <label className="flex cursor-pointer items-start gap-3 border-t border-zinc-800 pt-4">
-                <input type="checkbox" checked={isExplicit} onChange={event => setIsExplicit(event.target.checked)} disabled={isSubmitting} className="mt-0.5 h-4 w-4 accent-yellow-300" />
+                <input type="checkbox" checked={isExplicit} onChange={event => setIsExplicit(event.target.checked)} disabled={isSubmitting} className="mt-0.5 h-4 w-4" />
                 <span>
                   <span className="block text-xs font-bold text-white">{t('afterDarkUiMarkAdultContent')}</span>
                   <span className="mt-1 block text-[10px] leading-relaxed text-zinc-500">{t('afterDarkUiContentWarningBeforeOpen')}</span>
@@ -234,7 +234,7 @@ export default function UploadExplicitModal({ isOpen, onClose, onSuccess }) {
               </label>
 
               <label className="flex cursor-pointer items-start gap-3 border-t border-zinc-800 pt-4">
-                <input type="checkbox" checked={rightsConfirmed} onChange={event => setRightsConfirmed(event.target.checked)} disabled={isSubmitting} className="mt-0.5 h-4 w-4 accent-yellow-300" />
+                <input type="checkbox" checked={rightsConfirmed} onChange={event => setRightsConfirmed(event.target.checked)} disabled={isSubmitting} className="mt-0.5 h-4 w-4" />
                 <span className="text-[10px] leading-relaxed text-zinc-400">{t('afterDarkUiRightsAndConsent')}</span>
               </label>
 
