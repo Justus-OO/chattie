@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"chattie-backend/models"
@@ -13,6 +14,8 @@ import (
 type ChatRepository struct {
 	DB *sql.DB
 }
+
+var ErrDirectConversationNotFound = errors.New("direct conversation not found")
 
 func NewChatRepository(db *sql.DB) *ChatRepository {
 	return &ChatRepository{DB: db}
@@ -448,7 +451,23 @@ func (r *ChatRepository) PinDirectMessage(userID, partnerID, messageID string, p
 func (r *ChatRepository) GetInbox(userID string) ([]models.InboxItem, error) {
 	// UPGRADE: Handled cases where a message has an image but no text (shows '📷 Image' in inbox preview)
 	query := `
-        WITH recent_messages AS (
+        WITH visible_messages AS (
+            SELECT *
+            FROM messages
+            WHERE (sender_id = $1 OR recipient_id = $1)
+              AND room_id IS NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM chat_conversation_hides hidden
+                  WHERE hidden.user_id = $1
+                    AND hidden.partner_id = CASE
+                        WHEN messages.sender_id = $1 THEN messages.recipient_id
+                        ELSE messages.sender_id
+                    END
+                    AND messages.created_at <= hidden.hidden_at
+              )
+        ),
+        recent_messages AS (
             SELECT
                 CASE WHEN sender_id = $1 THEN recipient_id ELSE sender_id END AS partner_id,
                 CASE 
@@ -459,14 +478,13 @@ func (r *ChatRepository) GetInbox(userID string) ([]models.InboxItem, error) {
                 status,
                 sender_id,
                 ROW_NUMBER() OVER(PARTITION BY CASE WHEN sender_id = $1 THEN recipient_id ELSE sender_id END ORDER BY created_at DESC) as rn
-            FROM messages
-            WHERE sender_id = $1 OR recipient_id = $1
+            FROM visible_messages
         ),
         unread_counts AS (
             SELECT
                 sender_id AS partner_id,
                 COUNT(*) as unread_count
-            FROM messages
+            FROM visible_messages
             WHERE recipient_id = $1 AND status IN ('sent', 'delivered')
             GROUP BY sender_id
         ),
@@ -474,9 +492,8 @@ func (r *ChatRepository) GetInbox(userID string) ([]models.InboxItem, error) {
             SELECT
                 CASE WHEN sender_id = $1 THEN recipient_id ELSE sender_id END AS partner_id,
                 COUNT(*) AS missed_call_count
-            FROM messages
-            WHERE (sender_id = $1 OR recipient_id = $1)
-              AND message_kind = 'call_event'
+            FROM visible_messages
+            WHERE message_kind = 'call_event'
               AND LOWER(content) LIKE '%call missed%'
             GROUP BY CASE WHEN sender_id = $1 THEN recipient_id ELSE sender_id END
         ),
@@ -544,6 +561,33 @@ func (r *ChatRepository) GetInbox(userID string) ([]models.InboxItem, error) {
 	}
 
 	return inbox, nil
+}
+
+func (r *ChatRepository) HideDirectConversation(ctx context.Context, userID, partnerID string) error {
+	result, err := r.DB.ExecContext(ctx, `
+		INSERT INTO chat_conversation_hides (user_id, partner_id, hidden_at)
+		SELECT $1::uuid, $2::uuid, CURRENT_TIMESTAMP
+		WHERE $1::uuid <> $2::uuid
+		  AND EXISTS (
+			SELECT 1 FROM messages
+			WHERE room_id IS NULL
+			  AND ((sender_id = $1::uuid AND recipient_id = $2::uuid)
+			    OR (sender_id = $2::uuid AND recipient_id = $1::uuid))
+		  )
+		ON CONFLICT (user_id, partner_id)
+		DO UPDATE SET hidden_at = EXCLUDED.hidden_at
+	`, userID, partnerID)
+	if err != nil {
+		return fmt.Errorf("hide direct conversation: %w", err)
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check hidden conversation result: %w", err)
+	}
+	if affected == 0 {
+		return ErrDirectConversationNotFound
+	}
+	return nil
 }
 
 // AutoCreateReport is called when the real-time WebSocket filter catches a violation

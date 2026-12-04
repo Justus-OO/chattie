@@ -264,7 +264,7 @@ func (r *SettingsRepository) RecordProfilePhotoAssessment(
 		UPDATE profile_photo_change_reviews
 		SET status = $3, make_primary = $4, ai_matched = $5, ai_score = $6,
 		    ai_feedback = $7, review_reason = $8,
-		    reviewed_at = CASE WHEN $3 = 'pending' THEN NULL ELSE CURRENT_TIMESTAMP END
+		    reviewed_at = CURRENT_TIMESTAMP
 		WHERE user_id = $1 AND media_id = $2 AND status = 'pending'
 	`, userID, mediaID, decision, makePrimary, matched, score, strings.TrimSpace(feedback), strings.TrimSpace(reason))
 	if err != nil {
@@ -279,8 +279,7 @@ func (r *SettingsRepository) RecordProfilePhotoAssessment(
 			INSERT INTO profile_photo_change_reviews
 				(id, user_id, media_id, status, make_primary, ai_matched, ai_score, ai_feedback,
 				 review_reason, reviewed_at)
-			VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8,
-			        CASE WHEN $3 = 'pending' THEN NULL ELSE CURRENT_TIMESTAMP END)
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
 		`, userID, mediaID, decision, makePrimary, matched, score, strings.TrimSpace(feedback), strings.TrimSpace(reason))
 		if err != nil {
 			return fmt.Errorf("record profile photo assessment: %w", err)

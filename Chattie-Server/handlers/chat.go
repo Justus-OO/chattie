@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -1041,6 +1042,34 @@ func (h *WebSocketHandler) GetInbox(w http.ResponseWriter, r *http.Request) {
 	}
 
 	json.NewEncoder(w).Encode(inbox)
+}
+
+func (h *WebSocketHandler) DeleteConversation(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(middlewares.UserIDKey).(string)
+	if !ok || userID == "" {
+		http.Error(w, localized(r.Context(), "ErrUnauthorized", "Unauthorized"), http.StatusUnauthorized)
+		return
+	}
+	if chatType := r.URL.Query().Get("type"); chatType != "" && chatType != "dm" {
+		http.Error(w, localized(r.Context(), "ErrInvalidConversationType", "Only direct conversations can be deleted from this inbox"), http.StatusBadRequest)
+		return
+	}
+	partnerID := chi.URLParam(r, "target_id")
+	if partnerID == "" || partnerID == userID {
+		http.Error(w, localized(r.Context(), "ErrAConversationPartnerIsRequired", "A conversation partner is required"), http.StatusBadRequest)
+		return
+	}
+	if err := h.Repo.HideDirectConversation(r.Context(), userID, partnerID); err != nil {
+		if errors.Is(err, repository.ErrDirectConversationNotFound) {
+			http.Error(w, localized(r.Context(), "ErrConversationNotFound", "Conversation not found"), http.StatusNotFound)
+			return
+		}
+		log.Printf("[CHAT] Failed to hide direct conversation for user %s: %v", userID, err)
+		http.Error(w, localized(r.Context(), "ErrDeleteConversationFailed", "Could not delete conversation"), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]string{"status": "hidden"})
 }
 
 func (h *WebSocketHandler) GetUserInsights(w http.ResponseWriter, r *http.Request) {

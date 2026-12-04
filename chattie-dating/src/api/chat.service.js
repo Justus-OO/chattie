@@ -304,7 +304,9 @@ export const chatService = {
 
   deleteChat: async (id, type = 'dm') => {
     try {
-      const response = await apiClient.delete(`/chats/${id}?type=${type}`);
+      const response = await apiClient.delete(`/chats/${encodeURIComponent(id)}`, {
+        params: { type }
+      });
       return response.data;
     } catch (error) {
       console.error(`Failed to delete chat ${type} ${id}:`, error);

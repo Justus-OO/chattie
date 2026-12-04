@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
 import { discoveryService } from '../../api/discovery.service';
 import { formatDistance } from '../../utils/formatDistance';
+import VerificationBadge from '../../components/VerificationBadge';
 import './discovery.css';
 import { useI18n } from '../../i18n';
 
@@ -71,7 +72,7 @@ export default function Likes() {
       try {
         // Fetch full profile to get all images, bio, tags, and trigger backend view tracker
         const fullData = await discoveryService.getFullProfile(user.id);
-        setSelectedProfile(fullData);
+        setSelectedProfile({ ...user, ...fullData });
       } catch (err) {
         console.error("Failed to load full profile data", err);
         toast.error(err.message || t('profileLoadFailed'));
@@ -302,8 +303,9 @@ export default function Likes() {
                 {/* Info block */}
                 {isPremium ? (
                   <div className="flex-1 flex flex-col">
-                    <h3 className="text-sm font-bold text-white uppercase tracking-widest truncate mb-1">
+                    <h3 className="mb-1 flex items-center gap-1.5 truncate text-sm font-bold uppercase tracking-widest text-white">
                       {user.display_name}, {user.age}
+                      <VerificationBadge verified={user.is_verified} premium={user.is_premium} className="h-4 w-4" />
                     </h3>
                     <p className="text-[9px] text-zinc-500 uppercase tracking-widest flex items-center gap-1.5 font-bold truncate">
                       <MapPin className="w-3 h-3 text-zinc-400 shrink-0" /> {user.city}{user.distance != null && ` (${formatDistance(user.distance)})`}
@@ -311,7 +313,10 @@ export default function Likes() {
                   </div>
                 ) : (
                   <div className="flex-1 flex flex-col items-center justify-center border-t-2 border-dashed border-zinc-800 pt-2">
-                    <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">{t('hiddenIdentity')}</p>
+                    <div className="flex items-center gap-2">
+                      <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">{t('hiddenIdentity')}</p>
+                      <VerificationBadge verified={user.is_verified} premium={user.is_premium} className="h-4 w-4" />
+                    </div>
                   </div>
                 )}
               </button>
@@ -432,6 +437,7 @@ export default function Likes() {
               <div className="mb-6 border-b-2 border-zinc-800 pb-6">
                 <div className="flex items-center gap-3 mb-2">
                   <h2 className="text-3xl md:text-4xl font-bold text-white uppercase tracking-widest">{selectedProfile.display_name}</h2>
+                  <VerificationBadge verified={selectedProfile.is_verified} premium={selectedProfile.is_premium} className="h-6 w-6" />
                   <span className="text-2xl md:text-3xl text-zinc-500 font-light">{selectedProfile.age}</span>
                   {/* Loading Spinner for high-res fetch */}
                   {isLoadingProfile && <Loader2 className="w-5 h-5 animate-spin text-zinc-500 ml-2" />}

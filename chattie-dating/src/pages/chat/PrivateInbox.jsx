@@ -48,7 +48,12 @@ const getUserTier = (subscriptionTier, flagged, t) => {
       bg: 'bg-yellow-400/10'
     };
   }
-  return null;
+  return {
+    label: t('tierUser'),
+    color: 'border-zinc-700',
+    text: 'text-zinc-400',
+    bg: 'bg-zinc-900/50'
+  };
 };
 
 const isVideoMessage = (message) => {
@@ -68,7 +73,7 @@ export default function PrivateInbox() {
   const { setIsInboxConversationOpen } = useOutletContext();
   const { t, formatCurrency } = useI18n();
   const isPremium = usePremiumStatus();
-  const theme = useAppStore((state) => state.userPreferences.theme);
+  const theme = useAppStore((state) => state.userPreferences?.theme || 'dark');
 
   // --- STATE ---
   const [conversations, setConversations] = useState([]);
@@ -1564,7 +1569,8 @@ export default function PrivateInbox() {
       setShowDeleteModal(null);
       toast.success(t('conversationDeletedToast'));
     } catch (err) {
-      toast.error(t('deleteConversationFailedToast'));
+      const responseMessage = err?.response?.data?.error || err?.response?.data;
+      toast.error(typeof responseMessage === 'string' ? responseMessage : t('deleteConversationFailedToast'));
     }
   };
 
@@ -2371,7 +2377,7 @@ export default function PrivateInbox() {
                   </div>
                   <h2 className="text-xl font-black uppercase tracking-wide text-white">{activeChat.name}</h2>
                   <span className={`px-3 py-1 border text-[10px] font-black uppercase tracking-widest mt-3 ${tier.bg} ${tier.text} ${tier.color}`}>
-                    {tier.label} {t('tierUser')}
+                    {tier.label}
                   </span>
                 </div>
                 

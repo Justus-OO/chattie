@@ -67,6 +67,8 @@ func redactSecretAdmirers(profiles []models.DiscoverProfile) {
 			Distance:    9999,
 			Tags:        []string{},
 			Images:      []string{},
+			IsVerified:  profiles[i].IsVerified,
+			IsPremium:   profiles[i].IsPremium,
 		}
 	}
 }

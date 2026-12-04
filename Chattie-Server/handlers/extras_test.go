@@ -19,6 +19,8 @@ func TestRedactSecretAdmirersRemovesIdentityAndProfileData(t *testing.T) {
 		Images:      []string{"https://example.test/photo.jpg"},
 		Intent:      "Dating",
 		IsNew:       true,
+		IsVerified:  true,
+		IsPremium:   true,
 	}}
 
 	redactSecretAdmirers(profiles)
@@ -35,5 +37,8 @@ func TestRedactSecretAdmirersRemovesIdentityAndProfileData(t *testing.T) {
 	}
 	if len(profile.Tags) != 0 || len(profile.Images) != 0 {
 		t.Fatalf("profile media or tags were not redacted: %+v", profile)
+	}
+	if !profile.IsVerified || !profile.IsPremium {
+		t.Fatalf("public authenticity badges were not preserved: %+v", profile)
 	}
 }

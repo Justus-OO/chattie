@@ -635,6 +635,7 @@ func main() {
 		r.Route("/api/chats", func(r chi.Router) {
 			r.Post("/media", chatMediaHandler.UploadChatMedia)
 			r.Get("/inbox", chatHandler.GetInbox)
+			r.Delete("/{target_id}", chatHandler.DeleteConversation)
 			r.Post("/{target_id}/assistant/suggestions", aiChatHandler.GenerateSuggestions)
 			r.Get("/{target_id}/assistant/auto-reply", aiChatHandler.GetAutoReplyPreference)
 			r.Put("/{target_id}/assistant/auto-reply", aiChatHandler.SetAutoReplyPreference)

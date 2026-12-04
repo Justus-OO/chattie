@@ -397,7 +397,17 @@ func (r *Repository) GetSecretAdmirers(ctx context.Context, userID string) ([]mo
                ), '') NOT IN ('pending', 'rejected')
              ORDER BY media.is_primary DESC, media.sort_order ASC, media.created_at ASC
           ), ARRAY[]::TEXT[]),
-          (i.created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days') AS is_new
+          (i.created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days') AS is_new,
+          COALESCE(p.verified, FALSE) AS is_verified,
+          EXISTS (
+              SELECT 1
+              FROM user_subscriptions subscription
+              JOIN subscription_tiers tier ON tier.id = subscription.tier_id
+              WHERE subscription.user_id = u.id
+                AND LOWER(subscription.status) IN ('active', 'trialing')
+                AND (subscription.expires_at IS NULL OR subscription.expires_at > CURRENT_TIMESTAMP)
+                AND LOWER(tier.name) IN ('premium', 'ultra')
+          ) AS is_premium
        FROM interactions i
        JOIN users u ON i.actor_id = u.id
        JOIN user_profiles p ON u.id = p.user_id
@@ -428,7 +438,7 @@ func (r *Repository) GetSecretAdmirers(ctx context.Context, userID string) ([]mo
 	arrayMap := pgtype.NewMap()
 	for rows.Next() {
 		var p models.DiscoverProfile
-		if err := rows.Scan(&p.ID, &p.DisplayName, &p.Bio, &p.Age, &p.City, &p.Distance, &p.MatchPct, arrayMap.SQLScanner(&p.Tags), arrayMap.SQLScanner(&p.Images), &p.IsNew); err != nil {
+		if err := rows.Scan(&p.ID, &p.DisplayName, &p.Bio, &p.Age, &p.City, &p.Distance, &p.MatchPct, arrayMap.SQLScanner(&p.Tags), arrayMap.SQLScanner(&p.Images), &p.IsNew, &p.IsVerified, &p.IsPremium); err != nil {
 			return nil, isPremium, err
 		}
 		profiles = append(profiles, p)
