@@ -14,6 +14,7 @@ import { EmbeddedCheckoutProvider, EmbeddedCheckout } from '@stripe/react-stripe
 // Services
 import { billingService } from '../../api/billing.service';
 import { useI18n } from '../../i18n';
+import { loadPaystackScript } from '../../utils/paystack';
 
 // ============================================================================
 // STATIC UI DATA
@@ -36,21 +37,6 @@ const FAQS = [
 // ============================================================================
 // UTILITIES
 // ============================================================================
-const PAYSTACK_SCRIPT_URL = 'https://js.paystack.co/v2/inline.js';
-const loadPaystackScript = (t) => new Promise((resolve, reject) => {
-  const existing = document.querySelector(`script[src="${PAYSTACK_SCRIPT_URL}"]`);
-  if (window.PaystackPop && existing) {
-    resolve();
-    return;
-  }
-  const script = existing || document.createElement('script');
-  script.src = PAYSTACK_SCRIPT_URL;
-  script.async = true;
-  script.onload = () => resolve();
-  script.onerror = () => reject(new Error(t('coreUiPaystackLoadFailed')));
-  if (!existing) document.body.appendChild(script);
-});
-
 const formatPrice = (amount, currency = 'USD') => new Intl.NumberFormat(undefined, {
   style: 'currency',
   currency,
@@ -173,11 +159,11 @@ export default function PremiumUpgrade() {
       throw new Error(t('coreUiPaystackReferenceMissing'));
     }
     try {
-      await loadPaystackScript(t);
-      if (typeof window.PaystackPop !== 'function' || !data.client_secret) {
+      const PaystackPop = await loadPaystackScript(t('coreUiPaystackLoadFailed'));
+      if (!data.client_secret) {
         throw new Error(t('coreUiPaystackInitializeFailed'));
       }
-      const popup = new window.PaystackPop();
+      const popup = new PaystackPop();
       popup.resumeTransaction(data.client_secret);
     } catch (error) {
       if (data.payment_url) {

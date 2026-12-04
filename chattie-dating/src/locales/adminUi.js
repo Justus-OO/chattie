@@ -857,7 +857,7 @@ const templates = {
   adminUiEarningsServiceInvalidResponse: 'The earnings clearance service returned an invalid response.',
   adminUiLoadCreatorEarningsError: 'Could not load creator earnings.',
   adminUiAdminFinance: 'Admin finance',
-  adminUiCreatorEarningsClearanceDescription: 'Clear eligible settled pay-per-view earnings to the available balance after account, creator profile, and unresolved report checks. Tips remain manual. This does not initiate an external payout.',
+  adminUiCreatorEarningsClearanceDescription: 'Clear eligible settled pay-per-view earnings to the available balance after account, creator profile, and unresolved report checks. Only sources with pending funds appear in the manual-source menu; tips remain manual. This does not initiate an external payout.',
   adminUiNoCreatorEarningsToClear: 'No creator earnings are waiting for clearance.',
   adminUiHeld: 'Held',
   adminUiClearanceHold: 'Clearance hold',
@@ -1168,7 +1168,7 @@ const localizedTemplates = {
 };
 const additionalTranslations = {
   es: {
-    adminUiCreatorEarningsClearanceDescription: 'Libera las ganancias elegibles de pago por visualización ya liquidadas al saldo disponible tras comprobar la cuenta, el perfil del creador y los informes sin resolver. Las propinas se gestionan manualmente. Esto no inicia un pago externo.',
+    adminUiCreatorEarningsClearanceDescription: 'Libera las ganancias elegibles de pago por visualización ya liquidadas al saldo disponible tras comprobar la cuenta, el perfil del creador y los informes sin resolver. En el menú manual solo aparecen fuentes con saldo pendiente; las propinas siguen siendo manuales. Esto no inicia un pago externo.',
     adminUiEarningsServiceInvalidResponse: 'El servicio de liquidación de ganancias devolvió una respuesta no válida.',
     adminUiLoadCreatorEarningsError: 'No se pudieron cargar las ganancias del creador.',
     adminUiAutomatedDefensesDescription: 'Configura reglas de umbral para bloquear o marcar al instante comportamientos maliciosos sin intervención humana.',
@@ -1187,7 +1187,7 @@ const additionalTranslations = {
     adminUiAssetCannotBeApproved: 'El recurso está {status}; no se puede aprobar.',
   },
   fr: {
-    adminUiCreatorEarningsClearanceDescription: 'Libérez les revenus pay-per-view réglés et admissibles vers le solde disponible après vérification du compte, du profil créateur et des signalements non résolus. Les pourboires restent manuels. Aucun paiement externe n’est déclenché.',
+    adminUiCreatorEarningsClearanceDescription: 'Libérez les revenus pay-per-view réglés et admissibles vers le solde disponible après vérification du compte, du profil créateur et des signalements non résolus. Le menu manuel ne liste que les sources avec un solde en attente; les pourboires restent manuels. Aucun paiement externe n’est déclenché.',
     adminUiEarningsServiceInvalidResponse: 'Le service de libération des revenus a renvoyé une réponse invalide.',
     adminUiLoadCreatorEarningsError: 'Impossible de charger les revenus du créateur.',
     adminUiAutomatedDefensesDescription: 'Configurez des seuils pour bloquer ou signaler immédiatement les comportements malveillants sans intervention humaine.',
@@ -1206,7 +1206,7 @@ const additionalTranslations = {
     adminUiAssetCannotBeApproved: 'Le fichier est {status} ; il ne peut pas être approuvé.',
   },
   de: {
-    adminUiCreatorEarningsClearanceDescription: 'Gib freigegebene, abgerechnete Pay-per-View-Einnahmen nach Prüfung von Konto, Creator-Profil und ungelösten Meldungen für das verfügbare Guthaben frei. Trinkgelder bleiben manuell. Es wird keine externe Auszahlung ausgelöst.',
+    adminUiCreatorEarningsClearanceDescription: 'Gib freigegebene, abgerechnete Pay-per-View-Einnahmen nach Prüfung von Konto, Creator-Profil und ungelösten Meldungen für das verfügbare Guthaben frei. Im manuellen Menü erscheinen nur Quellen mit ausstehendem Guthaben; Trinkgelder bleiben manuell. Es wird keine externe Auszahlung ausgelöst.',
     adminUiEarningsServiceInvalidResponse: 'Der Dienst zur Freigabe von Einnahmen hat eine ungültige Antwort zurückgegeben.',
     adminUiLoadCreatorEarningsError: 'Creator-Einnahmen konnten nicht geladen werden.',
     adminUiAutomatedDefensesDescription: 'Konfiguriere Schwellenwertregeln, um schädliches Verhalten ohne menschliches Eingreifen sofort zu blockieren oder zu markieren.',
@@ -1225,7 +1225,7 @@ const additionalTranslations = {
     adminUiAssetCannotBeApproved: 'Das Asset hat den Status {status} und kann nicht genehmigt werden.',
   },
   pt: {
-    adminUiCreatorEarningsClearanceDescription: 'Libere ganhos de pay-per-view liquidados e elegíveis para o saldo disponível após verificar a conta, o perfil do criador e denúncias não resolvidas. Gorjetas continuam manuais. Isso não inicia um pagamento externo.',
+    adminUiCreatorEarningsClearanceDescription: 'Libere ganhos de pay-per-view liquidados e elegíveis para o saldo disponível após verificar a conta, o perfil do criador e denúncias não resolvidas. O menu manual mostra apenas fontes com saldo pendente; gorjetas continuam manuais. Isso não inicia um pagamento externo.',
     adminUiEarningsServiceInvalidResponse: 'O serviço de liberação de ganhos retornou uma resposta inválida.',
     adminUiLoadCreatorEarningsError: 'Não foi possível carregar os ganhos do criador.',
     adminUiAutomatedDefensesDescription: 'Configure regras de limite para bloquear ou sinalizar comportamentos maliciosos instantaneamente, sem intervenção humana.',
@@ -1244,7 +1244,7 @@ const additionalTranslations = {
     adminUiAssetCannotBeApproved: 'O ativo está {status}; não pode ser aprovado.',
   },
   ja: {
-    adminUiCreatorEarningsClearanceDescription: 'アカウント、クリエイタープロフィール、未解決の報告を確認後、条件を満たして精算済みのPPV収益を利用可能残高に移します。チップは手動で処理します。外部への支払いは開始されません。',
+    adminUiCreatorEarningsClearanceDescription: 'アカウント、クリエイタープロフィール、未解決の報告を確認後、条件を満たして精算済みのPPV収益を利用可能残高に移します。手動メニューには保留残高がある収益源のみ表示され、チップは手動で処理します。外部への支払いは開始されません。',
     adminUiEarningsServiceInvalidResponse: '収益精算サービスから無効な応答が返されました。',
     adminUiLoadCreatorEarningsError: 'クリエイターの収益を読み込めませんでした。',
     adminUiAutomatedDefensesDescription: '人の介入なしで不正な行動をすぐにブロックまたは警告するしきい値ルールを設定します。',
@@ -1263,7 +1263,7 @@ const additionalTranslations = {
     adminUiAssetCannotBeApproved: 'アセットは{status}のため承認できません。',
   },
   sw: {
-    adminUiCreatorEarningsClearanceDescription: 'Hamisha mapato ya PPV yaliyolipwa na yanayostahiki kwenye salio linalopatikana baada ya kukagua akaunti, wasifu wa mtayarishi na ripoti ambazo hazijatatuliwa. Bakshishi hushughulikiwa kwa mikono. Hii haianzishi malipo ya nje.',
+    adminUiCreatorEarningsClearanceDescription: 'Hamisha mapato ya PPV yaliyolipwa na yanayostahiki kwenye salio linalopatikana baada ya kukagua akaunti, wasifu wa mtayarishi na ripoti ambazo hazijatatuliwa. Menyu ya mkono huonyesha vyanzo vyenye salio linalosubiri pekee; bakshishi hushughulikiwa kwa mkono. Hii haianzishi malipo ya nje.',
     adminUiEarningsServiceInvalidResponse: 'Huduma ya kuidhinisha mapato ilirejesha jibu lisilo sahihi.',
     adminUiLoadCreatorEarningsError: 'Imeshindwa kupakia mapato ya mtayarishi.',
     adminUiAutomatedDefensesDescription: 'Sanidi sheria za viwango ili kuzuia au kuweka alama kwa tabia hatari mara moja bila uingiliaji wa binadamu.',
@@ -1282,7 +1282,7 @@ const additionalTranslations = {
     adminUiAssetCannotBeApproved: 'Kipengee kiko {status}; hakiwezi kuidhinishwa.',
   },
   hi: {
-    adminUiCreatorEarningsClearanceDescription: 'खाते, क्रिएटर प्रोफ़ाइल और अनसुलझी रिपोर्ट जाँचने के बाद पात्र और निपटाए गए PPV आय को उपलब्ध शेष राशि में जारी करें। टिप्स मैन्युअल रहेंगी। इससे बाहरी भुगतान शुरू नहीं होता।',
+    adminUiCreatorEarningsClearanceDescription: 'खाते, क्रिएटर प्रोफ़ाइल और अनसुलझी रिपोर्ट जाँचने के बाद पात्र और निपटाए गए PPV आय को उपलब्ध शेष राशि में जारी करें। मैन्युअल सूची में केवल लंबित शेष वाली आय-स्रोत दिखते हैं; टिप्स मैन्युअल रहेंगी। इससे बाहरी भुगतान शुरू नहीं होता।',
     adminUiEarningsServiceInvalidResponse: 'आय निपटान सेवा ने अमान्य प्रतिक्रिया दी।',
     adminUiLoadCreatorEarningsError: 'क्रिएटर की आय लोड नहीं हो सकी।',
     adminUiAutomatedDefensesDescription: 'मानवीय हस्तक्षेप के बिना हानिकारक व्यवहार को तुरंत रोकने या फ़्लैग करने के लिए सीमा नियम कॉन्फ़िगर करें।',
@@ -1301,7 +1301,7 @@ const additionalTranslations = {
     adminUiAssetCannotBeApproved: 'संपत्ति {status} है; इसे मंज़ूर नहीं किया जा सकता।',
   },
   'zh-CN': {
-    adminUiCreatorEarningsClearanceDescription: '检查账户、创作者资料和未解决的举报后，将符合条件且已结算的按次付费收入转入可用余额。小费仍需手动处理。此操作不会发起外部付款。',
+    adminUiCreatorEarningsClearanceDescription: '检查账户、创作者资料和未解决的举报后，将符合条件且已结算的按次付费收入转入可用余额。手动来源菜单仅显示有待处理余额的收入来源；小费仍需手动处理。此操作不会发起外部付款。',
     adminUiEarningsServiceInvalidResponse: '收入结算服务返回了无效响应。',
     adminUiLoadCreatorEarningsError: '无法加载创作者收入。',
     adminUiAutomatedDefensesDescription: '配置阈值规则，无需人工干预即可立即拦截或标记恶意行为。',

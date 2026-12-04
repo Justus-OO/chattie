@@ -12,22 +12,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { loadStripe } from '@stripe/stripe-js';
 import { EmbeddedCheckoutProvider, EmbeddedCheckout } from '@stripe/react-stripe-js';
 import { useI18n } from '../../i18n';
-
-const PAYSTACK_SCRIPT_URL = 'https://js.paystack.co/v2/inline.js';
-
-const loadPaystackScript = () => new Promise((resolve, reject) => {
-  const script = document.querySelector(`script[src="${PAYSTACK_SCRIPT_URL}"]`);
-  if (window.PaystackPop && script) {
-    resolve();
-    return;
-  }
-  const paystackScript = script || document.createElement('script');
-  paystackScript.src = PAYSTACK_SCRIPT_URL;
-  paystackScript.async = true;
-  paystackScript.onload = () => resolve();
-  paystackScript.onerror = () => reject(new Error('afterDarkUiPaystackCheckoutCouldNotLoad'));
-  if (!script) document.body.appendChild(paystackScript);
-});
+import { loadPaystackScript } from '../../utils/paystack';
 
 export default function CheckoutModal({
   isOpen,
@@ -273,12 +258,18 @@ export default function CheckoutModal({
     setCountdown(actualProvider === 'stripe' ? 2100 : 180);
 
     if (actualProvider === 'paystack') {
-      await loadPaystackScript();
-      if (typeof window.PaystackPop !== 'function' || !checkout.client_secret) {
-        throw new Error(t('afterDarkUiPaystackCheckoutInitFailed'));
+      try {
+        const PaystackPop = await loadPaystackScript(t('afterDarkUiPaystackCheckoutCouldNotLoad'));
+        if (!checkout.client_secret) throw new Error(t('afterDarkUiPaystackCheckoutInitFailed'));
+        const popup = new PaystackPop();
+        popup.resumeTransaction(checkout.client_secret);
+      } catch (error) {
+        if (checkout.payment_url) {
+          window.location.assign(checkout.payment_url);
+          return;
+        }
+        throw error;
       }
-      const popup = new window.PaystackPop();
-      popup.resumeTransaction(checkout.client_secret);
     } else if (actualProvider === 'stripe') {
       if (!checkout.client_secret || !checkout.public_key) {
         throw new Error(t('afterDarkUiStripeCheckoutInitFailed'));

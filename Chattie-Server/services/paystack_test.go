@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -51,5 +52,41 @@ func TestPaystackVerificationDistinguishesTerminalFailures(t *testing.T) {
 					verification.Paid, verification.Failed, test.paid, test.failed)
 			}
 		})
+	}
+}
+
+func TestCreateADCheckoutReturnsHostedURLAndCallbackURL(t *testing.T) {
+	var requestPayload map[string]interface{}
+	gateway := &PaystackGateway{
+		SecretKey: "test-secret",
+		PublicKey: "test-public",
+		HTTPClient: &http.Client{
+			Transport: paystackRoundTripper(func(request *http.Request) (*http.Response, error) {
+				if request.Method != http.MethodPost || request.URL.String() != "https://api.paystack.co/transaction/initialize" {
+					t.Fatalf("unexpected Paystack request: %s %s", request.Method, request.URL)
+				}
+				if err := json.NewDecoder(request.Body).Decode(&requestPayload); err != nil {
+					t.Fatalf("decode Paystack request: %v", err)
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     make(http.Header),
+					Body: io.NopCloser(strings.NewReader(
+						`{"status":true,"message":"ok","data":{"authorization_url":"https://checkout.paystack.com/test","access_code":"access-code","reference":"intent-1"}}`,
+					)),
+				}, nil
+			}),
+		},
+	}
+
+	checkout, err := gateway.CreateADCheckout(context.Background(), "user@example.test", "user-1", "intent-1", 2500, "deposit", "https://chattie.example/afterdark/feed?ad_payment_intent=intent-1")
+	if err != nil {
+		t.Fatalf("CreateADCheckout() error = %v", err)
+	}
+	if checkout.PaymentURL != "https://checkout.paystack.com/test" {
+		t.Fatalf("PaymentURL = %q, want hosted checkout URL", checkout.PaymentURL)
+	}
+	if requestPayload["callback_url"] != "https://chattie.example/afterdark/feed?ad_payment_intent=intent-1" {
+		t.Fatalf("callback_url = %v", requestPayload["callback_url"])
 	}
 }

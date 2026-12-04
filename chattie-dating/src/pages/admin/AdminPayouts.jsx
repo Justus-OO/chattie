@@ -101,15 +101,15 @@ export default function AdminPayouts() {
   };
 
   return (
-    <main className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto bg-black p-2 font-mono text-zinc-300 sm:p-3 lg:p-4">
+    <main className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto bg-[var(--app-bg)] p-2 font-mono text-[var(--text-primary)] sm:p-3 lg:p-4">
       <div className="w-full space-y-4">
-        <header className="flex flex-col justify-between gap-4 border-b-2 border-zinc-800 pb-5 sm:flex-row sm:items-end">
+        <header className="flex flex-col justify-between gap-4 border-b-2 border-[var(--border-strong)] pb-5 sm:flex-row sm:items-end">
           <div>
-            <p className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-zinc-500">
+            <p className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)]">
               <ShieldCheck className="h-4 w-4" /> {t('adminUiAdminFinance')}
             </p>
-            <h1 className="text-xl font-black uppercase tracking-widest text-white">{t('adminUiCreatorEarningsClearance')}</h1>
-            <p className="mt-2 max-w-2xl text-[10px] font-bold uppercase leading-relaxed tracking-widest text-zinc-500">
+            <h1 className="text-xl font-black uppercase tracking-widest text-[var(--text-primary)]">{t('adminUiCreatorEarningsClearance')}</h1>
+            <p className="mt-2 max-w-2xl text-[10px] font-bold uppercase leading-relaxed tracking-widest text-[var(--text-muted)]">
               {t('adminUiCreatorEarningsClearanceDescription')}
             </p>
           </div>
@@ -117,73 +117,73 @@ export default function AdminPayouts() {
             type="button"
             onClick={() => loadClearanceQueue().catch(error => toast.error(error?.response?.data?.error || t('adminUiRefreshClearanceQueueError')))}
             disabled={isLoading}
-            className="flex items-center justify-center gap-2 border-2 border-zinc-700 px-4 py-3 text-[9px] font-black uppercase tracking-widest text-white hover:border-white disabled:opacity-50"
+            className="flex items-center justify-center gap-2 border-2 border-[var(--border-strong)] px-4 py-3 text-[9px] font-black uppercase tracking-widest text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-50"
           >
             <RefreshCcw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} /> {t('adminUiRefresh')}
           </button>
         </header>
 
-        {loadError && <p role="alert" className="border-2 border-red-900 p-4 text-xs text-red-400">{loadError}</p>}
+        {loadError && <p role="alert" className="border-2 border-[var(--danger)] bg-[var(--danger-50)] p-4 text-xs text-[var(--danger-strong)]">{loadError}</p>}
 
         {isLoading ? (
-          <div className="border-2 border-zinc-800 p-6"><ChattieLoader size={56} label={t('adminUiLoadingCreatorEarnings')} /></div>
+          <div className="border-2 border-[var(--border-strong)] bg-[var(--surface)] p-6"><ChattieLoader size={56} label={t('adminUiLoadingCreatorEarnings')} /></div>
         ) : creators.length === 0 ? (
-          <p className="border-2 border-dashed border-zinc-800 p-8 text-center text-[10px] font-black uppercase tracking-widest text-zinc-500">
+          <p className="border-2 border-dashed border-[var(--border-strong)] p-8 text-center text-[10px] font-black uppercase tracking-widest text-[var(--text-muted)]">
             {t('adminUiNoCreatorEarningsToClear')}
           </p>
         ) : (
           <div className="space-y-4">
             {creators.map(creator => (
-              <section key={creator.user_id} className="space-y-4 border-2 border-zinc-800 bg-zinc-950 p-4 sm:p-6">
-                <div className="flex flex-col justify-between gap-2 border-b-2 border-zinc-800 pb-4 sm:flex-row sm:items-center">
+              <section key={creator.user_id} className="space-y-4 border-2 border-[var(--border-strong)] bg-[var(--surface)] p-4 sm:p-6">
+                <div className="flex flex-col justify-between gap-2 border-b-2 border-[var(--border-strong)] pb-4 sm:flex-row sm:items-center">
                   <div>
-                    <h2 className="text-xs font-black uppercase tracking-widest text-white">{creator.creator_name}</h2>
-                    <p className="mt-1 break-all text-[9px] font-bold text-zinc-600">{creator.user_id}</p>
+                    <h2 className="text-xs font-black uppercase tracking-widest text-[var(--text-primary)]">{creator.creator_name}</h2>
+                    <p className="mt-1 break-all text-[9px] font-bold text-[var(--text-muted)]">{creator.user_id}</p>
                   </div>
-                  <p className="text-sm font-black uppercase tracking-widest text-white">
+                  <p className="text-sm font-black uppercase tracking-widest text-[var(--text-primary)]">
                     {t('adminUiHeld')}: {formatKes(creator.pending_cents)}
                   </p>
                 </div>
                 {creator.hold_reason && (
-                    <p role="status" className="border border-amber-900 bg-amber-950/20 p-3 text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                    <p role="status" className="border border-[var(--warning)] bg-[var(--warning-50)] p-3 text-[10px] font-bold uppercase tracking-widest text-[var(--warning-strong)]">
                       {t('adminUiClearanceHold')}: {creator.hold_reason}
                     </p>
                 )}
-                <div className="flex flex-col justify-between gap-3 border border-zinc-800 bg-black p-3 sm:flex-row sm:items-center">
+                <div className="flex flex-col justify-between gap-3 border border-[var(--border-strong)] bg-[var(--surface-alt)] p-3 sm:flex-row sm:items-center">
                     <div>
-                      <p className="text-[9px] font-black uppercase tracking-widest text-zinc-500">{t('adminUiEligibleSettledPpv')}</p>
-                      <p className="mt-1 text-sm font-black text-green-300">{formatKes(creator.eligible_ppv_cents)}</p>
+                      <p className="text-[9px] font-black uppercase tracking-widest text-[var(--text-muted)]">{t('adminUiEligibleSettledPpv')}</p>
+                      <p className="mt-1 text-sm font-black text-[var(--success)]">{formatKes(creator.eligible_ppv_cents)}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => autoClearPPV(creator)}
                       disabled={processingId === creator.user_id || Number(creator.eligible_ppv_cents || 0) <= 0 || Boolean(creator.hold_reason)}
-                      className="border-2 border-green-800 px-4 py-3 text-[9px] font-black uppercase tracking-widest text-green-200 hover:border-green-400 disabled:opacity-40"
+                      className="border-2 border-[var(--success)] px-4 py-3 text-[9px] font-black uppercase tracking-widest text-[var(--success)] hover:bg-[var(--success-50)] disabled:opacity-40"
                     >
                       {processingId === creator.user_id ? t('adminUiProcessing') : t('adminUiAutoClearPpv')}
                     </button>
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {Object.entries(creator.pending_by_source || {}).filter(([, amount]) => Number(amount) > 0).map(([source, amount]) => (
-                      <p key={source} className="border border-zinc-800 p-3 text-[9px] font-bold uppercase tracking-widest text-zinc-500">
+                      <p key={source} className="border border-[var(--border-strong)] p-3 text-[9px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
                         {source.replaceAll('_', ' ')} · {formatKes(amount)}
                       </p>
                     ))}
                 </div>
                 <div className="grid gap-4 md:grid-cols-[1fr_2fr_auto]">
-                    <label className="text-[9px] font-black uppercase tracking-widest text-zinc-500">
+                    <label className="text-[9px] font-black uppercase tracking-widest text-[var(--text-secondary)]">
                       {t('adminUiManualSource')}
                       <select
                         value={getManualSource(creator)}
                         onChange={event => setSources(current => ({ ...current, [creator.user_id]: event.target.value }))}
-                        className="mt-2 w-full border-2 border-zinc-800 bg-black p-3 text-xs text-white"
+                        className="mt-2 w-full border-2 border-[var(--border-strong)] bg-[var(--surface-strong)] p-3 text-xs text-[var(--text-primary)]"
                       >
                         {Object.entries(creator.pending_by_source || {})
                           .filter(([source, amount]) => source !== 'ppv' && Number(amount) > 0)
                           .map(([source]) => <option key={source} value={source}>{source.replaceAll('_', ' ')}</option>)}
                       </select>
                     </label>
-                  <label className="text-[9px] font-black uppercase tracking-widest text-zinc-500">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-[var(--text-secondary)]">
                     {t('adminUiAmountKes')}
                     <input
                       type="number"
@@ -192,10 +192,10 @@ export default function AdminPayouts() {
                       step="0.01"
                       value={amounts[creator.user_id] || ''}
                       onChange={event => setAmounts(current => ({ ...current, [creator.user_id]: event.target.value }))}
-                      className="mt-2 w-full border-2 border-zinc-800 bg-black p-3 text-xs text-white outline-none focus:border-white"
+                      className="mt-2 w-full border-2 border-[var(--border-strong)] bg-[var(--surface-strong)] p-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                     />
                   </label>
-                  <label className="text-[9px] font-black uppercase tracking-widest text-zinc-500">
+                  <label className="text-[9px] font-black uppercase tracking-widest text-[var(--text-secondary)]">
                     {t('adminUiAuditReason')}
                     <input
                       type="text"
@@ -203,14 +203,14 @@ export default function AdminPayouts() {
                       value={reasons[creator.user_id] || ''}
                       onChange={event => setReasons(current => ({ ...current, [creator.user_id]: event.target.value }))}
                       placeholder={t('adminUiClearanceReasonRequired')}
-                      className="mt-2 w-full border-2 border-zinc-800 bg-black p-3 text-xs text-white outline-none focus:border-white"
+                      className="mt-2 w-full border-2 border-[var(--border-strong)] bg-[var(--surface-strong)] p-3 text-xs text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                     />
                   </label>
                   <button
                     type="button"
                     onClick={() => clearEarnings(creator)}
                     disabled={processingId === creator.user_id || Boolean(creator.hold_reason) || Object.entries(creator.pending_by_source || {}).every(([source, amount]) => source === 'ppv' || Number(amount) <= 0)}
-                    className="self-end border-2 border-white bg-white px-4 py-3 text-[9px] font-black uppercase tracking-widest text-black hover:bg-zinc-200 disabled:opacity-50"
+                    className="self-end border-2 border-[var(--accent)] bg-[var(--accent)] px-4 py-3 text-[9px] font-black uppercase tracking-widest text-[var(--text-on-accent)] hover:brightness-110 disabled:opacity-50"
                   >
                     {processingId === creator.user_id ? t('adminUiClearing') : t('adminUiClearEarnings')}
                   </button>

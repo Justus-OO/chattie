@@ -247,6 +247,7 @@ func (h *AuthHandler) GoogleSignIn(w http.ResponseWriter, r *http.Request) {
 
 	payload, err := idtoken.Validate(r.Context(), req.IDToken, clientID)
 	if err != nil {
+		log.Printf("[AUTH] Google ID token validation failed: %v", err)
 		http.Error(w, localized(r.Context(), "ErrInvalidGoogleToken", "Invalid Google token"), http.StatusUnauthorized)
 		return
 	}
@@ -255,6 +256,8 @@ func (h *AuthHandler) GoogleSignIn(w http.ResponseWriter, r *http.Request) {
 	email = strings.TrimSpace(strings.ToLower(email))
 	emailVerified, verifiedClaimPresent := payload.Claims["email_verified"].(bool)
 	if !ok || !isValidEmail(email) || !verifiedClaimPresent || !emailVerified {
+		log.Printf("[AUTH] Google ID token claims rejected: email_claim=%t email_valid=%t email_verified_claim=%t email_verified=%t",
+			ok, ok && isValidEmail(email), verifiedClaimPresent, emailVerified)
 		http.Error(w, localized(r.Context(), "ErrInvalidGoogleToken", "Google must confirm a valid email address"), http.StatusUnauthorized)
 		return
 	}

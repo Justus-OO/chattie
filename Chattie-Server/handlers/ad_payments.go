@@ -379,7 +379,7 @@ func (h *ADPaymentsHandler) startStripe(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
-func afterDarkStripeReturnURL(intentID string) (string, error) {
+func afterDarkPaymentReturnURL(intentID, sessionID string) (string, error) {
 	base := strings.TrimSpace(os.Getenv("AFTERDARK_RETURN_URL"))
 	parsed, err := url.Parse(base)
 	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
@@ -387,9 +387,19 @@ func afterDarkStripeReturnURL(intentID string) (string, error) {
 	}
 	query := parsed.Query()
 	query.Set("ad_payment_intent", intentID)
-	query.Set("session_id", "{CHECKOUT_SESSION_ID}")
+	if sessionID != "" {
+		query.Set("session_id", sessionID)
+	}
 	parsed.RawQuery = query.Encode()
-	return strings.ReplaceAll(parsed.String(), "%7BCHECKOUT_SESSION_ID%7D", "{CHECKOUT_SESSION_ID}"), nil
+	return parsed.String(), nil
+}
+
+func afterDarkStripeReturnURL(intentID string) (string, error) {
+	returnURL, err := afterDarkPaymentReturnURL(intentID, "{CHECKOUT_SESSION_ID}")
+	if err != nil {
+		return "", err
+	}
+	return strings.ReplaceAll(returnURL, "%7BCHECKOUT_SESSION_ID%7D", "{CHECKOUT_SESSION_ID}"), nil
 }
 
 func (h *ADPaymentsHandler) startPaystack(w http.ResponseWriter, r *http.Request, intent *repository.ADPaymentIntent) {
@@ -404,7 +414,12 @@ func (h *ADPaymentsHandler) startPaystack(w http.ResponseWriter, r *http.Request
 		writeADPaymentError(w, http.StatusInternalServerError, "Could not load checkout user")
 		return
 	}
-	checkout, err := h.Paystack.CreateADCheckout(r.Context(), user.Email, intent.UserID, intent.ID, intent.AmountCents, intent.PaymentType)
+	returnURL, returnErr := afterDarkPaymentReturnURL(intent.ID, intent.ID)
+	if returnErr != nil {
+		log.Printf("[AFTER DARK PAYMENT] Paystack return URL is unavailable for intent %s: %v", intent.ID, returnErr)
+		returnURL = ""
+	}
+	checkout, err := h.Paystack.CreateADCheckout(r.Context(), user.Email, intent.UserID, intent.ID, intent.AmountCents, intent.PaymentType, returnURL)
 	if err != nil {
 		log.Printf("[AFTER DARK PAYMENT] Paystack initialization failed for %s: %v", intent.UserID, err)
 		h.failADPaymentIntent(r.Context(), intent, "Paystack checkout could not be started. Please try again.")
@@ -416,7 +431,7 @@ func (h *ADPaymentsHandler) startPaystack(w http.ResponseWriter, r *http.Request
 		writeADPaymentError(w, http.StatusInternalServerError, "Payment was initialized but could not be tracked; contact support before retrying")
 		return
 	}
-	writeADCheckout(w, map[string]interface{}{
+	response := map[string]interface{}{
 		"id": intent.ID, "provider": "paystack", "session_id": checkout.SessionID,
 		"client_secret": checkout.ClientSecret, "public_key": checkout.PublicKey,
 		"email":        user.Email,
@@ -427,7 +442,11 @@ func (h *ADPaymentsHandler) startPaystack(w http.ResponseWriter, r *http.Request
 		"settlement_currency":              intent.SettlementCurrency,
 		"exchange_rate":                    intent.ExchangeRate,
 		"payment_type":                     intent.PaymentType, "status": "pending",
-	})
+	}
+	if returnURL != "" && checkout.PaymentURL != "" {
+		response["payment_url"] = checkout.PaymentURL
+	}
+	writeADCheckout(w, response)
 }
 
 func (h *ADPaymentsHandler) startMpesa(w http.ResponseWriter, r *http.Request, intent *repository.ADPaymentIntent, phone string) {

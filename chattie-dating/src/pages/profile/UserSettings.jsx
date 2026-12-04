@@ -45,19 +45,19 @@ const decodeVapidKey = (key) => {
   return Uint8Array.from(window.atob(base64), (character) => character.charCodeAt(0));
 };
 
+const DEFAULT_SETTINGS = {
+  name: '', job: '', location: '', bio: '', email: '', phone_number: '',
+  intent: 'Dating', tags: [], avatar: '', cover: '', distance: 25, ageMin: 21, ageMax: 35,
+  isGlobal: false, showMe: 'Everyone',
+  notifs: { newMatches: true, messages: true, superLikes: true, promotions: false },
+  privacy: { incognito: false, readReceipts: true },
+  connected: { spotify: false, instagram: false },
+};
+
 export default function UserSettings() {
   const navigate = useNavigate();
   const location = useLocation();
   const { t } = useI18n();
-
-  const DEFAULT_SETTINGS = {
-    name: '', job: '', location: '', bio: '', email: '', phone_number: '',
-    intent: 'Dating', tags: [], avatar: '', cover: '', distance: 25, ageMin: 21, ageMax: 35,
-    isGlobal: false, showMe: 'Everyone',
-    notifs: { newMatches: true, messages: true, superLikes: true, promotions: false },
-    privacy: { incognito: false, readReceipts: true },
-    connected: { spotify: false, instagram: false }
-  };
 
   useEffect(() => {
     if (!location.hash) return;
@@ -123,33 +123,40 @@ export default function UserSettings() {
   // EFFECTS
   // ============================================================================
   useEffect(() => {
-    const loadSettings = async () => {
-      setIsLoading(true);
-      try {
-        const data = await settingsService.getSettings();
-        const security = await settingsService.getTwoFactorSettings();
-        const normalized = { ...DEFAULT_SETTINGS, ...data };
-        setFullSettings(normalized);
-        setTwoFactor(security);
-        setTwoFactorChannel(security.channel || 'email');
+    let active = true;
+    setIsLoading(true);
 
-        setDistance(Number(normalized.distance ?? DEFAULT_SETTINGS.distance));
-        setAgeMin(Number(normalized.ageMin ?? DEFAULT_SETTINGS.ageMin));
-        setAgeMax(Number(normalized.ageMax ?? DEFAULT_SETTINGS.ageMax));
-        setIsGlobal(Boolean(normalized.isGlobal));
-        setShowMe(normalized.showMe || DEFAULT_SETTINGS.showMe);
-        if (typeof normalized.verified === 'boolean') {
-          setIdentityVerificationStatus(normalized.verified);
-        }
+    settingsService.getSettings().then((data) => {
+      if (!active) return;
+      const normalized = { ...DEFAULT_SETTINGS, ...data };
+      setFullSettings(normalized);
 
-        if (normalized.privacy) setPrivacy(normalized.privacy);
-      } catch (error) {
-        toast.error(t('coreUiSettingsLoadFailed'));
-      } finally {
-        setIsLoading(false);
+      setDistance(Number(normalized.distance ?? DEFAULT_SETTINGS.distance));
+      setAgeMin(Number(normalized.ageMin ?? DEFAULT_SETTINGS.ageMin));
+      setAgeMax(Number(normalized.ageMax ?? DEFAULT_SETTINGS.ageMax));
+      setIsGlobal(Boolean(normalized.isGlobal));
+      setShowMe(normalized.showMe || DEFAULT_SETTINGS.showMe);
+      if (typeof normalized.verified === 'boolean') {
+        setIdentityVerificationStatus(normalized.verified);
       }
-    };
-    loadSettings();
+
+      if (normalized.privacy) setPrivacy(normalized.privacy);
+    }).catch(() => {
+      if (active) toast.error(t('coreUiSettingsLoadFailed'));
+    }).finally(() => {
+      if (active) setIsLoading(false);
+    });
+
+    settingsService.getTwoFactorSettings().then((security) => {
+      if (!active) return;
+      setTwoFactor(security);
+      setTwoFactorChannel(security.channel || 'email');
+    }).catch((error) => {
+      if (!active) return;
+      toast.error(error?.response?.data?.error || t('coreUiSettingsLoadFailed'));
+    });
+
+    return () => { active = false; };
   }, [setIdentityVerificationStatus, t]);
 
   useEffect(() => {
