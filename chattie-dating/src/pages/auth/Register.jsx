@@ -43,6 +43,8 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [passwordScore, setPasswordScore] = useState(0);
+  const [twoFactorChallenge, setTwoFactorChallenge] = useState(null);
+  const [verificationCode, setVerificationCode] = useState('');
 
   // --- FORM HOOK ---
   const { register, handleSubmit, watch, formState: { errors } } = useForm({
@@ -100,6 +102,40 @@ export default function Register() {
     navigate('/onboarding');
   };
 
+  const handleAuthResponse = (response) => {
+    if (!response.requires_two_factor) return false;
+
+    setTwoFactorChallenge(response);
+    setVerificationCode('');
+    setSocialLoading(null);
+    toast.info(response.message || t('coreUiEnterSecurityCode'));
+    return true;
+  };
+
+  const completeAuthResponse = async (response) => {
+    if (!handleAuthResponse(response)) {
+      await processAuthSuccess(response);
+    }
+  };
+
+  const handleVerifyTwoFactor = async (event) => {
+    event.preventDefault();
+    if (!twoFactorChallenge) return;
+
+    setIsLoading(true);
+    try {
+      const response = await authService.verifyLoginCode(
+        twoFactorChallenge.challenge_id,
+        verificationCode,
+      );
+      await processAuthSuccess(response);
+    } catch (error) {
+      toast.error(error.response?.data?.error || error.message || t('coreUiVerificationFailed'));
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   // ============================================================================
   // AUTHENTICATION METHODS
   // ============================================================================
@@ -109,7 +145,7 @@ export default function Register() {
     setIsLoading(true);
     try {
       const response = await authService.register(data.username, data.email, data.password);
-      await processAuthSuccess(response);
+      await completeAuthResponse(response);
     } catch (error) {
       toast.error(error.message || t('createAccountFailed'));
     } finally {
@@ -123,7 +159,7 @@ export default function Register() {
     try {
       if (!credentialResponse.credential) throw new Error(t('googleRegistrationFailed'));
       const response = await authService.googleAuth(credentialResponse.credential, 'register');
-      await processAuthSuccess(response);
+      await completeAuthResponse(response);
     } catch (error) {
       toast.error(error.message || t('googleRegistrationFailed'));
       setSocialLoading(null);
@@ -191,6 +227,51 @@ export default function Register() {
               <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">{t('registrationIntro')}</p>
             </div>
 
+            {twoFactorChallenge ? (
+              <form onSubmit={handleVerifyTwoFactor} className="space-y-5">
+                <div className="border-2 border-zinc-800 bg-zinc-950 p-4">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-white">
+                    {t('coreUiSecurityCodeRequired')}
+                  </p>
+                  <p className="mt-2 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+                    {t('coreUiCodeSentTo', {
+                      channel: twoFactorChallenge.channel,
+                      destination: twoFactorChallenge.destination
+                        ? ` ${t('coreUiTo')} ${twoFactorChallenge.destination}`
+                        : '',
+                    })}
+                  </p>
+                </div>
+                <label className="block text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+                  {t('verificationCode')}
+                  <input
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={8}
+                    value={verificationCode}
+                    onChange={(event) => setVerificationCode(event.target.value)}
+                    disabled={isLoading}
+                    className="mt-2 w-full border-2 border-zinc-800 bg-black px-4 py-3 text-base font-bold tracking-[0.4em] text-white outline-none focus:border-white md:text-sm"
+                    required
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={isLoading || verificationCode.length < 6}
+                  className="w-full border-2 border-white bg-white py-4 text-[10px] font-bold uppercase tracking-widest text-black disabled:opacity-50"
+                >
+                  {isLoading ? <Loader2 className="mx-auto h-4 w-4 animate-spin" /> : t('coreUiConfirm')}
+                </button>
+                <Link
+                  to="/login"
+                  className="block w-full py-2 text-center text-[10px] font-bold uppercase tracking-widest text-zinc-500 hover:text-white"
+                >
+                  {t('logInHere')}
+                </Link>
+              </form>
+            ) : (
+              <>
             {/* Social Logins */}
             <div className="grid grid-cols-2 gap-4 mb-6">
               <div className={socialLoading ? 'pointer-events-none opacity-50' : ''}>
@@ -224,7 +305,7 @@ export default function Register() {
                   setSocialLoading('Apple');
                   try {
                     const apiResponse = await authService.appleLogin(response.authorization.id_token);
-                    await processAuthSuccess(apiResponse);
+                    await completeAuthResponse(apiResponse);
                   } catch (error) {
                     toast.error(error.message || t('appleRegistrationFailed'));
                     setSocialLoading(null);
@@ -388,6 +469,8 @@ export default function Register() {
                 {t('logInHere')}
               </Link>
             </div>
+              </>
+            )}
 
           </div>
         </div>
