@@ -27,12 +27,12 @@ func TestADPaymentReconciliationRetryDelay(t *testing.T) {
 	}
 }
 
-func TestAfterDarkPaystackReturnURLIncludesIntentAndSession(t *testing.T) {
+func TestAfterDarkStripeReturnURLIncludesIntentAndSession(t *testing.T) {
 	t.Setenv("AFTERDARK_RETURN_URL", "https://chattie.example/afterdark/feed?source=wallet")
 
-	returnURL, err := afterDarkPaymentReturnURL("intent-123", "intent-123")
+	returnURL, err := afterDarkStripeReturnURL("intent-123")
 	if err != nil {
-		t.Fatalf("afterDarkPaymentReturnURL() error = %v", err)
+		t.Fatalf("afterDarkStripeReturnURL() error = %v", err)
 	}
 	parsed, err := url.Parse(returnURL)
 	if err != nil {
@@ -44,11 +44,7 @@ func TestAfterDarkPaystackReturnURLIncludesIntentAndSession(t *testing.T) {
 		t.Fatalf("return URL has unexpected query parameters: %s", parsed.RawQuery)
 	}
 
-	stripeReturnURL, err := afterDarkStripeReturnURL("intent-123")
-	if err != nil {
-		t.Fatalf("afterDarkStripeReturnURL() error = %v", err)
-	}
-	if !strings.Contains(stripeReturnURL, "{CHECKOUT_SESSION_ID}") {
-		t.Fatalf("Stripe return URL lost its session placeholder: %s", stripeReturnURL)
+	if !strings.Contains(returnURL, "{CHECKOUT_SESSION_ID}") {
+		t.Fatalf("Stripe return URL lost its session placeholder: %s", returnURL)
 	}
 }

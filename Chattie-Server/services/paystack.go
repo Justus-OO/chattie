@@ -119,7 +119,7 @@ func (p *PaystackGateway) CreateSubscriptionWithCurrency(ctx context.Context, em
 	}, nil
 }
 
-func (p *PaystackGateway) CreateADCheckout(ctx context.Context, email, userID, intentID string, amountMinor int64, paymentType, callbackURL string) (*CheckoutSession, error) {
+func (p *PaystackGateway) CreateADCheckout(ctx context.Context, email, userID, intentID string, amountMinor int64, paymentType string) (*CheckoutSession, error) {
 	if err := p.ValidateADCheckoutConfig(); err != nil {
 		return nil, err
 	}
@@ -137,9 +137,6 @@ func (p *PaystackGateway) CreateADCheckout(ctx context.Context, email, userID, i
 			"payment_type": paymentType,
 		},
 		"channels": []string{"card", "mobile_money", "mpesa"},
-	}
-	if callbackURL = strings.TrimSpace(callbackURL); callbackURL != "" {
-		payload["callback_url"] = callbackURL
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -160,9 +157,8 @@ func (p *PaystackGateway) CreateADCheckout(ctx context.Context, email, userID, i
 		Status  bool   `json:"status"`
 		Message string `json:"message"`
 		Data    struct {
-			AuthorizationURL string `json:"authorization_url"`
-			AccessCode       string `json:"access_code"`
-			Reference        string `json:"reference"`
+			AccessCode string `json:"access_code"`
+			Reference  string `json:"reference"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -176,7 +172,6 @@ func (p *PaystackGateway) CreateADCheckout(ctx context.Context, email, userID, i
 		SessionID:    result.Data.Reference,
 		ClientSecret: result.Data.AccessCode,
 		PublicKey:    p.PublicKey,
-		PaymentURL:   result.Data.AuthorizationURL,
 	}, nil
 }
 

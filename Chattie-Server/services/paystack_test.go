@@ -55,7 +55,7 @@ func TestPaystackVerificationDistinguishesTerminalFailures(t *testing.T) {
 	}
 }
 
-func TestCreateADCheckoutReturnsHostedURLAndCallbackURL(t *testing.T) {
+func TestCreateADCheckoutUsesInlineAccessCodeWithoutCallbackURL(t *testing.T) {
 	var requestPayload map[string]interface{}
 	gateway := &PaystackGateway{
 		SecretKey: "test-secret",
@@ -79,14 +79,17 @@ func TestCreateADCheckoutReturnsHostedURLAndCallbackURL(t *testing.T) {
 		},
 	}
 
-	checkout, err := gateway.CreateADCheckout(context.Background(), "user@example.test", "user-1", "intent-1", 2500, "deposit", "https://chattie.example/afterdark/feed?ad_payment_intent=intent-1")
+	checkout, err := gateway.CreateADCheckout(context.Background(), "user@example.test", "user-1", "intent-1", 2500, "deposit")
 	if err != nil {
 		t.Fatalf("CreateADCheckout() error = %v", err)
 	}
-	if checkout.PaymentURL != "https://checkout.paystack.com/test" {
-		t.Fatalf("PaymentURL = %q, want hosted checkout URL", checkout.PaymentURL)
+	if checkout.ClientSecret != "access-code" {
+		t.Fatalf("ClientSecret = %q, want Paystack inline access code", checkout.ClientSecret)
 	}
-	if requestPayload["callback_url"] != "https://chattie.example/afterdark/feed?ad_payment_intent=intent-1" {
-		t.Fatalf("callback_url = %v", requestPayload["callback_url"])
+	if checkout.PaymentURL != "" {
+		t.Fatalf("PaymentURL = %q, want no hosted URL", checkout.PaymentURL)
+	}
+	if _, exists := requestPayload["callback_url"]; exists {
+		t.Fatalf("unexpected callback_url in inline checkout request")
 	}
 }

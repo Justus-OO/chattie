@@ -258,18 +258,12 @@ export default function CheckoutModal({
     setCountdown(actualProvider === 'stripe' ? 2100 : 180);
 
     if (actualProvider === 'paystack') {
-      try {
-        const PaystackPop = await loadPaystackScript(t('afterDarkUiPaystackCheckoutCouldNotLoad'));
-        if (!checkout.client_secret) throw new Error(t('afterDarkUiPaystackCheckoutInitFailed'));
-        const popup = new PaystackPop();
-        popup.resumeTransaction(checkout.client_secret);
-      } catch (error) {
-        if (checkout.payment_url) {
-          window.location.assign(checkout.payment_url);
-          return;
-        }
-        throw error;
+      const PaystackPop = await loadPaystackScript(t('afterDarkUiPaystackCheckoutCouldNotLoad'));
+      if (!checkout.client_secret) {
+        throw new Error(t('afterDarkUiPaystackCheckoutInitFailed'));
       }
+      const popup = new PaystackPop();
+      popup.resumeTransaction(checkout.client_secret);
     } else if (actualProvider === 'stripe') {
       if (!checkout.client_secret || !checkout.public_key) {
         throw new Error(t('afterDarkUiStripeCheckoutInitFailed'));
