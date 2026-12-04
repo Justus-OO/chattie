@@ -63,6 +63,7 @@ import { useI18n } from '../../i18n';
 import { LIVEKIT_URL, WEBSOCKET_URL } from '../../config/backend';
 import { LIVEKIT_CONNECT_OPTIONS, LIVEKIT_ROOM_OPTIONS } from '../../config/livekit';
 import { playCallRingtone as playRingtone, stopCallRingtone as stopRingtone } from '../../utils/sounds';
+import { normalizeSubscriptionPlan } from '../../utils/subscription';
 
 // --- Helper to Parse Quoted Replies ---
 const parseMessageContent = (rawText) => {
@@ -185,9 +186,25 @@ export default function LiveRoom() {
     location.state?.selectedRoom || { name: t('coreUiConnecting'), active: 0, icon: '🐾' }
   );
 
-  const currentUser = useAppStore((state) => state.user) || { id: 'me', name: t('coreUiYou'), tier: 'STANDARD' };
+  const currentUser = useAppStore((state) => state.user) || { id: 'me', name: t('coreUiYou') };
   const appToken = useAppStore((state) => state.token);
   const theme = useAppStore((state) => state.userPreferences?.theme || 'dark');
+  const [userTier, setUserTier] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    ChattieService.getSettings()
+      .then((settings) => {
+        if (active) setUserTier(normalizeSubscriptionPlan(settings?.plan));
+      })
+      .catch((error) => {
+        if (active) {
+          console.error('Could not load membership for group features.', error);
+          setUserTier('UNKNOWN');
+        }
+      });
+    return () => { active = false; };
+  }, []);
   
   // --- ACCESS CONTROL & ADMIN STATE ---
   const [membershipStatus, setMembershipStatus] = useState('checking');
@@ -270,10 +287,9 @@ export default function LiveRoom() {
   const currentRoomRole = roomAdminData?.userRole || roomParticipants.find((p) => p.id === currentUser?.id)?.role || 'member';
   const canPublishVoice = ['creator', 'admin', 'moderator', 'speaker'].includes(currentRoomRole);
 
-  const userTier = currentUser?.tier || 'PREMIUM';
-  const canViewFullProfiles = userTier === 'PREMIUM' || userTier === 'VIP';
-  const canUseVoiceChannel = userTier === 'PREMIUM' || userTier === 'VIP';
-  const canSendMedia = userTier === 'PREMIUM' || userTier === 'VIP';
+  const canViewFullProfiles = userTier === 'PREMIUM' || userTier === 'ULTRA';
+  const canUseVoiceChannel = userTier === 'PREMIUM' || userTier === 'ULTRA';
+  const canSendMedia = userTier === 'PREMIUM' || userTier === 'ULTRA';
   
   const roomHasVoiceFeatures = Boolean(selectedRoom?.isVoiceRoom ?? selectedRoom?.is_voice_room ?? selectedRoom?.hasVoice ?? false);
   const getRoomRoleLabel = (role) => ({
@@ -1172,7 +1188,7 @@ export default function LiveRoom() {
   if (membershipStatus === 'checking') {
     return (
       <div className="flex h-full min-h-0 min-w-0 w-full flex-1 flex-col items-center justify-center bg-black p-2 text-center font-mono text-zinc-300 sm:p-3 lg:p-4">
-        <ChattieLoader size={76} label={t('coreUiVerifyingLoungeAccess')} />
+        <ChattieLoader size={76} label={t('verifyingGroupAccess')} />
       </div>
     );
   }
@@ -1185,7 +1201,7 @@ export default function LiveRoom() {
         </div>
         <h2 className="text-xl font-black text-white uppercase tracking-widest mb-2">{selectedRoom.name}</h2>
         <p className="text-xs font-bold text-zinc-500 uppercase tracking-widest max-w-sm leading-relaxed mb-8">
-          This is a private lounge. You must request entry from the room administrators to participate.
+          {t('privateGroupNotice')}
         </p>
 
         {membershipStatus === 'pending' ? (
@@ -1222,7 +1238,7 @@ export default function LiveRoom() {
             <div className="flex items-center gap-4">
               <button 
                 onClick={() => navigate('/rooms')}
-                aria-label={t('lounge')}
+                aria-label={t('groupDirectoryTitle')}
                 className="max-md:min-h-11 max-md:min-w-11 md:hidden p-2 border-2 border-zinc-800 hover:border-white hover:text-white transition-colors bg-zinc-950"
               >
                 <ChevronLeft className="w-5 h-5" />

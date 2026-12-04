@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Flame, Lock, Mail, User, Loader2, Eye, EyeOff, Code, ShieldCheck } from 'lucide-react';
+import { Flame, Lock, Mail, User, Loader2, Eye, EyeOff, Code, ShieldCheck, Check } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAppStore } from '../../store/useAppStore';
 import { useForm } from 'react-hook-form';
@@ -359,9 +359,9 @@ export default function Register() {
                       {...register('acceptTerms')}
                       type="checkbox" 
                       disabled={isLoading}
-                      className="peer appearance-none w-4 h-4 border-2 border-zinc-800 rounded-none bg-black checked:bg-white checked:border-white transition-colors disabled:opacity-50 cursor-pointer"
+                      className="peer h-5 w-5 shrink-0 appearance-none border-2 border-zinc-500 bg-zinc-950 transition-colors checked:border-emerald-400 checked:bg-emerald-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
                     />
-                    <div className="w-2 h-2 bg-black absolute opacity-0 peer-checked:opacity-100 pointer-events-none transition-opacity" />
+                    <Check aria-hidden="true" className="pointer-events-none absolute h-3.5 w-3.5 text-emerald-950 opacity-0 transition-opacity peer-checked:opacity-100" />
                   </div>
                   <span className={`text-[10px] font-bold uppercase tracking-widest leading-relaxed transition-colors mt-0.5 ${errors.acceptTerms ? 'text-red-500' : 'text-zinc-500 group-hover:text-zinc-300'}`}>
                     {t('termsAgreement')} <Link to="/guidelines" className="text-white hover:text-zinc-300 border-b border-white pb-0.5 transition-colors">{t('termsOfService')}</Link> {t('and')} <span className="text-white hover:text-zinc-300 border-b border-white pb-0.5 transition-colors cursor-pointer">{t('privacyPolicy')}</span>.

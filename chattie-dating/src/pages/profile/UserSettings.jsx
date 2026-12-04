@@ -11,34 +11,12 @@ import ChattieLoader from '../../components/ChattieLoader';
 import { MediaVaultModal } from '../../components/chat/ChatModals';
 import IdentityVerificationModal from '../../components/modals/IdentityVerificationModal';
 import VerificationBadge from '../../components/VerificationBadge';
+import ToggleSwitch from '../../components/ToggleSwitch';
 
 // Services
 import { settingsService } from '../../api/settings.service';
 import { useAppStore } from '../../store/useAppStore';
 import { useI18n } from '../../i18n';
-
-// ============================================================================
-// TOGGLE COMPONENT
-// ============================================================================
-const ToggleSwitch = ({ enabled, onChange, disabled = false }) => (
-  <button 
-    type="button"
-    onClick={onChange}
-    disabled={disabled}
-    className={`
-      relative w-10 h-5 border-2 transition-colors duration-200 focus:outline-none shrink-0 rounded-none
-      ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
-      ${enabled ? 'bg-white border-white' : 'bg-black border-zinc-600'}
-    `}
-  >
-    <div 
-      className={`
-        absolute top-0.5 left-0.5 w-3 h-3 transition-transform duration-200 rounded-none
-        ${enabled ? 'translate-x-5 bg-black' : 'translate-x-0 bg-zinc-600'}
-      `}
-    />
-  </button>
-);
 
 const decodeVapidKey = (key) => {
   const padding = '='.repeat((4 - key.length % 4) % 4);
@@ -612,7 +590,8 @@ export default function UserSettings() {
                     <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mt-1">{t('coreUiGlobalModeDescription')}</span>
                   </div>
                   <ToggleSwitch 
-                    enabled={isGlobal} 
+                    enabled={isGlobal}
+                    label={t('coreUiGlobalModeDescription')}
                     onChange={() => {
                       setIsGlobal(!isGlobal);
                       toast(t(isGlobal ? 'coreUiGlobalModeDisabled' : 'coreUiGlobalModeEnabled'));
@@ -694,7 +673,7 @@ export default function UserSettings() {
                     {t('coreUiBackgroundPushDescription')}
                   </p>
                 </div>
-                <ToggleSwitch enabled={pushEnabled} disabled={isUpdatingPush} onChange={handlePushToggle} />
+                <ToggleSwitch enabled={pushEnabled} label={t('coreUiBackgroundPush')} disabled={isUpdatingPush} onChange={handlePushToggle} />
               </div>
               {[
                 ['newMatches', t('coreUiNewMatches')],
@@ -706,6 +685,7 @@ export default function UserSettings() {
                   <span className="text-xs font-bold uppercase tracking-widest text-zinc-300">{label}</span>
                   <ToggleSwitch
                     enabled={Boolean(fullSettings.notifs?.[key])}
+                    label={label}
                     onChange={() => setFullSettings((settings) => ({
                       ...settings,
                       notifs: { ...settings.notifs, [key]: !settings.notifs?.[key] },
@@ -729,7 +709,8 @@ export default function UserSettings() {
                   <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mt-1">{t('coreUiIncognitoDescription')}</span>
                 </div>
                 <ToggleSwitch 
-                  enabled={privacy.incognito} 
+                  enabled={privacy.incognito}
+                  label={t('coreUiIncognitoMode')}
                   onChange={() => {
                     if (!hasPremium) {
                       toast.error(t('coreUiIncognitoPremiumRequired'));
@@ -747,7 +728,8 @@ export default function UserSettings() {
                   <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-500 mt-1">{t('coreUiReadReceiptsDescription')}</span>
                 </div>
                 <ToggleSwitch 
-                  enabled={privacy.readReceipts} 
+                  enabled={privacy.readReceipts}
+                  label={t('coreUiReadReceipts')}
                   onChange={() => handleSettingChange(setPrivacy, 'readReceipts', !privacy.readReceipts)} 
                 />
               </div>
@@ -764,6 +746,7 @@ export default function UserSettings() {
                   </div>
                   <ToggleSwitch
                     enabled={twoFactor.enabled}
+                    label={t('coreUiTwoFactorDescription')}
                     disabled={isUpdatingTwoFactor || Boolean(twoFactorChallenge)}
                     onChange={() => handleRequestTwoFactorChange(!twoFactor.enabled)}
                   />

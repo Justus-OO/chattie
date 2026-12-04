@@ -72,7 +72,9 @@ func (r *RoomRepository) CreateRoom(ctx context.Context, room *models.Room, user
        SELECT t.max_rooms_created
        FROM user_subscriptions s
        JOIN subscription_tiers t ON s.tier_id = t.id
-       WHERE s.user_id = $1 AND s.status = 'active'
+       WHERE s.user_id = $1
+         AND LOWER(s.status) IN ('active', 'trialing')
+         AND (s.expires_at IS NULL OR s.expires_at > CURRENT_TIMESTAMP)
     `
 	err = tx.QueryRowContext(ctx, limitQuery, userID).Scan(&maxRooms)
 	if err != nil && err != sql.ErrNoRows {
@@ -313,7 +315,9 @@ func (r *RoomRepository) CheckAndConsumeVoiceTrial(ctx context.Context, userID s
        FROM user_subscriptions s
        JOIN subscription_tiers t ON s.tier_id = t.id
        LEFT JOIN user_daily_usage u ON s.user_id = u.user_id AND u.usage_date = CURRENT_DATE
-       WHERE s.user_id = $1 AND s.status = 'active'
+       WHERE s.user_id = $1
+         AND LOWER(s.status) IN ('active', 'trialing')
+         AND (s.expires_at IS NULL OR s.expires_at > CURRENT_TIMESTAMP)
     `
 	err = tx.QueryRowContext(ctx, limitQuery, userID).Scan(&maxVoice, &voiceUsed)
 

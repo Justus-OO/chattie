@@ -13,6 +13,7 @@ import { chatService } from '../api/chat.service';
 import { notificationsService } from '../api/notifications.service';
 import { useAppStore } from '../store/useAppStore';
 import { getUserRole } from '../utils/roles';
+import { normalizeSubscriptionPlan } from '../utils/subscription';
 import { useI18n } from '../i18n';
 import ChattieBrand from './ChattieBrand';
 
@@ -25,7 +26,7 @@ export default function Sidebar() {
   const navigate = useNavigate();
   
   // Real State
-  const [user, setUser] = useState({ name: '', avatar: '' });
+  const [user, setUser] = useState({ name: '', avatar: '', plan: null });
   const [rooms, setRooms] = useState([]);
   const [roomsLoadError, setRoomsLoadError] = useState(false);
   const [matches, setMatches] = useState([]);
@@ -45,10 +46,12 @@ export default function Sidebar() {
         const data = await ChattieService.getSettings();
         setUser({
           name: data.name || 'My Account',
-          avatar: data.avatar || data.avatar_url || data.primary_image || data.primaryImage || ''
+          avatar: data.avatar || data.avatar_url || data.primary_image || data.primaryImage || '',
+          plan: normalizeSubscriptionPlan(data.plan),
         });
       } catch (err) {
         console.error('Failed to load user info in sidebar:', err);
+        setUser((current) => ({ ...current, plan: 'UNKNOWN' }));
       } finally {
         setIsLoadingUser(false);
       }
@@ -162,7 +165,7 @@ export default function Sidebar() {
               )}
             </button>
             <Link to="/upgrade" className="px-2 py-1 text-xs flex items-center gap-1 font-bold transition-colors uppercase" style={{ backgroundColor: 'var(--surface-strong)', color: 'var(--warning)', border: '1px solid rgba(var(--warning-rgb), 0.35)' }}>
-              <Zap className="w-3 h-3" /> {t('vip')}
+              <Zap className="w-3 h-3" /> {user.plan || t('loading')}
             </Link>
           </div>
         </div>
@@ -171,7 +174,7 @@ export default function Sidebar() {
         <div className="p-2 grid grid-cols-3 gap-1 shrink-0 md:grid-cols-5" style={{ backgroundColor: 'var(--surface)', borderBottom: '1px solid var(--border)' }}>
           <NavLink to="/rooms" className={({isActive}) => `flex flex-col items-center gap-1 p-2 border transition-colors ${isActive ? 'bg-white text-black border-white' : 'text-zinc-500 hover:text-zinc-300'}`} style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border)' }}>
             <Users className="w-5 h-5" />
-            <span className="text-[9px] font-bold uppercase">{t('rooms')}</span>
+            <span className="text-[9px] font-bold uppercase">{t('groupDirectoryTitle')}</span>
           </NavLink>
           <NavLink to="/discover" className={({isActive}) => `flex flex-col items-center gap-1 p-2 border transition-colors ${isActive ? 'bg-white text-black border-white' : 'text-zinc-500 hover:text-zinc-300'}`} style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border)' }}>
             <Flame className="w-5 h-5" />
@@ -201,7 +204,7 @@ export default function Sidebar() {
             className={`flex-1 py-2 text-xs font-bold uppercase transition-colors ${activeTab === 'rooms' ? 'text-white' : 'text-zinc-600 hover:text-zinc-400'}`}
             style={{ backgroundColor: activeTab === 'rooms' ? 'var(--surface-alt)' : 'var(--surface)', borderRight: '1px solid var(--border)' }}
           >
-            [ {t('liveRooms')} ]
+            [ {t('liveGroupChats')} ]
           </button>
           <button 
             onClick={() => setActiveTab('matches')} 
@@ -238,7 +241,7 @@ export default function Sidebar() {
               </button>
             ) : rooms.length === 0 ? (
               <div className="p-6 text-center text-xs uppercase border-2 border-dashed" style={{ color: 'var(--text-muted)', borderColor: 'var(--border)' }}>
-                {t('noActiveRooms')}
+                {t('noGroups')}
               </div>
             ) : (
               rooms.map((room) => {

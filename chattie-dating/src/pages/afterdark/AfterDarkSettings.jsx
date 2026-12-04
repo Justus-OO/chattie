@@ -19,24 +19,30 @@ import AfterDarkAvatar from '../../components/afterdark/AfterDarkAvatar';
 // ============================================================================
 // INLINE COMPONENT: CUSTOM TOGGLE SWITCH
 // ============================================================================
-const CustomToggle = ({ label, description, checked, onChange, disabled = false }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={checked}
-    disabled={disabled}
-    className={`flex w-full items-start justify-between p-4 text-left border-2 transition-colors ${checked ? 'border-white bg-zinc-950' : 'border-zinc-800 bg-black'} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:border-zinc-500'}`}
-    onClick={() => onChange(!checked)}
-  >
-    <span className="flex-1 pr-4">
-      <span className={`mb-1 block text-[10px] font-black uppercase tracking-widest ${checked ? 'text-white' : 'text-zinc-400'}`}>{label}</span>
-      {description && <span className="block text-[9px] font-bold uppercase leading-relaxed text-zinc-500">{description}</span>}
-    </span>
-    <span className={`flex h-6 w-12 shrink-0 items-center border-2 p-0.5 transition-all ${checked ? 'justify-end border-white bg-white' : 'justify-start border-zinc-600 bg-black'}`}>
-      <span className={`h-4 w-4 border border-black shadow-sm ${checked ? 'bg-black' : 'bg-zinc-600'}`}></span>
-    </span>
-  </button>
-);
+function CustomToggle({ label, description, checked, onChange, disabled = false }) {
+  const { t } = useI18n();
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      className={`flex w-full items-start justify-between p-4 text-left border-2 transition-colors ${checked ? 'border-emerald-500 bg-emerald-950/40' : 'border-zinc-700 bg-zinc-950'} ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:border-zinc-400'}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="flex-1 pr-4">
+        <span className={`mb-1 block text-[10px] font-black uppercase tracking-widest ${checked ? 'text-emerald-300' : 'text-zinc-300'}`}>{label}</span>
+        {description && <span className="block text-[9px] font-bold uppercase leading-relaxed text-zinc-500">{description}</span>}
+      </span>
+      <span className={`relative flex h-7 w-14 shrink-0 items-center justify-between border-2 px-1 transition-all ${checked ? 'border-emerald-400 bg-emerald-500' : 'border-zinc-500 bg-zinc-900'}`}>
+        <span className={`text-[8px] font-black uppercase tracking-wide ${checked ? 'text-emerald-950' : 'text-transparent'}`}>{t('coreUiOn')}</span>
+        <span className={`text-[8px] font-black uppercase tracking-wide ${checked ? 'text-transparent' : 'text-zinc-200'}`}>{t('coreUiOff')}</span>
+        <span className={`absolute left-1 h-4 w-4 border border-black bg-white shadow-sm transition-transform ${checked ? 'translate-x-7' : 'translate-x-0'}`}></span>
+      </span>
+    </button>
+  );
+}
 
 // ============================================================================
 // MAIN COMPONENT: SETTINGS ENGINE

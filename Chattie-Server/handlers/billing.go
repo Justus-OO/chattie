@@ -2,10 +2,14 @@ package handlers
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha512"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"math"
 	"net/http"
@@ -25,6 +29,11 @@ type BillingHandler struct {
 	Router *services.BillingRouter
 	Events *services.EventHandler
 }
+
+var (
+	errBillingPaymentNotPaid  = errors.New("payment has not completed")
+	errBillingPaymentMismatch = errors.New("payment details did not match the order")
+)
 
 func NewBillingHandler(repo *repository.Repository, router *services.BillingRouter, events *services.EventHandler) *BillingHandler {
 	return &BillingHandler{
@@ -254,6 +263,14 @@ func (h *BillingHandler) VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		writeBillingError(w, http.StatusNotFound, "Payment record was not found")
 		return
 	}
+	if payment.Status == "paid" {
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"message":   fmt.Sprintf("Payment verified! %s status activated successfully.", strings.Title(payment.TierName)),
+			"tier_name": payment.TierName,
+			"months":    payment.Months,
+		})
+		return
+	}
 	gateway := h.Router.Stripe
 	if provider == "paystack" {
 		gateway = h.Router.Paystack
@@ -269,27 +286,21 @@ func (h *BillingHandler) VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		writeBillingError(w, http.StatusPaymentRequired, "Payment could not be verified. If you were charged, contact support.")
 		return
 	}
-	if !verification.Paid {
+	months, _, err := h.completeVerifiedPayment(r.Context(), payment, userID, verification)
+	if errors.Is(err, errBillingPaymentNotPaid) {
 		writeBillingError(w, http.StatusPaymentRequired, "Payment has not completed")
 		return
 	}
-	if verification.AmountMinor != payment.AmountMinor ||
-		(payment.Currency != "" && verification.Currency != "" && strings.ToUpper(verification.Currency) != payment.Currency) ||
-		(verification.UserID != "" && verification.UserID != userID) {
+	if errors.Is(err, errBillingPaymentMismatch) {
 		log.Printf("[BILLING ERROR] Payment details did not match intent for %s", userID)
 		writeBillingError(w, http.StatusPaymentRequired, "Payment details did not match the order")
 		return
 	}
-
-	months, upgraded, err := h.Repo.CompleteBillingPayment(r.Context(), payment.Reference, userID)
 	if err != nil {
 		log.Printf("[BILLING DB ERROR] Failed to reconcile paid intent for %s: %v", userID, err)
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrPaymentVerifiedButDatabaseUpgradeFailedContactSupport", "Payment verified but database upgrade failed. Contact support.")})
 		return
-	}
-	if upgraded {
-		h.notifyPremiumUpgrade(r.Context(), userID, months, payment)
 	}
 	response := map[string]interface{}{
 		"message":   fmt.Sprintf("Payment verified! %s status activated successfully.", strings.Title(payment.TierName)),
@@ -304,6 +315,133 @@ func (h *BillingHandler) VerifyPayment(w http.ResponseWriter, r *http.Request) {
 		response["payment_method_saved"] = saved
 	}
 	json.NewEncoder(w).Encode(response)
+}
+
+func (h *BillingHandler) completeVerifiedPayment(ctx context.Context, payment *repository.BillingPayment, userID string, verification *services.PaymentVerification) (int, bool, error) {
+	if verification == nil || !verification.Paid {
+		return 0, false, errBillingPaymentNotPaid
+	}
+	if verification.AmountMinor != payment.AmountMinor ||
+		(payment.Currency != "" && verification.Currency != "" && !strings.EqualFold(verification.Currency, payment.Currency)) ||
+		(verification.UserID != "" && verification.UserID != userID) {
+		return 0, false, errBillingPaymentMismatch
+	}
+	months, upgraded, err := h.Repo.CompleteBillingPayment(ctx, payment.Reference, userID)
+	if err != nil {
+		return 0, false, err
+	}
+	if upgraded {
+		h.notifyPremiumUpgrade(ctx, userID, months, payment)
+	}
+	return months, upgraded, nil
+}
+
+func paystackWebhookSignatureValid(body []byte, signature, secret string) bool {
+	if signature == "" || secret == "" {
+		return false
+	}
+	provided, err := hex.DecodeString(signature)
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha512.New, []byte(secret))
+	_, _ = mac.Write(body)
+	return hmac.Equal(provided, mac.Sum(nil))
+}
+
+func (h *BillingHandler) PaystackWebhook(w http.ResponseWriter, r *http.Request) {
+	if h.Router == nil {
+		http.Error(w, "Paystack webhook is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	paystack, ok := h.Router.Paystack.(*services.PaystackGateway)
+	if !ok || paystack == nil || strings.TrimSpace(paystack.SecretKey) == "" {
+		http.Error(w, "Paystack webhook is not configured", http.StatusServiceUnavailable)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "Invalid webhook body", http.StatusBadRequest)
+		return
+	}
+	if !paystackWebhookSignatureValid(body, r.Header.Get("X-Paystack-Signature"), paystack.SecretKey) {
+		http.Error(w, "Invalid webhook signature", http.StatusUnauthorized)
+		return
+	}
+	var event struct {
+		Event string `json:"event"`
+		Data  struct {
+			Reference string `json:"reference"`
+			Status    string `json:"status"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &event); err != nil {
+		http.Error(w, "Invalid webhook payload", http.StatusBadRequest)
+		return
+	}
+	if event.Event != "charge.success" && event.Event != "charge.failed" {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	reference := strings.TrimSpace(event.Data.Reference)
+	if reference == "" {
+		http.Error(w, "Missing payment reference", http.StatusBadRequest)
+		return
+	}
+	payment, err := h.Repo.GetBillingPaymentByProviderSession(r.Context(), "paystack", reference)
+	if errors.Is(err, sql.ErrNoRows) {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if err != nil {
+		log.Printf("[BILLING WEBHOOK DB ERROR] Could not load Paystack intent: %v", err)
+		http.Error(w, "Could not load payment intent", http.StatusInternalServerError)
+		return
+	}
+	if event.Event == "charge.failed" {
+		newlyFailed, err := h.Repo.MarkBillingPaymentFailed(r.Context(), payment.Reference)
+		if err != nil {
+			log.Printf("[BILLING WEBHOOK DB ERROR] Could not mark Paystack payment failed: %v", err)
+			http.Error(w, "Could not update payment status", http.StatusInternalServerError)
+			return
+		}
+		if newlyFailed {
+			h.notifyPremiumActionRequired(r.Context(), payment.UserID, payment.Reference, "Your Paystack payment was declined. Please try again.")
+		}
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if !strings.EqualFold(event.Data.Status, "success") {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	verification, err := paystack.VerifyPaymentDetails(r.Context(), reference)
+	if err != nil {
+		log.Printf("[BILLING WEBHOOK] Paystack verification failed for intent %s: %v", payment.Reference, err)
+		http.Error(w, "Could not verify Paystack payment", http.StatusBadGateway)
+		return
+	}
+	_, _, err = h.completeVerifiedPayment(r.Context(), payment, payment.UserID, verification)
+	if err != nil {
+		log.Printf("[BILLING WEBHOOK] Could not complete Paystack intent %s: %v", payment.Reference, err)
+		if errors.Is(err, errBillingPaymentNotPaid) {
+			http.Error(w, "Paystack payment is not confirmed yet", http.StatusBadGateway)
+			return
+		}
+		if errors.Is(err, errBillingPaymentMismatch) {
+			http.Error(w, "Paystack payment did not match the order", http.StatusBadRequest)
+			return
+		}
+		http.Error(w, "Could not complete payment", http.StatusInternalServerError)
+		return
+	}
+	if verification.PaymentMethod != nil {
+		if _, saveErr := h.saveVerifiedPaymentMethod(r.Context(), payment.UserID, "paystack", verification.PaymentMethod); saveErr != nil {
+			log.Printf("[BILLING PAYMENT METHOD ERROR] Could not save card from Paystack webhook for user %s: %v", payment.UserID, saveErr)
+		}
+	}
+	w.WriteHeader(http.StatusOK)
 }
 
 func (h *BillingHandler) saveVerifiedPaymentMethod(ctx context.Context, userID, provider string, method *services.PaymentMethodInfo) (bool, error) {

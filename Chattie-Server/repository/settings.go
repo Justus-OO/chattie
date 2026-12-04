@@ -356,17 +356,23 @@ func (r *SettingsRepository) GetSettings(userID string) (models.SettingsPayload,
          COALESCE(us.conn_instagram, false),
          COALESCE(ub.status,''),
          COALESCE(TO_CHAR(ub.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), ''),
-         CASE
-            WHEN ub.tier_id = 1 THEN 'BASIC'
-            WHEN ub.tier_id = 2 THEN 'PREMIUM'
-            ELSE 'NONE' END AS PLAN
+         UPPER(COALESCE(tier.name, 'basic')) AS PLAN
       
       FROM users u
       LEFT JOIN user_profiles up ON u.id = up.user_id
       LEFT JOIN user_locations l ON u.id = l.user_id
       LEFT JOIN user_preferences upref ON u.id = upref.user_id
       LEFT JOIN user_settings us ON u.id = us.user_id
-      LEFT JOIN user_subscriptions ub ON u.id = ub.user_id
+      LEFT JOIN LATERAL (
+         SELECT subscription.status, subscription.expires_at, subscription.tier_id
+         FROM user_subscriptions subscription
+         WHERE subscription.user_id = u.id
+           AND LOWER(subscription.status) IN ('active', 'trialing')
+           AND (subscription.expires_at IS NULL OR subscription.expires_at > CURRENT_TIMESTAMP)
+         ORDER BY subscription.expires_at DESC NULLS FIRST
+         LIMIT 1
+      ) ub ON TRUE
+      LEFT JOIN subscription_tiers tier ON tier.id = ub.tier_id
       WHERE u.id = $1
    `
 	err := r.DB.QueryRow(query, userID).Scan(

@@ -10,8 +10,9 @@ import ChattieLoader from '../../components/ChattieLoader';
 
 // Services & Store
 import { chatService } from '../../api/chat.service';
-import { useAppStore } from '../../store/useAppStore';
+import { ChattieService } from '../../api/chattie.service';
 import { useI18n } from '../../i18n';
+import { normalizeSubscriptionPlan } from '../../utils/subscription';
 
 // ============================================================================
 // CONSTANTS
@@ -25,13 +26,12 @@ export default function RoomDirectory() {
   const navigate = useNavigate();
   const { t } = useI18n();
   
-  // --- STORE & PERMISSIONS ---
-  const currentUser = useAppStore((state) => state.user) || { id: 'me', name: 'You', tier: 'STANDARD' };
-  const userTier = currentUser?.tier || 'STANDARD'; // 'STANDARD', 'PREMIUM', 'VIP'
-  
-  const canCreatePrivate = userTier === 'PREMIUM' || userTier === 'VIP';
-  const canAccessExclusive = userTier === 'VIP';
-  const canAccessPrivate = userTier === 'PREMIUM' || userTier === 'VIP';
+  const [userTier, setUserTier] = useState(null);
+  const isUltraTier = userTier === 'ULTRA';
+  const isPaidTier = userTier === 'PREMIUM' || isUltraTier;
+  const canCreatePrivate = isPaidTier;
+  const canAccessExclusive = isUltraTier;
+  const canAccessPrivate = isPaidTier;
 
   // --- STATE ---
   const [rooms, setRooms] = useState([]);
@@ -45,6 +45,21 @@ export default function RoomDirectory() {
   const [roomCode, setRoomCode] = useState('');
   const [isJoiningByCode, setIsJoiningByCode] = useState(false);
   const isInitialLoading = isLoading && rooms.length === 0;
+
+  useEffect(() => {
+    let active = true;
+    ChattieService.getSettings()
+      .then((settings) => {
+        if (active) setUserTier(normalizeSubscriptionPlan(settings?.plan));
+      })
+      .catch((error) => {
+        if (active) {
+          console.error('Could not load membership for group access.', error);
+          setUserTier('UNKNOWN');
+        }
+      });
+    return () => { active = false; };
+  }, []);
   
   // --- UI TOGGLES ---
   const [previewRoom, setPreviewRoom] = useState(null);
@@ -213,11 +228,11 @@ export default function RoomDirectory() {
   // ============================================================================
   const handleJoinRoom = async (room) => {
     if (room.category === 'Exclusive' && !canAccessExclusive) {
-      toast.error(t('vipRequired'));
+      toast.error(t('ultraGroupRequired'));
       return;
     }
     if (room.isPrivate && !canAccessPrivate) {
-      toast.error(t('premiumRequired'));
+      toast.error(t('premiumGroupRequired'));
       return;
     }
 
@@ -273,7 +288,7 @@ export default function RoomDirectory() {
     const isVoiceRoom = formData.get('isVoiceRoom') === 'on';
 
     if (isPrivate && !canCreatePrivate) {
-      toast.error(t('premiumRequired'));
+      toast.error(t('premiumGroupRequired'));
       return;
     }
 
@@ -301,12 +316,12 @@ export default function RoomDirectory() {
 
       setRooms(prev => [formattedRoom, ...prev]);
       setShowCreateModal(false);
-      toast.success(t('loungeOpened', { name: formattedRoom.name }));
+      toast.success(t('groupOpened', { name: formattedRoom.name }));
       
       navigate(`/rooms/${formattedRoom.id}`, { state: { selectedRoom: formattedRoom } });
     } catch (error) {
       console.error("Failed to create room:", error);
-      toast.error(t('createLoungeFailed'));
+      toast.error(t('groupCreateFailed'));
     }
   };
 
@@ -325,31 +340,31 @@ export default function RoomDirectory() {
             </div>
             <div>
               <h1 className="hidden md:flex text-lg font-black text-white uppercase tracking-widest items-center gap-2">
-                {t('lounge')}
+                {t('groupDirectoryTitle')}
               </h1>
               <span className="text-[9px] font-bold text-green-400 uppercase tracking-widest flex items-center gap-1">
-                <span className="w-1.5 h-1.5 bg-green-500 animate-pulse rounded-full" /> {t('roomCountActive', { count: processedRooms.length })}
+                <span className="w-1.5 h-1.5 bg-green-500 animate-pulse rounded-full" /> {t('groupCountActive', { count: processedRooms.length })}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-4">
             <div className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 border-2 text-[9px] font-black uppercase tracking-widest
-              ${userTier === 'VIP' ? 'bg-yellow-500/10 border-yellow-500 text-yellow-500' : 
+              ${isUltraTier ? 'bg-yellow-500/10 border-yellow-500 text-yellow-500' :
                 userTier === 'PREMIUM' ? 'bg-blue-500/10 border-blue-500 text-blue-500' : 
                 'bg-zinc-900 border-zinc-700 text-zinc-400'}
             `}>
-              {userTier === 'VIP' && <Crown className="w-3 h-3" />}
+              {isUltraTier && <Crown className="w-3 h-3" />}
               {userTier === 'PREMIUM' && <Star className="w-3 h-3" />}
-              {userTier === 'STANDARD' && <Users className="w-3 h-3" />}
-              {userTier}
+              {userTier === 'BASIC' && <Users className="w-3 h-3" />}
+              {userTier || t('loading')}
             </div>
 
             <button 
               onClick={() => setShowCreateModal(true)}
               className="max-md:min-h-11 px-4 py-2 md:px-6 md:py-2 border-2 border-white bg-white text-black font-black uppercase tracking-widest text-[10px] hover:bg-zinc-200 transition-colors flex items-center justify-center gap-2"
             >
-                <Plus className="w-4 h-4" /> <span className="hidden md:inline">{t('startLounge')}</span>
+                <Plus className="w-4 h-4" /> <span className="hidden md:inline">{t('createGroup')}</span>
             </button>
           </div>
         </div>
@@ -360,7 +375,7 @@ export default function RoomDirectory() {
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
             <input 
               type="text" 
-              placeholder={t('roomSearchPlaceholder')}
+              placeholder={t('groupSearchPlaceholder')}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="max-md:min-h-11 w-full bg-zinc-950 border-2 border-zinc-800 rounded-none pl-9 pr-4 py-2.5 text-base md:text-xs font-bold text-white uppercase tracking-widest focus:outline-none focus:border-zinc-500 transition-colors placeholder:text-zinc-700"
@@ -376,7 +391,7 @@ export default function RoomDirectory() {
               aria-label={t('coreUiRoomInviteCode')}
             />
             <button disabled={isJoiningByCode || !roomCode.trim()} className="max-md:min-h-11 px-3 py-2 border-2 border-zinc-700 text-[9px] font-black uppercase tracking-widest text-white disabled:opacity-50">
-              {isJoiningByCode ? 'Joining…' : 'Join code'}
+              {isJoiningByCode ? t('joiningGroup') : t('joinWithCode')}
             </button>
           </form>
           
@@ -385,7 +400,7 @@ export default function RoomDirectory() {
               onClick={() => setDirectoryTab('discover')}
               className={`max-md:min-h-11 px-4 py-2 border-2 text-[10px] font-black uppercase tracking-widest whitespace-nowrap ${directoryTab === 'discover' ? 'bg-white text-black border-white' : 'bg-black text-zinc-500 border-zinc-800 hover:text-white'}`}
             >
-              Discover
+              {t('discoverGroups')}
             </button>
             <button
               onClick={() => {
@@ -394,7 +409,7 @@ export default function RoomDirectory() {
               }}
               className={`max-md:min-h-11 px-4 py-2 border-2 text-[10px] font-black uppercase tracking-widest whitespace-nowrap ${directoryTab === 'joined' ? 'bg-white text-black border-white' : 'bg-black text-zinc-500 border-zinc-800 hover:text-white'}`}
             >
-              My rooms
+              {t('myGroups')}
             </button>
             {directoryTab === 'discover' && CATEGORIES.map(cat => {
               const isExclusive = cat === 'Exclusive';
@@ -405,7 +420,7 @@ export default function RoomDirectory() {
                   key={cat}
                   onClick={() => {
                     if (isLocked) {
-                      toast.error(t('vipRequired'));
+                      toast.error(t('ultraGroupRequired'));
                       return;
                     }
                     setActiveCategory(cat);
@@ -434,28 +449,28 @@ export default function RoomDirectory() {
           <div className="flex items-center justify-between mb-4 border-b-2 border-zinc-800 pb-2">
             <h2 className="text-[10px] font-black uppercase tracking-widest text-zinc-500 flex items-center gap-2">
               {activeCategory === 'Trending' ? <Flame className="w-3.5 h-3.5 text-zinc-400" /> : <Hash className="w-3.5 h-3.5 text-zinc-400" />} 
-              {activeCategory === 'All' ? t('availableLounges') : t('categoryLounges', { category: activeCategory })}
+              {activeCategory === 'All' ? t('availableGroups') : t('categoryGroups', { category: activeCategory })}
             </h2>
           </div>
           
           {isInitialLoading ? (
             <div className="w-full py-20 flex flex-col items-center justify-center text-center border-2 border-dashed border-zinc-800 bg-zinc-950/50">
-              <ChattieLoader size={72} label={`${t('loading')} ${t('lounges')}...`} />
+              <ChattieLoader size={72} label={`${t('loading')} ${t('groupDirectoryTitle')}...`} />
             </div>
           ) : processedRooms.length === 0 ? (
             <div className="w-full py-20 flex flex-col items-center justify-center text-center border-2 border-dashed border-zinc-800 bg-zinc-950/50">
               <div className="w-16 h-16 bg-black flex items-center justify-center border-2 border-zinc-800 mb-4">
                 <Search className="w-6 h-6 text-zinc-600" />
               </div>
-              <h3 className="text-sm font-black text-white mb-2 uppercase tracking-widest">{t('noLounges')}</h3>
+              <h3 className="text-sm font-black text-white mb-2 uppercase tracking-widest">{t('noGroups')}</h3>
               <p className="text-zinc-500 text-xs font-bold uppercase tracking-widest max-w-sm mb-6 leading-relaxed">
-                {t('roomsNotFoundStart')}
+                {t('groupNotFoundStart')}
               </p>
               <button 
                 onClick={() => setShowCreateModal(true)}
                 className="px-6 py-3 border-2 border-zinc-600 bg-zinc-800 text-white font-black uppercase tracking-widest text-[10px] hover:bg-zinc-700 transition-colors"
               >
-                {t('startLounge')}
+                {t('createGroup')}
               </button>
             </div>
           ) : (
@@ -499,7 +514,7 @@ export default function RoomDirectory() {
                           'bg-black text-green-500 border-zinc-800'}
                       `}>
                         {room.category === 'Exclusive' ? (
-                          <><Shield className="w-3 h-3" /> VIP</>
+                          <><Shield className="w-3 h-3" /> ULTRA</>
                         ) : room.isPrivate ? (
                           <><Lock className="w-3 h-3" /> {t('privateShort')}</>
                         ) : (
@@ -537,7 +552,7 @@ export default function RoomDirectory() {
                 disabled={isLoadingMore}
                 className="px-6 py-3 border-2 border-zinc-700 bg-zinc-950 text-white text-[10px] font-black uppercase tracking-widest hover:border-white disabled:opacity-50"
               >
-                {isLoadingMore ? 'Loading…' : 'Load more rooms'}
+                {isLoadingMore ? t('loading') : t('loadMoreGroups')}
               </button>
             </div>
           )}
@@ -560,7 +575,7 @@ export default function RoomDirectory() {
                   <span className={`px-2 py-0.5 border text-[8px] font-black uppercase tracking-widest inline-flex items-center gap-1 mb-1
                     ${previewRoom.isVoiceRoom ? 'bg-purple-950/40 border-purple-800 text-purple-400' : 'bg-zinc-900 border-zinc-800 text-zinc-400'}
                   `}>
-                    {previewRoom.isVoiceRoom ? <><Mic className="w-2.5 h-2.5" /> {t('voiceStageType')}</> : <><MessageSquare className="w-2.5 h-2.5" /> {t('textLoungeType')}</>}
+                    {previewRoom.isVoiceRoom ? <><Mic className="w-2.5 h-2.5" /> {t('voiceStageType')}</> : <><MessageSquare className="w-2.5 h-2.5" /> {t('groupTextChat')}</>}
                   </span>
                 </div>
               </div>
@@ -588,7 +603,7 @@ export default function RoomDirectory() {
               </div>
 
               <div className="bg-zinc-950 p-4 border-2 border-zinc-800 mb-6">
-                <h3 className="text-[9px] font-black text-zinc-600 uppercase tracking-widest mb-2">{t('aboutLounge')}</h3>
+                <h3 className="text-[9px] font-black text-zinc-600 uppercase tracking-widest mb-2">{t('aboutGroup')}</h3>
                 <p className="text-xs font-bold text-zinc-300 uppercase tracking-widest leading-relaxed mb-4">
                   {previewRoom.desc || t('noDescription')}
                 </p>
@@ -644,7 +659,7 @@ export default function RoomDirectory() {
             
             <div className="p-4 border-b-2 border-zinc-800 bg-zinc-950 flex justify-between items-center shrink-0">
               <h2 className="font-black text-sm uppercase tracking-widest text-white flex items-center gap-2">
-                <Plus className="w-4 h-4 text-zinc-400" /> {t('startLounge')}
+                <Plus className="w-4 h-4 text-zinc-400" /> {t('createGroup')}
               </h2>
               <button onClick={() => setShowCreateModal(false)} aria-label={t('close')} className="max-md:min-h-11 max-md:min-w-11 p-1 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
                 <X className="w-5 h-5" />
@@ -665,12 +680,12 @@ export default function RoomDirectory() {
                     />
                   </div>
                   <div className="flex-1">
-                    <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">{t('loungeName')}</label>
+                    <label className="text-[10px] font-black text-zinc-500 uppercase tracking-widest block mb-2">{t('groupName')}</label>
                     <input 
                       type="text" 
                       name="roomName"
                       required
-                      placeholder={t('loungeSearchExample')}
+                      placeholder={t('groupNameExample')}
                       className="max-md:min-h-11 w-full h-10 bg-zinc-950 border-2 border-zinc-800 px-3 text-base md:text-xs font-bold text-white uppercase tracking-widest focus:border-zinc-500 outline-none placeholder:text-zinc-700"
                     />
                   </div>
@@ -684,7 +699,7 @@ export default function RoomDirectory() {
                   >
                     {CATEGORIES.filter(c => c !== 'All' && c !== 'Trending').map(cat => (
                       <option key={cat} value={cat} disabled={cat === 'Exclusive' && !canAccessExclusive}>
-                        {cat} {cat === 'Exclusive' && !canAccessExclusive ? '(VIP)' : ''}
+                        {cat} {cat === 'Exclusive' && !canAccessExclusive ? '(ULTRA)' : ''}
                       </option>
                     ))}
                   </select>
@@ -696,7 +711,7 @@ export default function RoomDirectory() {
                     name="desc"
                     required
                     rows="3"
-                    placeholder={t('loungeDescriptionPlaceholder')}
+                    placeholder={t('groupDescriptionPlaceholder')}
                     className="w-full bg-zinc-950 border-2 border-zinc-800 p-3 text-base md:text-xs font-bold text-white uppercase tracking-widest focus:border-zinc-500 outline-none resize-none custom-scrollbar placeholder:text-zinc-700"
                   ></textarea>
                 </div>
@@ -718,10 +733,10 @@ export default function RoomDirectory() {
                 >
                   <div>
                     <h4 className="text-xs font-black text-white uppercase tracking-widest mb-1 flex items-center gap-2">
-                      <Mic className="w-3.5 h-3.5 text-purple-400" /> Live Voice Stage
+                      <Mic className="w-3.5 h-3.5 text-purple-400" /> {t('voiceGroup')}
                     </h4>
                     <p className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">
-                      Enable zero-latency WebRTC voice communication.
+                      {t('voiceGroupDescription')}
                     </p>
                   </div>
                   <input type="checkbox" id="isVoiceRoom" name="isVoiceRoom" className="w-4 h-4 accent-purple-500" />
@@ -734,10 +749,10 @@ export default function RoomDirectory() {
                 >
                   <div>
                     <h4 className="text-xs font-black text-white uppercase tracking-widest mb-1 flex items-center gap-2">
-                      Private Lounge {!canCreatePrivate && <Lock className="w-3 h-3 text-yellow-500" />}
+                      {t('privateGroup')} {!canCreatePrivate && <Lock className="w-3 h-3 text-yellow-500" />}
                     </h4>
                     <p className="text-[9px] font-bold text-zinc-500 uppercase tracking-widest">
-                      {canCreatePrivate ? 'Only cats with an invite link or code can join.' : 'Upgrade to Premium to create private lounges.'}
+                      {canCreatePrivate ? t('privateGroupInviteDescription') : t('premiumGroupRequired')}
                     </p>
                   </div>
                   <input type="checkbox" id="isPrivate" name="isPrivate" disabled={!canCreatePrivate} className="w-4 h-4 accent-zinc-500" />
@@ -750,7 +765,7 @@ export default function RoomDirectory() {
                   type="submit"
                   className="w-full py-3 border-2 border-white bg-white text-black text-[10px] font-black uppercase tracking-widest hover:bg-zinc-200 transition-colors"
                 >
-                  Create & Enter Lounge
+                  {t('createGroupAndEnter')}
                 </button>
               </div>
             </form>

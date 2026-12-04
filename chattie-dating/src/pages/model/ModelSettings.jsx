@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
+import ToggleSwitch from '../../components/ToggleSwitch';
 import AIDraftAssistant from '../../components/AIDraftAssistant';
 import { creatorService } from '../../api/creator.service';
 import { settingsService } from '../../api/settings.service';
@@ -55,21 +56,7 @@ const PAYOUT_NETWORKS = [
 const NO_PROFILE_INTERESTS = [];
 
 function SettingsToggle({ checked, onChange, label, disabled = false }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onChange}
-      className={`relative h-6 w-11 shrink-0 border transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-300 disabled:cursor-not-allowed disabled:opacity-50 ${
-        checked ? 'border-amber-300 bg-amber-300' : 'border-zinc-600 bg-black'
-      }`}
-    >
-      <span className={`absolute top-1 h-3.5 w-3.5 transition-transform ${checked ? 'translate-x-5 bg-black' : 'translate-x-1 bg-zinc-500'}`} />
-    </button>
-  );
+  return <ToggleSwitch enabled={checked} onChange={onChange} label={label} disabled={disabled} />;
 }
 
 function SettingsSection({ icon: Icon, title, description, children }) {

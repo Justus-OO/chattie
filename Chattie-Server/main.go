@@ -257,6 +257,7 @@ func main() {
 	r.Post("/api/auth/apple", authHandler.AppleSignIn)
 	r.Get("/ws", chatHandler.HandleWebSocket)
 	r.Post("/api/subscriptions/mpesa/callback", billingHandler.MpesaCallback)
+	r.Post("/api/subscriptions/paystack/webhook", billingHandler.PaystackWebhook)
 	r.Post("/api/afterdark/payments/mpesa/callback", adPaymentsHandler.MpesaCallback)
 	r.Post("/api/afterdark/payments/paystack/webhook", adPaymentsHandler.PaystackWebhook)
 	r.Post("/api/afterdark/payments/stripe/webhook", adPaymentsHandler.StripeWebhook)
