@@ -827,6 +827,61 @@ func (h *ADPaymentsHandler) reconcile(ctx context.Context, intent *repository.AD
 	return completed, nil
 }
 
+func (h *ADPaymentsHandler) ReconcilePendingADPayments(ctx context.Context, limit int) {
+	if h.Finance == nil || limit <= 0 {
+		return
+	}
+	intents, err := h.Finance.ClaimPendingADPaymentIntents(ctx, limit)
+	if err != nil {
+		log.Printf("[AFTER DARK PAYMENT WORKER] Could not claim pending payment intents: %v", err)
+		return
+	}
+	for index, intent := range intents {
+		if ctx.Err() != nil {
+			for _, pending := range intents[index:] {
+				if err := h.scheduleADPaymentReconciliation(ctx, pending.ID, 30*time.Second, ""); err != nil {
+					log.Printf("[AFTER DARK PAYMENT WORKER] Could not release claim for payment %s during shutdown: %v", pending.ID, err)
+				}
+			}
+			return
+		}
+
+		reconcileCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		reconciled, reconcileErr := h.reconcile(reconcileCtx, &intent, nil)
+		cancel()
+		if reconcileErr != nil {
+			retryAfter := adPaymentReconciliationRetryDelay(intent.ReconciliationAttempts)
+			if scheduleErr := h.scheduleADPaymentReconciliation(ctx, intent.ID, retryAfter, reconcileErr.Error()); scheduleErr != nil {
+				log.Printf("[AFTER DARK PAYMENT WORKER] Could not schedule retry for payment %s: %v (reconciliation error: %v)", intent.ID, scheduleErr, reconcileErr)
+				continue
+			}
+			log.Printf("[AFTER DARK PAYMENT WORKER] Reconciliation failed for payment %s; retry scheduled in %s: %v", intent.ID, retryAfter, reconcileErr)
+			continue
+		}
+		if reconciled != nil && reconciled.Status == "pending" {
+			if err := h.scheduleADPaymentReconciliation(ctx, intent.ID, 2*time.Minute, ""); err != nil {
+				log.Printf("[AFTER DARK PAYMENT WORKER] Could not reschedule pending payment %s: %v", intent.ID, err)
+			}
+		}
+	}
+}
+
+func (h *ADPaymentsHandler) scheduleADPaymentReconciliation(ctx context.Context, intentID string, retryAfter time.Duration, lastError string) error {
+	scheduleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	return h.Finance.ScheduleADPaymentReconciliation(scheduleCtx, intentID, retryAfter, lastError)
+}
+
+func adPaymentReconciliationRetryDelay(attempts int) time.Duration {
+	if attempts < 1 {
+		attempts = 1
+	}
+	if attempts > 5 {
+		attempts = 5
+	}
+	return time.Minute * time.Duration(1<<(attempts-1))
+}
+
 func (h *ADPaymentsHandler) notifyADPaymentCompleted(ctx context.Context, intent *repository.ADPaymentIntent) {
 	if h.Events == nil {
 		return

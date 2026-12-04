@@ -212,13 +212,20 @@ CREATE TABLE IF NOT EXISTS ad_payment_intents (
     message TEXT NOT NULL DEFAULT '',
     receipt_number TEXT,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reconciliation_claimed_at TIMESTAMP WITH TIME ZONE,
+    reconciliation_attempts INTEGER NOT NULL DEFAULT 0,
+    reconciliation_next_attempt_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reconciliation_last_error TEXT NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ad_payment_provider_session_idx
     ON ad_payment_intents (provider, provider_session_id)
     WHERE provider_session_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ad_payment_user_status_idx
     ON ad_payment_intents (user_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS ad_payment_reconciliation_queue_idx
+    ON ad_payment_intents (reconciliation_next_attempt_at, created_at)
+    WHERE status = 'pending' AND provider_session_id IS NOT NULL;
 
 -- Tracks creator withdrawal requests and reserved funds
 CREATE TABLE IF NOT EXISTS ad_withdrawals (

@@ -212,6 +212,8 @@ func main() {
 	adSubscriptionHandler := handlers.NewADSubscriptionHandler(adSubscriptionRepo)
 	adLiveHandler := handlers.NewADLiveHandler(adLiveRepo, adFinanceRepo, uploadService)
 	adPaymentsHandler := handlers.NewADPaymentsHandler(adFinanceRepo, adBillingRepo, repo, eventHandler, stripeGateway, paystackGateway, mpesaGateway, adLiveHandler.RoomClient)
+	adPaymentReconciliationWorker := workers.NewADPaymentReconciliationWorker(adPaymentsHandler)
+	adPaymentReconciliationWorker.Start(context.Background())
 	adSettingsHandler := handlers.NewADSettingsHandler(adSettingsRepo)
 	// adMediaHandler := handlers.NewADMediaHandler(adMediaRepo, uploadService) // Ready for Phase 2 completion
 

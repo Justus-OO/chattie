@@ -17,23 +17,24 @@ var ErrADWalletCoversPurchase = errors.New("wallet balance now covers the full P
 var ErrADLivePassAlreadyUnlocked = errors.New("live pass is already unlocked")
 
 type ADPaymentIntent struct {
-	ID                    string
-	UserID                string
-	PaymentType           string
-	TargetID              string
-	CreatorID             string
-	AmountCents           int64
-	Currency              string
-	SettlementAmountCents int64
-	SettlementCurrency    string
-	WalletAmountCents     int64
-	ExchangeRate          float64
-	Provider              string
-	ProviderSessionID     string
-	MerchantRequestID     string
-	Status                string
-	Message               string
-	ReceiptNumber         string
+	ID                     string
+	UserID                 string
+	PaymentType            string
+	TargetID               string
+	CreatorID              string
+	AmountCents            int64
+	Currency               string
+	SettlementAmountCents  int64
+	SettlementCurrency     string
+	WalletAmountCents      int64
+	ExchangeRate           float64
+	Provider               string
+	ProviderSessionID      string
+	MerchantRequestID      string
+	Status                 string
+	Message                string
+	ReceiptNumber          string
+	ReconciliationAttempts int
 }
 
 func (r *ADFinanceRepository) CreateADPaymentIntent(ctx context.Context, userID, paymentType, targetID, provider string, amountCents int64, useWallet bool, message, currency string, kesPerUSD float64) (*ADPaymentIntent, error) {
@@ -530,7 +531,7 @@ func (r *ADFinanceRepository) MarkADPaymentFailed(ctx context.Context, intentID 
 	var walletAmount int64
 	err = tx.QueryRowContext(ctx, `
 		UPDATE ad_payment_intents
-		SET status = 'failed', updated_at = CURRENT_TIMESTAMP
+			SET status = 'failed', reconciliation_claimed_at = NULL, updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1 AND status = 'pending'
 		RETURNING user_id::text, wallet_amount_cents`,
 		intentID).Scan(&userID, &walletAmount)
@@ -583,6 +584,104 @@ func (r *ADFinanceRepository) GetADPaymentByProviderSession(ctx context.Context,
 		       status, COALESCE(message, ''), COALESCE(receipt_number, '')
 		FROM ad_payment_intents WHERE provider = $1 AND provider_session_id = $2`,
 		provider, sessionID)
+}
+
+func (r *ADFinanceRepository) ClaimPendingADPaymentIntents(ctx context.Context, limit int) ([]ADPaymentIntent, error) {
+	if limit <= 0 {
+		return nil, fmt.Errorf("payment reconciliation batch size must be positive")
+	}
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `
+		WITH candidates AS (
+			SELECT id
+			FROM ad_payment_intents
+			WHERE status = 'pending'
+			  AND NULLIF(BTRIM(provider_session_id), '') IS NOT NULL
+			  AND created_at <= CURRENT_TIMESTAMP - INTERVAL '2 minutes'
+			  AND reconciliation_next_attempt_at <= CURRENT_TIMESTAMP
+			  AND (
+				reconciliation_claimed_at IS NULL
+				OR reconciliation_claimed_at < CURRENT_TIMESTAMP - INTERVAL '3 minutes'
+			  )
+			ORDER BY created_at, id
+			LIMIT $1
+			FOR UPDATE SKIP LOCKED
+		), claimed AS (
+			UPDATE ad_payment_intents intent
+			SET reconciliation_claimed_at = CURRENT_TIMESTAMP,
+				reconciliation_attempts = intent.reconciliation_attempts + 1
+			FROM candidates
+			WHERE intent.id = candidates.id
+			RETURNING intent.id::text, intent.user_id::text, intent.payment_type,
+				COALESCE(intent.target_id, ''), COALESCE(intent.creator_id::text, ''),
+				intent.amount_cents, intent.currency, intent.settlement_amount_cents,
+				intent.settlement_currency, intent.wallet_amount_cents,
+				intent.exchange_rate::float8, intent.provider,
+				COALESCE(intent.provider_session_id, ''),
+				COALESCE(intent.merchant_request_id, ''), intent.status,
+				COALESCE(intent.message, ''), COALESCE(intent.receipt_number, ''),
+				intent.reconciliation_attempts
+		)
+		SELECT * FROM claimed
+		ORDER BY id
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	intents := make([]ADPaymentIntent, 0)
+	for rows.Next() {
+		var intent ADPaymentIntent
+		if err := rows.Scan(
+			&intent.ID, &intent.UserID, &intent.PaymentType, &intent.TargetID,
+			&intent.CreatorID, &intent.AmountCents, &intent.Currency,
+			&intent.SettlementAmountCents, &intent.SettlementCurrency,
+			&intent.WalletAmountCents, &intent.ExchangeRate, &intent.Provider,
+			&intent.ProviderSessionID, &intent.MerchantRequestID, &intent.Status,
+			&intent.Message, &intent.ReceiptNumber, &intent.ReconciliationAttempts,
+		); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		intents = append(intents, intent)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return intents, nil
+}
+
+func (r *ADFinanceRepository) ScheduleADPaymentReconciliation(
+	ctx context.Context,
+	intentID string,
+	retryAfter time.Duration,
+	lastError string,
+) error {
+	if retryAfter < 0 {
+		return fmt.Errorf("payment reconciliation retry delay cannot be negative")
+	}
+	if len(lastError) > 1000 {
+		lastError = lastError[:1000]
+	}
+	_, err := r.DB.ExecContext(ctx, `
+		UPDATE ad_payment_intents
+		SET reconciliation_claimed_at = NULL,
+			reconciliation_next_attempt_at = CURRENT_TIMESTAMP + ($2 * INTERVAL '1 second'),
+			reconciliation_last_error = $3
+		WHERE id = $1 AND status = 'pending'
+	`, intentID, int64(retryAfter.Seconds()), lastError)
+	return err
 }
 
 func (r *ADFinanceRepository) getADPaymentIntent(ctx context.Context, query string, args ...interface{}) (*ADPaymentIntent, error) {
@@ -650,7 +749,8 @@ func (r *ADFinanceRepository) CompleteADPayment(ctx context.Context, intentID st
 	}
 	if _, err := tx.ExecContext(ctx, `
 		UPDATE ad_payment_intents
-		SET status = 'completed', receipt_number = NULLIF($2, ''), updated_at = $3
+		SET status = 'completed', reconciliation_claimed_at = NULL,
+			reconciliation_last_error = '', receipt_number = NULLIF($2, ''), updated_at = $3
 		WHERE id = $1`,
 		intent.ID, receipt, time.Now()); err != nil {
 		return nil, false, err
