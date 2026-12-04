@@ -94,12 +94,10 @@ func (h *ADFinanceHandler) RequestWithdrawal(w http.ResponseWriter, r *http.Requ
 	}
 	switch method.Provider {
 	case "mpesa", "paystack_mobile_money":
-		phone, err := services.NormalizeMpesaPhone(method.AccountNumber)
-		if err != nil {
+		if _, err := services.NormalizeMpesaPhone(method.AccountNumber); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		method.AccountNumber = phone
 	}
 	if err := h.validateWithdrawalProvider(method.Provider); err != nil {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
@@ -144,46 +142,11 @@ func (h *ADFinanceHandler) RequestWithdrawal(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	preassignedProviderReference := ""
-	if method.Provider == "paystack_bank" || method.Provider == "paystack_mobile_money" {
-		preassignedProviderReference = withdrawal.ID
-	}
-	if err := h.Repo.BeginWithdrawalSubmission(r.Context(), withdrawal.ID, preassignedProviderReference); err != nil {
-		log.Printf("[AFTER DARK PAYOUT] Could not mark withdrawal %s as submitting: %v", withdrawal.ID, err)
-		http.Error(w, localized(r.Context(), "ErrCouldNotSafelyStartPayoutSubmissionFundsRemainReservedF", "Could not safely start payout submission. Funds remain reserved for retry."), http.StatusInternalServerError)
-		return
-	}
-
-	providerReference, conversationID, err := h.dispatchWithdrawal(r, withdrawal, method)
-	if err != nil {
-		if services.PayoutFailureIsDefinitive(err) {
-			revertReason := "Provider definitively rejected payout: " + err.Error()
-			if revertErr := h.Repo.FailWithdrawalBeforeSubmission(r.Context(), withdrawal.ID, revertReason); revertErr != nil {
-				log.Printf("[AFTER DARK PAYOUT] Could not reverse rejected withdrawal %s: %v (submission error: %v)", withdrawal.ID, revertErr, err)
-			}
-		} else {
-			log.Printf("[AFTER DARK PAYOUT] Submission outcome is unknown for withdrawal %s; funds remain reserved for reconciliation: %v", withdrawal.ID, err)
-		}
-		status := http.StatusBadGateway
-		if isWithdrawalValidationError(err) {
-			status = http.StatusBadRequest
-			http.Error(w, "The payout provider rejected the saved payout details. Check the recipient details and try again.", status)
-			return
-		}
-		http.Error(w, "The payout provider could not start this transfer. Please try again later; if your balance remains reserved, contact support.", status)
-		return
-	}
-	if err := h.Repo.SetWithdrawalProvider(r.Context(), withdrawal.ID, method.Provider, providerReference, conversationID); err != nil {
-		log.Printf("[AFTER DARK PAYOUT] Provider accepted withdrawal %s but reference tracking failed: %v", withdrawal.ID, err)
-		http.Error(w, localized(r.Context(), "MsgPayoutWasSubmittedButItsStatusCouldNotBeRecordedContact", "Payout was submitted but its status could not be recorded; contact support"), http.StatusInternalServerError)
-		return
-	}
-
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
 	json.NewEncoder(w).Encode(map[string]string{
-		"id": withdrawal.ID, "status": "processing",
-		"provider": method.Provider, "message": localized(r.Context(), "MsgPayoutSubmittedItsStatusWillUpdateWhenTheProviderConfir", "Payout submitted. Its status will update when the provider confirms delivery."),
+		"id": withdrawal.ID, "status": "requested",
+		"provider": method.Provider, "message": localized(r.Context(), "MsgPayoutRequestQueued", "Payout request queued. Its status will update as the provider processes it."),
 	})
 }
 
@@ -201,39 +164,6 @@ func (h *ADFinanceHandler) validateWithdrawalProvider(provider string) error {
 		return nil
 	default:
 		return errors.New("unsupported payout provider")
-	}
-}
-
-func (h *ADFinanceHandler) dispatchWithdrawal(r *http.Request, withdrawal *models.ADWithdrawal, method *repository.ADPayoutMethod) (string, string, error) {
-	switch method.Provider {
-	case "mpesa":
-		if h.Mpesa == nil {
-			return "", "", errors.New("M-Pesa payouts are not configured")
-		}
-		transfer, err := h.Mpesa.SendB2C(r.Context(), method.AccountNumber, withdrawal.ID, withdrawal.PayoutAmountCents/100)
-		if err != nil {
-			return "", "", err
-		}
-		return transfer.OriginatorConversationID, transfer.ConversationID, nil
-	case "paystack_bank", "paystack_mobile_money":
-		if h.Paystack == nil {
-			return "", "", errors.New("Paystack payouts are not configured")
-		}
-		recipientType := "bank"
-		if method.Provider == "paystack_mobile_money" {
-			recipientType = "mobile_money"
-		}
-		recipientCode, err := h.Paystack.CreateTransferRecipient(r.Context(), recipientType, method.AccountName, method.AccountNumber, method.BankCode)
-		if err != nil {
-			return "", "", &services.PayoutNotSubmittedError{Err: err}
-		}
-		transfer, err := h.Paystack.InitiateTransfer(r.Context(), withdrawal.PayoutAmountCents, recipientCode, withdrawal.ID, "After Dark creator earnings payout")
-		if err != nil {
-			return "", "", err
-		}
-		return transfer.Reference, "", nil
-	default:
-		return "", "", errors.New("unsupported payout provider")
 	}
 }
 
@@ -256,20 +186,6 @@ func withdrawalAmounts(provider string, amountCents int64) (int64, int64, error)
 		return 0, 0, errors.New("Withdrawal amount must exceed the payout fee")
 	}
 	return amountCents - feeCents, feeCents, nil
-}
-
-func isWithdrawalValidationError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "invalid") ||
-		strings.Contains(msg, "required") ||
-		strings.Contains(msg, "must be") ||
-		strings.Contains(msg, "phone number") ||
-		strings.Contains(msg, "account") ||
-		strings.Contains(msg, "validation") ||
-		strings.Contains(msg, "unsupported payout provider")
 }
 
 // POST /api/afterdark/me/payout-methods

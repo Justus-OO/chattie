@@ -25,6 +25,18 @@ type ADPayoutMethod struct {
 	BankCode      string
 }
 
+type ADWithdrawalSubmission struct {
+	ID                string
+	UserID            string
+	AmountCents       int64
+	PayoutAmountCents int64
+	PayoutMethodID    string
+	Provider          string
+	AccountNumber     string
+	AccountName       string
+	BankCode          string
+}
+
 var (
 	ErrInsufficientClearedFunds = errors.New("insufficient cleared funds for payout")
 	ErrPayoutMethodNotFound     = errors.New("payout method not found")
@@ -312,12 +324,81 @@ func (r *ADFinanceRepository) RequestWithdrawal(ctx context.Context, withdrawal 
 	return tx.Commit()
 }
 
-func (r *ADFinanceRepository) BeginWithdrawalSubmission(ctx context.Context, withdrawalID, providerReference string) error {
+func (r *ADFinanceRepository) ClaimRequestedWithdrawals(ctx context.Context, limit int) ([]ADWithdrawalSubmission, error) {
+	if limit <= 0 {
+		return nil, errors.New("withdrawal claim batch size must be positive")
+	}
+	tx, err := r.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `
+		WITH candidates AS (
+			SELECT id
+			FROM ad_withdrawals
+			WHERE status = 'requested'
+			ORDER BY created_at, id
+			LIMIT $1
+			FOR UPDATE SKIP LOCKED
+		), claimed AS (
+			UPDATE ad_withdrawals w
+			SET status = 'submitting',
+				provider_reference = CASE
+					WHEN w.provider IN ('paystack_bank', 'paystack_mobile_money') THEN w.id::text
+					ELSE COALESCE(w.provider_reference, '')
+				END,
+				updated_at = CURRENT_TIMESTAMP
+			FROM candidates c
+			WHERE w.id = c.id
+			RETURNING w.id::text, w.user_id::text, w.amount_cents, w.payout_amount_cents,
+				w.payout_method_id, w.provider
+		)
+		SELECT c.id, c.user_id, c.amount_cents, c.payout_amount_cents,
+			c.payout_method_id, c.provider,
+			COALESCE(pm.account_number, ''), COALESCE(pm.account_name, ''),
+			COALESCE(pm.bank_code, '')
+		FROM claimed c
+		LEFT JOIN ad_payout_methods pm ON pm.id::text = c.payout_method_id
+		ORDER BY c.id
+	`, limit)
+	if err != nil {
+		return nil, err
+	}
+	submissions := make([]ADWithdrawalSubmission, 0)
+	for rows.Next() {
+		var submission ADWithdrawalSubmission
+		if err := rows.Scan(
+			&submission.ID, &submission.UserID, &submission.AmountCents,
+			&submission.PayoutAmountCents, &submission.PayoutMethodID,
+			&submission.Provider, &submission.AccountNumber,
+			&submission.AccountName, &submission.BankCode,
+		); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		submissions = append(submissions, submission)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return submissions, nil
+}
+
+func (r *ADFinanceRepository) MarkWithdrawalSubmissionUnknown(ctx context.Context, withdrawalID string) error {
 	result, err := r.DB.ExecContext(ctx, `
 		UPDATE ad_withdrawals
-		SET status = 'submitting', provider_reference = $2, updated_at = CURRENT_TIMESTAMP
-		WHERE id = $1 AND status = 'requested'
-	`, withdrawalID, providerReference)
+		SET status = 'submission_unknown', updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1 AND status = 'submitting'
+	`, withdrawalID)
 	if err != nil {
 		return err
 	}
@@ -325,10 +406,43 @@ func (r *ADFinanceRepository) BeginWithdrawalSubmission(ctx context.Context, wit
 	if err != nil {
 		return err
 	}
-	if rows != 1 {
-		return errors.New("withdrawal is no longer awaiting provider submission")
+	if rows == 1 {
+		return nil
 	}
-	return nil
+	var status string
+	if err := r.DB.QueryRowContext(ctx, `SELECT status FROM ad_withdrawals WHERE id = $1`, withdrawalID).Scan(&status); err != nil {
+		return err
+	}
+	if status == "submission_unknown" || status == "processing" || status == "paid" || status == "failed" {
+		return nil
+	}
+	return fmt.Errorf("cannot mark withdrawal %s submission unknown from status %q", withdrawalID, status)
+}
+
+func (r *ADFinanceRepository) MarkStaleSubmissionsUnknown(ctx context.Context, limit int) (int, error) {
+	if limit <= 0 {
+		return 0, errors.New("recovery batch size must be positive")
+	}
+	result, err := r.DB.ExecContext(ctx, `
+		WITH stale AS (
+			SELECT id
+			FROM ad_withdrawals
+			WHERE status = 'submitting'
+			  AND updated_at < CURRENT_TIMESTAMP - INTERVAL '2 minutes'
+			ORDER BY updated_at
+			LIMIT $1
+			FOR UPDATE SKIP LOCKED
+		)
+		UPDATE ad_withdrawals w
+		SET status = 'submission_unknown', updated_at = CURRENT_TIMESTAMP
+		FROM stale
+		WHERE w.id = stale.id AND w.status = 'submitting'
+	`, limit)
+	if err != nil {
+		return 0, err
+	}
+	count, err := result.RowsAffected()
+	return int(count), err
 }
 
 func (r *ADFinanceRepository) RecoverFailedWithdrawalReversals(ctx context.Context, limit int) (int, error) {
@@ -520,7 +634,7 @@ func (r *ADFinanceRepository) SetWithdrawalProvider(ctx context.Context, withdra
 	result, err := r.DB.ExecContext(ctx, `
 		UPDATE ad_withdrawals SET status = 'processing',
 			provider_reference = $3, provider_conversation_id = $4, updated_at = CURRENT_TIMESTAMP
-		WHERE id = $1 AND status = 'submitting' AND provider = $2
+		WHERE id = $1 AND status IN ('submitting', 'submission_unknown') AND provider = $2
 	`, withdrawalID, provider, providerReference, conversationID)
 	if err != nil {
 		return err
@@ -547,6 +661,12 @@ func (r *ADFinanceRepository) SetWithdrawalProvider(ctx context.Context, withdra
 		}
 	}
 	return nil
+}
+
+func (r *ADFinanceRepository) GetWithdrawalStatus(ctx context.Context, withdrawalID string) (string, error) {
+	var status string
+	err := r.DB.QueryRowContext(ctx, `SELECT status FROM ad_withdrawals WHERE id = $1`, withdrawalID).Scan(&status)
+	return status, err
 }
 
 func (r *ADFinanceRepository) FailWithdrawalBeforeSubmission(ctx context.Context, withdrawalID, reason string) error {
@@ -616,7 +736,7 @@ func (r *ADFinanceRepository) CompleteWithdrawal(ctx context.Context, provider, 
 	err = tx.QueryRowContext(ctx, `
 		UPDATE ad_withdrawals SET status = $4, failure_reason = NULLIF($5, ''), updated_at = CURRENT_TIMESTAMP
 		WHERE (provider = $1 OR ($1 = 'paystack' AND provider IN ('paystack_bank', 'paystack_mobile_money')))
-		  AND status IN ('submitting', 'processing')
+		  AND status IN ('submitting', 'submission_unknown', 'processing')
 		  AND (($2 <> '' AND provider_reference = $2) OR ($3 <> '' AND provider_conversation_id = $3))
 		RETURNING id::text, user_id::text, amount_cents
 	`, provider, reference, conversationID, status, reason).Scan(&withdrawalID, &userID, &amount)

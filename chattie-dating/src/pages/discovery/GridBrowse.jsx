@@ -423,7 +423,7 @@ export default function GridBrowse() {
                     </div>
 
                     <p className="text-[10px] text-zinc-500 tracking-normal flex items-center gap-1.5 mb-3 font-normal uppercase truncate">
-                      <MapPin className="w-3 h-3 text-zinc-400 shrink-0" /> {user.city} ({user.distance} KM)
+                      <MapPin className="w-3 h-3 text-zinc-400 shrink-0" /> {user.city}{user.distance != null && ` (${user.distance} KM)`}
                     </p>
 
                     {/* Hover Quick Action */}
@@ -642,7 +642,7 @@ export default function GridBrowse() {
                 </div>
 
                 <p className="text-zinc-400 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider mt-2">
-                  <MapPin className="w-4 h-4 text-zinc-500" /> {selectedProfile.city} <span className="text-zinc-700 mx-2">|</span> {selectedProfile.distance} KM
+                  <MapPin className="w-4 h-4 text-zinc-500" /> {selectedProfile.city}{selectedProfile.distance != null && <><span className="text-zinc-700 mx-2">|</span> {selectedProfile.distance} KM</>}
                 </p>
               </div>
 

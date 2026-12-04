@@ -163,6 +163,8 @@ func main() {
 	cronWorker.Start(context.Background())
 	adPayoutRecoveryWorker := workers.NewADPayoutRecoveryWorker(adFinanceRepo)
 	adPayoutRecoveryWorker.Start(context.Background())
+	adWithdrawalSubmissionWorker := workers.NewADWithdrawalSubmissionWorker(adFinanceRepo, mpesaGateway, paystackGateway, eventHandler)
+	adWithdrawalSubmissionWorker.Start(context.Background())
 	creatorProfileAssignmentWorker := workers.NewCreatorProfileAssignmentWorker(repo, eventHandler)
 	creatorProfileAssignmentWorker.Start(context.Background())
 

@@ -899,7 +899,7 @@ export default function SwipeDeck() {
                         </span>
                       )}
                       <MapPin className="h-3.5 w-3.5" />
-                      {activeUser.city} · {activeUser.distance} km
+                      {activeUser.city}{activeUser.distance != null && ` · ${activeUser.distance} km`}
                     </span>
                     {activeUser.status === 'online' && (
                       <span className="flex items-center gap-1.5">

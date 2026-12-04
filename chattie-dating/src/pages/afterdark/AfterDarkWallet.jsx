@@ -95,6 +95,9 @@ export default function AfterDarkWallet() {
   const filteredTransactions = transactions;
   const selectedPayoutMethod = payoutMethods.find(method => String(method.id || method.payout_method_id) === String(payoutMethodId));
   const isMpesaPayout = selectedPayoutMethod?.provider === 'mpesa';
+  const hasUnresolvedWithdrawal = withdrawals.some(withdrawal =>
+    ['requested', 'submitting', 'submission_unknown', 'processing'].includes(String(withdrawal.status).toLowerCase())
+  );
 
   const loadWallet = useCallback(async () => {
     const [walletResponse, transactionResponse, methodsResponse, withdrawalsResponse] = await Promise.all([
@@ -125,6 +128,26 @@ export default function AfterDarkWallet() {
     setWithdrawals(payoutRecords);
   }, [activeFilter, isCreator, setWalletBalance, t, updateUser]);
 
+  const refreshWithdrawalStatus = useCallback(async () => {
+    const [walletResponse, withdrawalsResponse] = await Promise.all([
+      afterDarkService.getWallet(),
+      afterDarkService.getWithdrawals(),
+    ]);
+    const wallet = walletResponse?.wallet || walletResponse || {};
+    const available = Number(wallet.available_balance ?? wallet.available_balance_cents ?? 0) /
+      (wallet.available_balance_cents !== undefined ? 100 : 1);
+    setBalance(available);
+    setPendingBalance(Number(wallet.pending_balance ?? wallet.pending_balance_cents ?? 0) /
+      (wallet.pending_balance_cents !== undefined ? 100 : 1));
+    setWalletBalance(available);
+    updateUser({ walletBalance: available });
+    const payoutRecords = Array.isArray(withdrawalsResponse)
+      ? withdrawalsResponse
+      : withdrawalsResponse?.withdrawals || [];
+    if (!Array.isArray(payoutRecords)) throw new Error(t('afterDarkUiWithdrawalHistoryInvalid'));
+    setWithdrawals(payoutRecords);
+  }, [setWalletBalance, t, updateUser]);
+
   useEffect(() => {
     let active = true;
     setLoadError('');
@@ -136,6 +159,29 @@ export default function AfterDarkWallet() {
     });
     return () => { active = false; };
   }, [loadWallet, t]);
+
+  useEffect(() => {
+    if (!isCreator || !hasUnresolvedWithdrawal) return undefined;
+    let active = true;
+    let timer;
+    const poll = async () => {
+      try {
+        await refreshWithdrawalStatus();
+        if (active) setLoadError('');
+      } catch (error) {
+        if (active) {
+          setLoadError(error?.response?.data?.error || (error instanceof Error ? error.message : t('afterDarkUiWalletDataLoadFailed')));
+        }
+      } finally {
+        if (active) timer = setTimeout(poll, 8000);
+      }
+    };
+    timer = setTimeout(poll, 8000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [hasUnresolvedWithdrawal, isCreator, refreshWithdrawalStatus, t]);
 
   // Action Handlers
   const handleTransaction = async (type) => {
@@ -185,11 +231,11 @@ export default function AfterDarkWallet() {
 
     setIsProcessing(true);
     try {
-      await afterDarkService.requestWithdrawal({
+      const payout = await afterDarkService.requestWithdrawal({
         amount_cents: Math.round(val * 100),
         payout_method_id: payoutMethodId,
       });
-      toast.success(t('afterDarkUiPayoutSubmitted'));
+      toast.success(payout?.message || t('afterDarkUiPayoutSubmitted'));
       setShowWithdraw(false);
       await loadWallet();
       setAmountInput('');

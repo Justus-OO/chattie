@@ -247,6 +247,9 @@ CREATE INDEX IF NOT EXISTS idx_ad_withdrawals_provider_reference
 CREATE INDEX IF NOT EXISTS idx_ad_withdrawals_user_unresolved
     ON ad_withdrawals(user_id, created_at DESC)
     WHERE status IN ('requested', 'submitting', 'submission_unknown', 'processing');
+CREATE INDEX IF NOT EXISTS idx_ad_withdrawals_submission_queue
+    ON ad_withdrawals(created_at, id)
+    WHERE status = 'requested';
 
 CREATE TABLE IF NOT EXISTS ad_earnings_clearances (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

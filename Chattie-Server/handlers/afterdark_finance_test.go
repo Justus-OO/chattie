@@ -40,24 +40,6 @@ func TestWithdrawalAmounts(t *testing.T) {
 	}
 }
 
-func TestIsWithdrawalValidationError(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{name: "invalid phone", err: errors.New("enter a valid Kenyan M-Pesa phone number"), want: true},
-		{name: "unsupported provider", err: errors.New("unsupported payout provider"), want: true},
-		{name: "network issue", err: errors.New("dial tcp: i/o timeout"), want: false},
-		{name: "nil error", err: nil, want: false},
-	} {
-		if got := isWithdrawalValidationError(tc.err); got != tc.want {
-			t.Fatalf("isWithdrawalValidationError(%v) = %v, want %v", tc.err, got, tc.want)
-		}
-
-	}
-}
-
 func TestWithdrawalFailureMessage(t *testing.T) {
 	tests := []struct {
 		name string

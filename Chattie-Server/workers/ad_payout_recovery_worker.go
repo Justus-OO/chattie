@@ -50,7 +50,12 @@ func (w *ADPayoutRecoveryWorker) recover(ctx context.Context) {
 		log.Printf("[AFTER DARK PAYOUT RECOVERY] Could not release stale unsubmitted withdrawals: %v", err)
 		return
 	}
-	if failed > 0 || unsubmitted > 0 {
-		log.Printf("[AFTER DARK PAYOUT RECOVERY] Reversed %d failed and %d never-submitted withdrawals", failed, unsubmitted)
+	unknown, err := w.Repo.MarkStaleSubmissionsUnknown(ctx, w.Batch)
+	if err != nil {
+		log.Printf("[AFTER DARK PAYOUT RECOVERY] Could not mark stale submissions for reconciliation: %v", err)
+		return
+	}
+	if failed > 0 || unsubmitted > 0 || unknown > 0 {
+		log.Printf("[AFTER DARK PAYOUT RECOVERY] Reversed %d failed, released %d never-submitted, and marked %d stale submissions for reconciliation", failed, unsubmitted, unknown)
 	}
 }

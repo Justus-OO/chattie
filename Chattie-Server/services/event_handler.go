@@ -174,6 +174,8 @@ func notificationDetails(eventType string, payload interface{}) (string, string,
 		title, icon = "Room Access Revoked", "user-x"
 	case "AFTER_DARK_PAYMENT":
 		title, icon = "After Dark payment received", "coins"
+	case "AFTER_DARK_PAYOUT_STATUS":
+		title, icon = "After Dark payout update", "wallet"
 	case "AFTER_DARK_MESSAGE":
 		title, icon = "New After Dark message", "message-circle"
 	case "AFTER_DARK_LIKE":

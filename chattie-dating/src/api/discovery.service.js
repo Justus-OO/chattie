@@ -2,6 +2,20 @@ import { apiClient } from './client';
 
 let premiumStatusRequest = null;
 
+const normalizeProfileDistance = profile => {
+  if (!profile || typeof profile !== 'object') return profile;
+  const rawDistance = profile.distance ?? profile.distance_km;
+  const distance = rawDistance === null || rawDistance === undefined ? NaN : Number(rawDistance);
+  return {
+    ...profile,
+    distance: Number.isFinite(distance) && distance >= 0 && distance !== 9999 ? distance : null,
+  };
+};
+
+const normalizeProfiles = profiles => (
+  Array.isArray(profiles) ? profiles.map(normalizeProfileDistance) : profiles
+);
+
 export const discoveryService = {
   // 1. Fetch the swipe deck profiles
   getSwipeDeck: async (limit = 20, offset = 0) => {
@@ -9,7 +23,7 @@ export const discoveryService = {
       const response = await apiClient.get(`/discover/deck`, {
         params: { limit, offset },
       });
-      return response.data; // Returns array of DiscoverProfile
+      return normalizeProfiles(response.data); // Returns array of DiscoverProfile
     } catch (error) {
       const requestError = new Error(error.response?.data?.error || 'Failed to load discover deck');
       requestError.status = error.response?.status;
@@ -46,7 +60,7 @@ export const discoveryService = {
         },
         signal,
       });
-      return response.data; // Returns array of DiscoverProfile
+      return normalizeProfiles(response.data); // Returns array of DiscoverProfile
     } catch (error) {
       if (error.code === 'ERR_CANCELED') throw error;
       const requestError = new Error(error.response?.data?.message || error.response?.data?.error || 'Failed to load grid profiles');
@@ -172,7 +186,7 @@ export const discoveryService = {
   getFullProfile: async (targetId) => {
     try {
       const response = await apiClient.get(`/interactions/profile/${targetId}`);
-      return response.data; // Returns DiscoverProfile with full array of images & bio
+      return normalizeProfileDistance(response.data); // Returns DiscoverProfile with full array of images & bio
     } catch (error) {
       console.error('Failed to fetch full profile:', error);
       throw new Error(error.response?.data?.error || 'Failed to load user profile');
