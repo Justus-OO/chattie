@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { 
-  Send, Image as ImageIcon, Smile, Paperclip, MoreVertical, 
+  Send, Image as ImageIcon, Smile, Paperclip, MoreVertical, Hand,
   Users, ChevronLeft, Info, Bell, BellOff, MapPin, Star,
   Heart, X, ShieldAlert, Circle, Activity, Mic, MicOff, Volume2,
   Headphones, Lock, Crown, Upload, Loader2, Search, Pin, MessageSquare,
@@ -82,10 +82,11 @@ const formatChatTimestamp = (value) => {
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 };
 
-const ActiveVoiceGrid = ({ members }) => {
+const ActiveVoiceGrid = ({ members, canModerate, onSetMemberRole }) => {
   const { t } = useI18n();
   const participants = useParticipants();
   const listenerCount = participants.length;
+  const speakerRequests = members.filter((member) => member.requested_to_speak);
   return (
     <div className="w-full">
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
@@ -98,6 +99,45 @@ const ActiveVoiceGrid = ({ members }) => {
           {t('coreUiPeopleConnected', { count: listenerCount })}
         </div>
       </div>
+      {canModerate && speakerRequests.length > 0 && (
+        <section className="mb-6 rounded-2xl border border-yellow-500/30 bg-yellow-500/5 p-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h4 className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-yellow-300">
+              <Hand className="h-4 w-4" />
+              {t('coreUiSpeakRequests')}
+            </h4>
+            <span className="rounded-full bg-yellow-500/10 px-2 py-1 text-[10px] font-bold text-yellow-200">{speakerRequests.length}</span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {speakerRequests.map((member) => (
+              <div key={member.id} className="flex min-w-0 items-center gap-3 rounded-xl border border-white/10 bg-black/40 p-3">
+                {member.avatar ? (
+                  <img src={member.avatar} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                ) : (
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-sm font-bold text-white">
+                    {(member.name || '?').charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <span className="min-w-0 flex-1 truncate text-sm font-semibold text-white">{member.name}</span>
+                <button
+                  type="button"
+                  onClick={() => onSetMemberRole(member, 'speaker', 'coreUiSpeakerApproved')}
+                  className="shrink-0 rounded-lg bg-yellow-400 px-3 py-2 text-[10px] font-black uppercase tracking-wide text-black hover:bg-yellow-300"
+                >
+                  {t('coreUiApproveSpeakRequest')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSetMemberRole(member, 'member', 'coreUiSpeakRequestDismissed')}
+                  className="shrink-0 rounded-lg border border-zinc-700 px-3 py-2 text-[10px] font-black uppercase tracking-wide text-zinc-300 hover:border-zinc-500"
+                >
+                  {t('coreUiDismiss')}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       {listenerCount === 0 ? (
         <div className="rounded-3xl border border-white/10 bg-white/[0.03] px-6 py-16 text-center">
           <Volume2 className="mx-auto mb-4 h-8 w-8 text-zinc-500" />
@@ -135,7 +175,7 @@ const ActiveVoiceGrid = ({ members }) => {
                 </span>
                 {role && role !== 'member' && (
                   <span className="mt-1 text-[9px] font-bold uppercase tracking-wider text-yellow-400">
-                    {role === 'creator' ? t('coreUiOwner') : role}
+                    {role === 'creator' ? t('coreUiOwner') : role === 'speaker' ? t('coreUiSpeaker') : role}
                   </span>
                 )}
                 <span className={`mt-2 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[9px] font-bold uppercase tracking-wider ${
@@ -155,18 +195,35 @@ const ActiveVoiceGrid = ({ members }) => {
 
 const RoomVoiceControls = () => {
   const { t } = useI18n();
-  const { isMicrophoneEnabled } = useLocalParticipant();
+  const { isMicrophoneEnabled, localParticipant } = useLocalParticipant();
+  const [isUpdating, setIsUpdating] = useState(false);
+  const toggleMicrophone = async () => {
+    setIsUpdating(true);
+    try {
+      await localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
+    } catch (error) {
+      console.error('[ROOM VOICE] Microphone update failed:', error);
+      toast.error(error.message || t('coreUiMicrophoneUpdateFailed'));
+    } finally {
+      setIsUpdating(false);
+    }
+  };
   return (
     <div className="flex flex-col items-center gap-2">
-      <TrackToggle
-        source={Track.Source.Microphone}
+      <button
+        type="button"
+        onClick={toggleMicrophone}
+        disabled={isUpdating}
+        aria-pressed={isMicrophoneEnabled}
         aria-label={t(isMicrophoneEnabled ? 'coreUiMuteMicrophone' : 'coreUiUnmuteMicrophone')}
-        className={`w-14 h-14 rounded-full flex items-center justify-center border transition-colors focus:outline-none ${
+        className={`flex h-14 w-14 items-center justify-center rounded-full border transition-colors focus:outline-none disabled:cursor-wait disabled:opacity-60 ${
           isMicrophoneEnabled
             ? 'border-white bg-white text-black hover:bg-zinc-200'
             : 'border-red-500/40 bg-red-500/10 text-red-400 hover:bg-red-500/20'
         }`}
-      />
+      >
+        {isMicrophoneEnabled ? <Mic className="h-6 w-6" /> : <MicOff className="h-6 w-6" />}
+      </button>
       <span className={`text-[9px] font-bold uppercase tracking-widest ${isMicrophoneEnabled ? 'text-zinc-300' : 'text-red-400'}`}>
         {t(isMicrophoneEnabled ? 'coreUiMicOn' : 'coreUiMicMuted')}
       </span>
@@ -186,7 +243,8 @@ export default function LiveRoom() {
     location.state?.selectedRoom || { name: t('coreUiConnecting'), active: 0, icon: '🐾' }
   );
 
-  const currentUser = useAppStore((state) => state.user) || { id: 'me', name: t('coreUiYou') };
+  const authenticatedUser = useAppStore((state) => state.user);
+  const currentUser = authenticatedUser || { id: 'me', name: t('coreUiYou') };
   const appToken = useAppStore((state) => state.token);
   const theme = useAppStore((state) => state.userPreferences?.theme || 'dark');
   const [userTier, setUserTier] = useState(null);
@@ -245,6 +303,9 @@ export default function LiveRoom() {
   const [isConnectingVoice, setIsConnectingVoice] = useState(false);
   const [voiceSession, setVoiceSession] = useState({ active: false });
   const [isUpdatingVoiceSession, setIsUpdatingVoiceSession] = useState(false);
+  const [isUpdatingSpeakRequest, setIsUpdatingSpeakRequest] = useState(false);
+  const [voiceConnectionState, setVoiceConnectionState] = useState('disconnected');
+  const previousCanPublishVoiceRef = useRef(false);
 
   // --- PRIVATE CALL STATE ---
   const [privateCallToken, setPrivateCallToken] = useState("");
@@ -284,8 +345,10 @@ export default function LiveRoom() {
   const onlineCount = participantsForSidebar.filter((p) => (p.status || '').toLowerCase() === 'online').length;
   const isUserAdmin = roomAdminData?.userRole === 'creator' || roomAdminData?.userRole === 'admin';
   const canModerateRoom = isUserAdmin || roomAdminData?.userRole === 'moderator';
-  const currentRoomRole = roomAdminData?.userRole || roomParticipants.find((p) => p.id === currentUser?.id)?.role || 'member';
+  const currentRoomRole = roomParticipants.find((p) => p.id === currentUser?.id)?.role || roomAdminData?.userRole || 'member';
   const canPublishVoice = ['creator', 'admin', 'moderator', 'speaker'].includes(currentRoomRole);
+  const currentRoomParticipant = roomParticipants.find((participant) => participant.id === currentUser?.id);
+  const hasRequestedToSpeak = Boolean(currentRoomParticipant?.requested_to_speak);
 
   const canViewFullProfiles = userTier === 'PREMIUM' || userTier === 'ULTRA';
   const canUseVoiceChannel = userTier === 'PREMIUM' || userTier === 'ULTRA';
@@ -313,6 +376,10 @@ export default function LiveRoom() {
   // ============================================================================
   useEffect(() => {
     let active = true;
+    if (!roomId || !appToken || !authenticatedUser?.id) {
+      setMembershipStatus('checking');
+      return () => { active = false; };
+    }
     const initializeRoomAccess = async () => {
       try {
         const res = await chatService.getRoomAdminDetails(roomId);
@@ -348,9 +415,9 @@ export default function LiveRoom() {
         }
       }
     };
-    if (roomId) initializeRoomAccess();
+    initializeRoomAccess();
     return () => { active = false; };
-  }, [roomId]);
+  }, [roomId, appToken, authenticatedUser?.id]);
 
   useEffect(() => {
     if (membershipStatus !== 'member') return undefined;
@@ -367,12 +434,12 @@ export default function LiveRoom() {
     };
     setIsLoadingParticipants(true);
     fetchParticipants();
-    const refresh = window.setInterval(fetchParticipants, 30000);
+    const refresh = window.setInterval(fetchParticipants, voiceSession.active ? 5000 : 30000);
     return () => {
       active = false;
       window.clearInterval(refresh);
     };
-  }, [roomId, membershipStatus, t]);
+  }, [roomId, membershipStatus, voiceSession.active, t]);
 
   // ============================================================================
   // EFFECTS: LOAD HISTORY & CONNECT TEXT WEBSOCKET (WITH RECONNECTION BACKOFF)
@@ -575,6 +642,7 @@ export default function LiveRoom() {
         if (wasActive && !session?.active && voiceToken) {
           setVoiceToken('');
           setActiveMode('text');
+          setVoiceConnectionState('disconnected');
           toast(t('coreUiHostEndedVoice'));
         }
       } catch (error) {
@@ -590,6 +658,25 @@ export default function LiveRoom() {
       window.clearInterval(refreshInterval);
     };
   }, [roomId, membershipStatus, roomHasVoiceFeatures, voiceSession.active, voiceToken, t]);
+
+  useEffect(() => {
+    const wasAllowedToSpeak = previousCanPublishVoiceRef.current;
+    previousCanPublishVoiceRef.current = canPublishVoice;
+    if (wasAllowedToSpeak || !canPublishVoice || activeMode !== 'voice' || !voiceSession.active || !voiceToken) return;
+
+    setVoiceToken('');
+    setVoiceConnectionState('connecting');
+    setIsConnectingVoice(true);
+    chatService.getVoiceToken(roomId, currentUser.name || t('coreUiYou'))
+      .then((voice) => setVoiceToken(voice.token))
+      .catch((error) => {
+        console.error('[ROOM VOICE] Failed to refresh a promoted speaker token:', error);
+        setVoiceConnectionState('failed');
+        setActiveMode('text');
+        toast.error(error.response?.data?.error || t('coreUiVoiceConnectFailed'));
+      })
+      .finally(() => setIsConnectingVoice(false));
+  }, [canPublishVoice, activeMode, voiceSession.active, voiceToken, roomId, currentUser.name, t]);
 
   // ============================================================================
   // GLOBAL NOTIFICATION SOCKET (For 1-on-1 Calls)
@@ -831,16 +918,36 @@ export default function LiveRoom() {
     }
   };
 
-  const handleSetMemberRole = async (target, role) => {
+  const handleSetMemberRole = async (target, role, successKey) => {
     try {
       await chatService.setRoomMemberRole(roomId, target.id, role);
       setRoomParticipants((participants) => participants.map((participant) => (
-        participant.id === target.id ? { ...participant, role } : participant
+        participant.id === target.id
+          ? { ...participant, role, requested_to_speak: false }
+          : participant
       )));
-      setSelectedProfile((profile) => ({ ...profile, role }));
-      toast.success(t(role === 'admin' ? 'coreUiAdminRoleGranted' : 'coreUiAdminRoleRemoved'));
+      setSelectedProfile((profile) => profile ? { ...profile, role, requested_to_speak: false } : profile);
+      toast.success(t(successKey || (role === 'admin' ? 'coreUiAdminRoleGranted' : 'coreUiAdminRoleRemoved')));
     } catch (error) {
       toast.error(error.response?.data || t('coreUiMemberRoleUpdateFailed'));
+    }
+  };
+
+  const handleSpeakRequest = async () => {
+    const requested = !hasRequestedToSpeak;
+    setIsUpdatingSpeakRequest(true);
+    try {
+      await chatService.setRoomSpeakRequest(roomId, requested);
+      setRoomParticipants((participants) => participants.map((participant) => (
+        participant.id === currentUser.id
+          ? { ...participant, requested_to_speak: requested }
+          : participant
+      )));
+      toast.success(t(requested ? 'coreUiSpeakRequestSent' : 'coreUiSpeakRequestWithdrawn'));
+    } catch (error) {
+      toast.error(error.response?.data || t('coreUiSpeakRequestFailed'));
+    } finally {
+      setIsUpdatingSpeakRequest(false);
     }
   };
 
@@ -942,7 +1049,13 @@ export default function LiveRoom() {
       toast.error(t('coreUiVoiceSpaceNotStarted'));
       return;
     }
+    if (!LIVEKIT_URL) {
+      setVoiceConnectionState('failed');
+      toast.error(t('coreUiVoiceServiceNotConfigured'));
+      return;
+    }
     setIsConnectingVoice(true);
+    setVoiceConnectionState('connecting');
     try {
       const res = await apiClient.post('/rooms/voice-token', {
         room_id: roomId,
@@ -950,7 +1063,9 @@ export default function LiveRoom() {
       });
       setVoiceToken(res.data.token);
     } catch (err) {
-      toast.error(err.response?.data?.error || t('voiceTokenFailed'));
+      setVoiceConnectionState('failed');
+      const responseMessage = err.response?.data?.error || err.response?.data;
+      toast.error(typeof responseMessage === 'string' ? responseMessage : t('voiceTokenFailed'));
     } finally {
       setIsConnectingVoice(false);
     }
@@ -964,14 +1079,20 @@ export default function LiveRoom() {
   const disconnectVoice = () => {
     setVoiceToken("");
     setActiveMode('text');
+    setVoiceConnectionState('disconnected');
   };
 
   const handleStartVoiceSession = async () => {
+    if (!LIVEKIT_URL) {
+      toast.error(t('coreUiVoiceServiceNotConfigured'));
+      return;
+    }
     setIsUpdatingVoiceSession(true);
     try {
       const session = await chatService.startRoomVoiceSession(roomId);
       setVoiceSession(session);
       setActiveMode('voice');
+      setVoiceConnectionState('connecting');
       setIsConnectingVoice(true);
       try {
         const voice = await chatService.getVoiceToken(roomId, currentUser.name || t('coreUiHost'));
@@ -996,6 +1117,7 @@ export default function LiveRoom() {
       setVoiceSession(session);
       setVoiceToken('');
       setActiveMode('text');
+      setVoiceConnectionState('disconnected');
       toast.success(t('coreUiVoiceSpaceEnded'));
     } catch (error) {
       toast.error(error.response?.data?.error || t('coreUiVoiceEndFailed'));
@@ -1335,12 +1457,12 @@ export default function LiveRoom() {
                     onClick={handleJoinVoice}
                     className="max-md:min-h-11 flex items-center gap-2 border-2 border-white bg-white px-4 py-2 text-[10px] font-black uppercase tracking-widest text-black transition-colors hover:bg-zinc-200"
                   >
-                    <Headphones className="h-4 w-4" /> Join voice
+                    <Headphones className="h-4 w-4" /> {t('coreUiJoinVoice')}
                   </button>
                 )}
                 {activeMode === 'voice' && (
                   <button onClick={disconnectVoice} className="max-md:min-h-11 border-2 border-zinc-700 px-3 py-2 text-[9px] font-black uppercase tracking-widest text-zinc-300 hover:border-white hover:text-white">
-                    Back to chat
+                    {t('coreUiBackToChat')}
                   </button>
                 )}
                 {isUserAdmin && (voiceSession.active ? (
@@ -1680,12 +1802,17 @@ export default function LiveRoom() {
                 serverUrl={LIVEKIT_URL}
                 token={voiceToken}
                 connect={true}
-                audio={canPublishVoice}
+                audio={false}
                 options={LIVEKIT_ROOM_OPTIONS}
                 connectOptions={LIVEKIT_CONNECT_OPTIONS}
-                onConnected={() => toast.success(t('coreUiVoiceConnected'))}
+                onConnected={() => {
+                  setVoiceConnectionState('connected');
+                  toast.success(t('coreUiVoiceConnected'));
+                }}
+                onDisconnected={() => setVoiceConnectionState('disconnected')}
                 onError={(error) => {
                   console.error('[ROOM VOICE] LiveKit connection failed:', error);
+                  setVoiceConnectionState('failed');
                   toast.error(error.message || t('coreUiVoiceConnectFailed'));
                   setVoiceToken('');
                   setActiveMode('text');
@@ -1694,15 +1821,49 @@ export default function LiveRoom() {
               >
                 <RoomAudioRenderer />
                 <div className="flex-1 p-5 md:p-10 overflow-y-auto custom-scrollbar">
-                  <ActiveVoiceGrid members={roomParticipants} />
+                  <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+                    <span className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
+                      <span className={`h-2 w-2 rounded-full ${
+                        voiceConnectionState === 'connected' ? 'bg-green-400' :
+                          voiceConnectionState === 'connecting' ? 'animate-pulse bg-yellow-400' : 'bg-zinc-600'
+                      }`} />
+                      {t(voiceConnectionState === 'connected'
+                        ? 'coreUiVoiceConnectionConnected'
+                        : voiceConnectionState === 'connecting'
+                          ? 'coreUiVoiceConnectionConnecting'
+                          : 'coreUiVoiceConnectionDisconnected')}
+                    </span>
+                    {!canPublishVoice && currentRoomRole === 'member' && (
+                      <button
+                        type="button"
+                        onClick={handleSpeakRequest}
+                        disabled={isUpdatingSpeakRequest || voiceConnectionState !== 'connected'}
+                        className={`flex min-h-10 items-center gap-2 rounded-lg border px-3 py-2 text-[10px] font-black uppercase tracking-wide transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                          hasRequestedToSpeak
+                            ? 'border-yellow-500/60 bg-yellow-500/10 text-yellow-200 hover:bg-yellow-500/20'
+                            : 'border-zinc-700 text-zinc-200 hover:border-yellow-400 hover:text-yellow-200'
+                        }`}
+                      >
+                        {isUpdatingSpeakRequest
+                          ? <Loader2 className="h-4 w-4 animate-spin" />
+                          : <Hand className="h-4 w-4" />}
+                        {t(hasRequestedToSpeak ? 'coreUiWithdrawSpeakRequest' : 'coreUiRequestSpeak')}
+                      </button>
+                    )}
+                  </div>
+                  <ActiveVoiceGrid
+                    members={roomParticipants}
+                    canModerate={canModerateRoom}
+                    onSetMemberRole={handleSetMemberRole}
+                  />
                 </div>
 
                 <div className="p-4 md:p-6 bg-zinc-950 border-t border-zinc-800 flex items-center justify-center gap-4 z-20">
                   {canPublishVoice ? (
                     <RoomVoiceControls />
                   ) : (
-                    <span className="border border-zinc-800 px-4 py-3 text-[9px] font-black uppercase tracking-widest text-zinc-400">
-                      Listening only
+                    <span className="flex items-center gap-2 border border-zinc-800 px-4 py-3 text-[9px] font-black uppercase tracking-widest text-zinc-400">
+                      <Headphones className="h-4 w-4" /> {t('coreUiListeningOnly')}
                     </span>
                   )}
 

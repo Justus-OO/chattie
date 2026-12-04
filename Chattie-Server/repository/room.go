@@ -14,23 +14,24 @@ import (
 )
 
 var (
-	ErrVoiceLimitReached       = errors.New("daily voice limit reached: upgrade to premium")
-	ErrRoomLimitReached        = errors.New("room creation limit reached: upgrade to premium")
-	ErrUnauthorized            = errors.New("unauthorized action")
-	ErrInvalidRoomCode         = errors.New("invalid or expired room code")
-	ErrRoomNotFound            = errors.New("room not found")
-	ErrRoomPrivate             = errors.New("this room requires approval")
-	ErrRoomBanned              = errors.New("you are banned from this room")
-	ErrRoomAgeRestricted       = errors.New("this room is for adults only")
-	ErrRoomMuted               = errors.New("you are muted in this room")
-	ErrRoomReadOnly            = errors.New("only room moderators can post")
-	ErrRoomMediaDisabled       = errors.New("media is disabled in this room")
-	ErrRoomLinksDisabled       = errors.New("links are disabled in this room")
-	ErrRoomSlowMode            = errors.New("slow mode is enabled; wait before posting again")
-	ErrInvalidRoomSettings     = errors.New("invalid room settings")
-	ErrRoomCreatorRequired     = errors.New("room creator must transfer ownership before leaving")
-	ErrVoiceSessionUnavailable = errors.New("voice is unavailable or already active")
-	ErrVoiceSessionNotActive   = errors.New("there is no active voice session")
+	ErrVoiceLimitReached           = errors.New("daily voice limit reached: upgrade to premium")
+	ErrRoomLimitReached            = errors.New("room creation limit reached: upgrade to premium")
+	ErrUnauthorized                = errors.New("unauthorized action")
+	ErrInvalidRoomCode             = errors.New("invalid or expired room code")
+	ErrRoomNotFound                = errors.New("room not found")
+	ErrRoomPrivate                 = errors.New("this room requires approval")
+	ErrRoomBanned                  = errors.New("you are banned from this room")
+	ErrRoomAgeRestricted           = errors.New("this room is for adults only")
+	ErrRoomMuted                   = errors.New("you are muted in this room")
+	ErrRoomReadOnly                = errors.New("only room moderators can post")
+	ErrRoomMediaDisabled           = errors.New("media is disabled in this room")
+	ErrRoomLinksDisabled           = errors.New("links are disabled in this room")
+	ErrRoomSlowMode                = errors.New("slow mode is enabled; wait before posting again")
+	ErrInvalidRoomSettings         = errors.New("invalid room settings")
+	ErrRoomCreatorRequired         = errors.New("room creator must transfer ownership before leaving")
+	ErrVoiceSessionUnavailable     = errors.New("voice is unavailable or already active")
+	ErrVoiceSessionNotActive       = errors.New("there is no active voice session")
+	ErrRoomSpeakRequestUnavailable = errors.New("speak request is unavailable for this member")
 )
 
 type RoomRepository struct {
@@ -411,6 +412,9 @@ func (r *RoomRepository) GetAllRooms(ctx context.Context, limit int, offset int,
 		}
 
 		rooms = append(rooms, room)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 
 	if rooms == nil {
@@ -849,6 +853,13 @@ func (r *RoomRepository) EndRoomVoiceSession(ctx context.Context, roomID, userID
 	if changed == 0 {
 		return ErrVoiceSessionNotActive
 	}
+	if _, err := r.DB.ExecContext(ctx, `
+		UPDATE room_members
+		SET requested_to_speak = FALSE
+		WHERE room_id = $1 AND requested_to_speak = TRUE
+	`, roomID); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -1054,7 +1065,7 @@ func (r *RoomRepository) GetRoomParticipants(ctx context.Context, roomID string,
        WITH current_user_tags AS (
           SELECT COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = $2), ARRAY[]::VARCHAR[]) AS my_tags
        )
-       SELECT DISTINCT 
+       SELECT
           u.id, 
           COALESCE(up.display_name, u.username) AS name, 
           COALESCE((
@@ -1070,6 +1081,7 @@ func (r *RoomRepository) GetRoomParticipants(ctx context.Context, roomID string,
           COALESCE(u.status, 'offline') AS status,
           COALESCE(rm.role, 'member') AS role,
           COALESCE(rm.is_muted, FALSE) AS is_muted,
+          COALESCE(rm.requested_to_speak, FALSE) AS requested_to_speak,
           ` + tagCompatibilityScoreSQL("cu.my_tags", "COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[])") + ` AS match_pct
 
        FROM room_members rm
@@ -1077,6 +1089,9 @@ func (r *RoomRepository) GetRoomParticipants(ctx context.Context, roomID string,
        LEFT JOIN user_profiles up ON u.id = up.user_id
        CROSS JOIN current_user_tags cu
        WHERE rm.room_id = $1
+       ORDER BY COALESCE(rm.requested_to_speak, FALSE) DESC,
+                (LOWER(COALESCE(u.status, 'offline')) = 'online') DESC,
+                rm.last_active DESC NULLS LAST, u.id
        LIMIT 50
     `
 	rows, err := r.DB.QueryContext(ctx, query, roomID, currentUserID)
@@ -1088,7 +1103,7 @@ func (r *RoomRepository) GetRoomParticipants(ctx context.Context, roomID string,
 	var participants []models.RoomParticipant
 	for rows.Next() {
 		var p models.RoomParticipant
-		if err := rows.Scan(&p.ID, &p.Name, &p.Avatar, &p.Status, &p.Role, &p.IsMuted, &p.MatchPct); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Avatar, &p.Status, &p.Role, &p.IsMuted, &p.RequestedToSpeak, &p.MatchPct); err != nil {
 			return nil, err
 		}
 		participants = append(participants, p)
@@ -1102,6 +1117,52 @@ func (r *RoomRepository) GetRoomParticipants(ctx context.Context, roomID string,
 	}
 
 	return participants, nil
+}
+
+func (r *RoomRepository) SetRoomSpeakRequest(ctx context.Context, roomID, userID string, requested bool) error {
+	result, err := r.DB.ExecContext(ctx, `
+		UPDATE room_members
+		SET requested_to_speak = $3, last_active = CURRENT_TIMESTAMP
+		WHERE room_id = $1 AND user_id = $2
+		  AND ($3 = FALSE OR role = 'member')
+		  AND ($3 = FALSE OR EXISTS (
+		    SELECT 1 FROM room_voice_sessions
+		    WHERE room_id = $1 AND active = TRUE
+		  ))
+	`, roomID, userID, requested)
+	if err != nil {
+		return err
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated > 0 {
+		return nil
+	}
+
+	var role string
+	var voiceActive bool
+	if err := r.DB.QueryRowContext(ctx, `
+		SELECT rm.role, EXISTS (
+			SELECT 1 FROM room_voice_sessions
+			WHERE room_id = rm.room_id AND active = TRUE
+		)
+		FROM room_members rm
+		WHERE rm.room_id = $1 AND rm.user_id = $2
+	`, roomID, userID).Scan(&role, &voiceActive); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrUnauthorized
+		}
+		return err
+	}
+	if requested && !voiceActive {
+		return ErrVoiceSessionNotActive
+	}
+	if requested && role != "member" {
+		return ErrRoomSpeakRequestUnavailable
+	}
+	return ErrRoomSpeakRequestUnavailable
 }
 
 func (r *RoomRepository) GetPendingJoinRequests(ctx context.Context, roomID, adminID string) ([]models.RoomJoinRequest, error) {
@@ -1142,18 +1203,39 @@ func (r *RoomRepository) GetPendingJoinRequests(ctx context.Context, roomID, adm
 }
 
 func (r *RoomRepository) SetRoomMemberRole(ctx context.Context, roomID, actorID, targetID, role string) error {
-	if role != "admin" && role != "moderator" && role != "member" {
-		return errors.New("role must be admin, moderator, or member")
+	if role != "admin" && role != "moderator" && role != "member" && role != "speaker" {
+		return errors.New("role must be admin, moderator, speaker, or member")
 	}
 	var actorRole string
 	if err := r.DB.QueryRowContext(ctx, `
 		SELECT role FROM room_members WHERE room_id = $1 AND user_id = $2
-	`, roomID, actorID).Scan(&actorRole); err != nil || actorRole != "creator" {
+	`, roomID, actorID).Scan(&actorRole); err != nil {
+		return ErrUnauthorized
+	}
+	if actorRole != "creator" && actorRole != "admin" && actorRole != "moderator" {
+		return ErrUnauthorized
+	}
+	if (role == "admin" || role == "moderator") && actorRole != "creator" {
+		return ErrUnauthorized
+	}
+	if targetID == actorID {
+		return ErrUnauthorized
+	}
+	var targetRole string
+	if err := r.DB.QueryRowContext(ctx, `
+		SELECT role FROM room_members WHERE room_id = $1 AND user_id = $2
+	`, roomID, targetID).Scan(&targetRole); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrRoomNotFound
+		}
+		return err
+	}
+	if targetRole == "creator" || (actorRole != "creator" && (targetRole == "admin" || targetRole == "moderator")) {
 		return ErrUnauthorized
 	}
 	result, err := r.DB.ExecContext(ctx, `
 		UPDATE room_members
-		SET role = $1
+		SET role = $1, requested_to_speak = FALSE
 		WHERE room_id = $2 AND user_id = $3 AND role <> 'creator' AND user_id <> $4
 	`, role, roomID, targetID, actorID)
 	if err != nil {

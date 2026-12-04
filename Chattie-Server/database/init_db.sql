@@ -980,6 +980,7 @@ CREATE TABLE IF NOT EXISTS room_members (
                                             user_id UUID REFERENCES users(id) ON DELETE CASCADE,
                                             role VARCHAR(20) DEFAULT 'member' CHECK (role IN ('creator', 'admin', 'moderator', 'speaker', 'member', 'host')),
                                             is_muted BOOLEAN NOT NULL DEFAULT FALSE,
+                                            requested_to_speak BOOLEAN NOT NULL DEFAULT FALSE,
                                             joined_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                                             last_active TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
                                             last_message_at TIMESTAMP WITH TIME ZONE,

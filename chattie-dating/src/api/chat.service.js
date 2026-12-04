@@ -125,6 +125,11 @@ export const chatService = {
     return response.data;
   },
 
+  setRoomSpeakRequest: async (roomId, requested) => {
+    const response = await apiClient.post(`/rooms/${roomId}/speak-request`, { requested });
+    return response.data;
+  },
+
   setRoomMemberMuted: async (roomId, targetId, muted) => {
     const response = await apiClient.patch(`/rooms/${roomId}/members/mute`, {
       target_id: targetId,

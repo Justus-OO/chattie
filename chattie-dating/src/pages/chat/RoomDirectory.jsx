@@ -35,6 +35,7 @@ export default function RoomDirectory() {
 
   // --- STATE ---
   const [rooms, setRooms] = useState([]);
+  const [joinedRoomIds, setJoinedRoomIds] = useState(() => new Set());
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
@@ -45,6 +46,10 @@ export default function RoomDirectory() {
   const [roomCode, setRoomCode] = useState('');
   const [isJoiningByCode, setIsJoiningByCode] = useState(false);
   const isInitialLoading = isLoading && rooms.length === 0;
+
+  const selectDirectoryTab = (tab) => {
+    setDirectoryTab(tab);
+  };
 
   useEffect(() => {
     let active = true;
@@ -84,7 +89,9 @@ export default function RoomDirectory() {
         if (directoryTab === 'joined') {
           const joinedRooms = await chatService.getMyRooms();
           if (active) {
-            setRooms(joinedRooms);
+            const joinedIds = new Set(joinedRooms.map((room) => room.id));
+            setJoinedRoomIds(joinedIds);
+            setRooms(joinedRooms.map((room) => ({ ...room, isJoined: true })));
             setHasMore(false);
           }
         } else {
@@ -96,7 +103,20 @@ export default function RoomDirectory() {
             category,
           });
           if (active) {
-            setRooms(result.rooms);
+            let joinedIds = new Set();
+            try {
+              const joinedRooms = await chatService.getMyRooms();
+              joinedIds = new Set(joinedRooms.map((room) => room.id));
+            } catch (error) {
+              console.error('Could not load joined room memberships.', error);
+              toast.error(translateRef.current('unableFetchGroups'));
+            }
+            if (!active) return;
+            setJoinedRoomIds(joinedIds);
+            setRooms(result.rooms.map((room) => ({
+              ...room,
+              isJoined: joinedIds.has(room.id),
+            })));
             setHasMore(result.hasMore);
           }
         }
@@ -231,19 +251,22 @@ export default function RoomDirectory() {
       toast.error(t('ultraGroupRequired'));
       return;
     }
-    if (room.isPrivate && !canAccessPrivate) {
+    const isJoined = room.isJoined || joinedRoomIds.has(room.id);
+    if (room.isPrivate && !canAccessPrivate && !isJoined) {
       toast.error(t('premiumGroupRequired'));
       return;
     }
 
     try {
-      if (room.isPrivate && directoryTab !== 'joined') {
+      if (room.isPrivate && !isJoined) {
         await chatService.requestRoomAccessByID(room.id);
         toast.success(t('accessRequestSent'));
         setPreviewRoom(null);
         return;
       }
       await chatService.joinRoom(room.id);
+      setJoinedRoomIds((current) => new Set(current).add(room.id));
+      selectDirectoryTab('joined');
       setPreviewRoom(null);
       navigate(`/rooms/${room.id}`, { state: { selectedRoom: room } });
     } catch (error) {
@@ -259,6 +282,8 @@ export default function RoomDirectory() {
     try {
       const room = await chatService.joinRoomByCode(code);
       setRoomCode('');
+      setJoinedRoomIds((current) => new Set(current).add(room.id));
+      selectDirectoryTab('joined');
       navigate(`/rooms/${room.id}`, { state: { selectedRoom: room } });
     } catch (error) {
       const reason = String(error.response?.data || '');
@@ -397,14 +422,14 @@ export default function RoomDirectory() {
           
           <div className="max-md:min-w-0 flex-1 overflow-x-auto custom-scrollbar flex items-center gap-2">
             <button
-              onClick={() => setDirectoryTab('discover')}
+              onClick={() => selectDirectoryTab('discover')}
               className={`max-md:min-h-11 px-4 py-2 border-2 text-[10px] font-black uppercase tracking-widest whitespace-nowrap ${directoryTab === 'discover' ? 'bg-white text-black border-white' : 'bg-black text-zinc-500 border-zinc-800 hover:text-white'}`}
             >
               {t('discoverGroups')}
             </button>
             <button
               onClick={() => {
-                setDirectoryTab('joined');
+                selectDirectoryTab('joined');
                 setActiveCategory('All');
               }}
               className={`max-md:min-h-11 px-4 py-2 border-2 text-[10px] font-black uppercase tracking-widest whitespace-nowrap ${directoryTab === 'joined' ? 'bg-white text-black border-white' : 'bg-black text-zinc-500 border-zinc-800 hover:text-white'}`}
@@ -480,7 +505,7 @@ export default function RoomDirectory() {
             >
               {processedRooms.map((room, idx) => {
                 const isFocused = focusedIndex === idx;
-                const isRoomLocked = (room.isPrivate && directoryTab !== 'joined' && !canAccessPrivate) || (room.category === 'Exclusive' && !canAccessExclusive);
+                const isRoomLocked = (room.isPrivate && !room.isJoined && !canAccessPrivate) || (room.category === 'Exclusive' && !canAccessExclusive);
 
                 return (
                   <div 
@@ -618,7 +643,7 @@ export default function RoomDirectory() {
 
               {(() => {
                 const isExclusiveLocked = previewRoom.category === 'Exclusive' && !canAccessExclusive;
-                const isPrivateLocked = previewRoom.isPrivate && directoryTab !== 'joined' && !canAccessPrivate;
+                const isPrivateLocked = previewRoom.isPrivate && !previewRoom.isJoined && !canAccessPrivate;
                 const isLocked = isExclusiveLocked || isPrivateLocked;
 
                 return (

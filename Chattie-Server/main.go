@@ -462,6 +462,7 @@ func main() {
 			r.Get("/{roomId}/voice", roomHandler.GetRoomVoiceSession)
 			r.Post("/{roomId}/voice/start", roomHandler.StartRoomVoiceSession)
 			r.Post("/{roomId}/voice/end", roomHandler.EndRoomVoiceSession)
+			r.Post("/{roomId}/speak-request", roomHandler.SetSpeakRequest)
 			r.Post("/request-access", roomHandler.RequestAccess)
 			r.Get("/{roomId}/participants", roomHandler.GetRoomParticipants)
 			r.Get("/{roomId}/admin-details", roomHandler.GetRoomAdminDetails)

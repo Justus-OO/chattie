@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE room_members
+    ADD COLUMN IF NOT EXISTS requested_to_speak BOOLEAN NOT NULL DEFAULT FALSE;
+
+COMMIT;

@@ -59,13 +59,14 @@ type RoomUpdate struct {
 }
 
 type RoomParticipant struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Avatar   string `json:"avatar"`
-	Status   string `json:"status"`
-	MatchPct int    `json:"matchPct"`
-	Role     string `json:"role,omitempty"`
-	IsMuted  bool   `json:"is_muted"`
+	ID               string `json:"id"`
+	Name             string `json:"name"`
+	Avatar           string `json:"avatar"`
+	Status           string `json:"status"`
+	MatchPct         int    `json:"matchPct"`
+	Role             string `json:"role,omitempty"`
+	IsMuted          bool   `json:"is_muted"`
+	RequestedToSpeak bool   `json:"requested_to_speak"`
 }
 
 type RoomJoinRequest struct {

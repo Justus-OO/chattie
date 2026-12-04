@@ -395,9 +395,10 @@ export default function CheckoutModal({
     }
     return () => {
       clearInterval(timerRef.current);
-      clearInterval(pollIntervalRef.current);
     };
   }, [step, t]);
+
+  useEffect(() => () => clearInterval(pollIntervalRef.current), []);
 
   useEffect(() => {
     if (!isPageFocused) {

@@ -333,23 +333,18 @@ func (h *RoomHandler) GenerateVoiceToken(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err := h.Repo.CheckAndConsumeVoiceTrial(r.Context(), userID); err != nil {
-		if err == repository.ErrVoiceLimitReached {
-			w.WriteHeader(http.StatusPaymentRequired) // 402
-			json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
-			return
-		}
-		log.Printf("[LIVEKIT] Failed to validate voice eligibility for user %s: %v", userID, err)
-		http.Error(w, localized(r.Context(), "ErrUnableToValidateVoiceEligibility", "Unable to validate voice eligibility"), http.StatusInternalServerError)
-		return
-	}
-
-	// 4. Load Keys
+	// 4. Load Keys before consuming a free voice allowance.
 	apiKey := os.Getenv("LIVEKIT_API_KEY")
 	apiSecret := os.Getenv("LIVEKIT_API_SECRET")
 	if apiKey == "" || apiSecret == "" {
-		apiKey = "devkey"
-		apiSecret = "secret"
+		log.Printf("[LIVEKIT] Voice token requested but LIVEKIT_API_KEY or LIVEKIT_API_SECRET is not configured")
+		http.Error(w, localized(r.Context(), "ErrFailedGenerateVoiceToken", "Voice service is not configured"), http.StatusServiceUnavailable)
+		return
+	}
+	if strings.TrimSpace(os.Getenv("LIVEKIT_URL")) == "" {
+		log.Printf("[LIVEKIT] Voice token requested but LIVEKIT_URL is not configured")
+		http.Error(w, localized(r.Context(), "ErrFailedGenerateVoiceToken", "Voice service is not configured"), http.StatusServiceUnavailable)
+		return
 	}
 
 	// 5. Create the VIP Ticket
@@ -379,6 +374,17 @@ func (h *RoomHandler) GenerateVoiceToken(w http.ResponseWriter, r *http.Request)
 		log.Printf("[LIVEKIT] Token Generation Error: %v", err)
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedGenerateVoiceToken", "Failed to generate secure voice token")})
+		return
+	}
+
+	if err := h.Repo.CheckAndConsumeVoiceTrial(r.Context(), userID); err != nil {
+		if err == repository.ErrVoiceLimitReached {
+			w.WriteHeader(http.StatusPaymentRequired)
+			json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+			return
+		}
+		log.Printf("[LIVEKIT] Failed to validate voice eligibility for user %s: %v", userID, err)
+		http.Error(w, localized(r.Context(), "ErrUnableToValidateVoiceEligibility", "Unable to validate voice eligibility"), http.StatusInternalServerError)
 		return
 	}
 
@@ -815,11 +821,64 @@ func (h *RoomHandler) SetMemberRole(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, localized(r.Context(), "ErrTargetIdAndRoleAreRequired", "target_id and role are required"), http.StatusBadRequest)
 		return
 	}
-	if err := h.Repo.SetRoomMemberRole(r.Context(), chi.URLParam(r, "roomId"), userID, payload.TargetID, payload.Role); err != nil {
+	roomID := chi.URLParam(r, "roomId")
+	if err := h.Repo.SetRoomMemberRole(r.Context(), roomID, userID, payload.TargetID, payload.Role); err != nil {
 		writeRoomError(w, err)
 		return
 	}
+	if h.RoomClient != nil {
+		session, err := h.Repo.GetRoomVoiceSession(r.Context(), roomID)
+		if err != nil {
+			log.Printf("[LIVEKIT] Could not check voice session for room %s after role change: %v", roomID, err)
+		} else if session.Active {
+			canPublish := payload.Role != "member"
+			if _, err := h.RoomClient.UpdateParticipant(r.Context(), &livekit.UpdateParticipantRequest{
+				Room:     roomID,
+				Identity: payload.TargetID,
+				Permission: &livekit.ParticipantPermission{
+					CanPublish:     canPublish,
+					CanPublishData: true,
+					CanSubscribe:   true,
+				},
+			}); err != nil {
+				log.Printf("[LIVEKIT] Could not update voice permission for user %s in room %s after role change: %v", payload.TargetID, roomID, err)
+			}
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *RoomHandler) SetSpeakRequest(w http.ResponseWriter, r *http.Request) {
+	userID, ok := r.Context().Value(middlewares.UserIDKey).(string)
+	if !ok || userID == "" {
+		http.Error(w, localized(r.Context(), "SupportErrUnauthorized", "Unauthorized"), http.StatusUnauthorized)
+		return
+	}
+	var payload struct {
+		Requested *bool `json:"requested"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Requested == nil {
+		http.Error(w, localized(r.Context(), "ErrInvalidSpeakRequest", "A request state is required"), http.StatusBadRequest)
+		return
+	}
+	if err := h.Repo.SetRoomSpeakRequest(r.Context(), chi.URLParam(r, "roomId"), userID, *payload.Requested); err != nil {
+		switch {
+		case errors.Is(err, repository.ErrUnauthorized):
+			http.Error(w, localized(r.Context(), "SupportErrUnauthorized", "Unauthorized"), http.StatusForbidden)
+		case errors.Is(err, repository.ErrVoiceSessionNotActive):
+			http.Error(w, localized(r.Context(), "ErrTheRoomHostHasNotStartedAVoiceSession", "The room host has not started a voice session"), http.StatusConflict)
+		case errors.Is(err, repository.ErrRoomSpeakRequestUnavailable):
+			http.Error(w, localized(r.Context(), "ErrRoomSpeakRequestUnavailable", "Only listeners can request to speak"), http.StatusConflict)
+		default:
+			log.Printf("[ROOM VOICE] Failed to update speak request for user %s in room %s: %v", userID, chi.URLParam(r, "roomId"), err)
+			http.Error(w, localized(r.Context(), "ErrUnableToUpdateSpeakRequest", "Unable to update speak request"), http.StatusInternalServerError)
+		}
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(map[string]bool{"requested": *payload.Requested}); err != nil {
+		log.Printf("[ROOM VOICE] Failed to encode speak request response for user %s: %v", userID, err)
+	}
 }
 
 func (h *RoomHandler) SetMemberMuted(w http.ResponseWriter, r *http.Request) {
