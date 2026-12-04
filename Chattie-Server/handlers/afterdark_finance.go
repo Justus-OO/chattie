@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -22,10 +23,11 @@ type ADFinanceHandler struct {
 	Repo     *repository.ADFinanceRepository
 	Mpesa    *services.MpesaGateway
 	Paystack *services.PaystackGateway
+	Events   *services.EventHandler
 }
 
-func NewADFinanceHandler(repo *repository.ADFinanceRepository, mpesa *services.MpesaGateway, paystack *services.PaystackGateway) *ADFinanceHandler {
-	return &ADFinanceHandler{Repo: repo, Mpesa: mpesa, Paystack: paystack}
+func NewADFinanceHandler(repo *repository.ADFinanceRepository, mpesa *services.MpesaGateway, paystack *services.PaystackGateway, events *services.EventHandler) *ADFinanceHandler {
+	return &ADFinanceHandler{Repo: repo, Mpesa: mpesa, Paystack: paystack, Events: events}
 }
 
 // POST /api/afterdark/wallet/deposits
@@ -285,16 +287,43 @@ func (h *ADFinanceHandler) MpesaB2CResult(w http.ResponseWriter, r *http.Request
 	if *payload.Result.ResultCode != 0 {
 		reason = payload.Result.ResultDesc
 	}
-	if err := h.Repo.CompleteWithdrawal(
+	completion, err := h.Repo.CompleteWithdrawal(
 		r.Context(), "mpesa", payload.Result.OriginatorConversationID,
 		payload.Result.ConversationID, *payload.Result.ResultCode == 0, reason,
-	); err != nil {
+	)
+	if err != nil {
 		log.Printf("[AFTER DARK PAYOUT] Could not process M-Pesa B2C result: %v", err)
 		http.Error(w, localized(r.Context(), "ErrCouldNotProcessPayoutResult", "Could not process payout result"), http.StatusInternalServerError)
 		return
 	}
+	notifyWithdrawalCompletion(r.Context(), h.Events, completion, "mpesa")
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"ResultCode": "0", "ResultDesc": "Accepted"})
+}
+
+func notifyWithdrawalCompletion(ctx context.Context, events *services.EventHandler, completion *repository.ADWithdrawalCompletion, provider string) {
+	if completion == nil || events == nil {
+		return
+	}
+	message := "Your payout has been confirmed as delivered."
+	if completion.Status == "failed" {
+		message = "The payout provider could not complete the transfer. The reserved funds have been returned to your wallet."
+	}
+	detachedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	go func() {
+		defer cancel()
+		events.ProcessEvent(detachedCtx, services.AppEvent{
+			RecipientID: completion.UserID,
+			WSEventType: "AFTER_DARK_PAYOUT_STATUS",
+			WSPayload: map[string]interface{}{
+				"withdrawal_id": completion.ID,
+				"status":        completion.Status,
+				"amount_cents":  completion.AmountCents,
+				"provider":      provider,
+				"message":       message,
+			},
+		})
+	}()
 }
 
 func (h *ADFinanceHandler) MpesaB2CTimeout(w http.ResponseWriter, r *http.Request) {

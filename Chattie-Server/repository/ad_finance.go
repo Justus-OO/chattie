@@ -37,6 +37,13 @@ type ADWithdrawalSubmission struct {
 	BankCode          string
 }
 
+type ADWithdrawalCompletion struct {
+	ID          string
+	UserID      string
+	AmountCents int64
+	Status      string
+}
+
 var (
 	ErrInsufficientClearedFunds = errors.New("insufficient cleared funds for payout")
 	ErrPayoutMethodNotFound     = errors.New("payout method not found")
@@ -715,13 +722,13 @@ func (r *ADFinanceRepository) FailWithdrawalBeforeSubmission(ctx context.Context
 	return tx.Commit()
 }
 
-func (r *ADFinanceRepository) CompleteWithdrawal(ctx context.Context, provider, reference, conversationID string, paid bool, reason string) error {
+func (r *ADFinanceRepository) CompleteWithdrawal(ctx context.Context, provider, reference, conversationID string, paid bool, reason string) (*ADWithdrawalCompletion, error) {
 	if strings.TrimSpace(provider) == "" || (strings.TrimSpace(reference) == "" && strings.TrimSpace(conversationID) == "") {
-		return errors.New("provider and transfer reference are required")
+		return nil, errors.New("provider and transfer reference are required")
 	}
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer tx.Rollback()
 	status := "paid"
@@ -748,23 +755,26 @@ func (r *ADFinanceRepository) CompleteWithdrawal(ctx context.Context, provider, 
 			  AND (($2 <> '' AND provider_reference = $2) OR ($3 <> '' AND provider_conversation_id = $3))
 		`, provider, reference, conversationID).Scan(&existingStatus)
 		if err == sql.ErrNoRows {
-			return ErrWithdrawalNotFound
+			return nil, ErrWithdrawalNotFound
 		}
 
 		if err != nil {
-			return err
+			return nil, err
 		}
 		expectedStatus := "paid"
 		if !paid {
 			expectedStatus = "failed"
 		}
 		if existingStatus != expectedStatus {
-			return ErrWithdrawalConflict
+			return nil, ErrWithdrawalConflict
 		}
-		return tx.Commit()
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		return nil, nil
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !paid {
 		result, err := tx.ExecContext(ctx, `
@@ -772,21 +782,29 @@ func (r *ADFinanceRepository) CompleteWithdrawal(ctx context.Context, provider, 
 			WHERE user_id = $2
 		`, amount, userID)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if rows, err := result.RowsAffected(); err != nil {
-			return err
+			return nil, err
 		} else if rows != 1 {
-			return errors.New("wallet missing while reversing failed withdrawal")
+			return nil, errors.New("wallet missing while reversing failed withdrawal")
 		}
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO ad_ledger_entries (user_id, amount_cents, transaction_type, reference_id, description)
 			VALUES ($1, $2, 'withdrawal_reversal', $3, 'Failed payout returned to cleared earnings')
 		`, userID, amount, withdrawalID); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &ADWithdrawalCompletion{
+		ID:          withdrawalID,
+		UserID:      userID,
+		AmountCents: amount,
+		Status:      status,
+	}, nil
 }
 
 func WithdrawalFailureMessage(reason string) string {

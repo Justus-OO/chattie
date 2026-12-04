@@ -600,11 +600,13 @@ func (h *ADPaymentsHandler) PaystackWebhook(w http.ResponseWriter, r *http.Reque
 		if !paid && reason == "" {
 			reason = event.Event
 		}
-		if err := h.Finance.CompleteWithdrawal(r.Context(), "paystack", event.Data.Reference, "", paid, reason); err != nil {
+		completion, err := h.Finance.CompleteWithdrawal(r.Context(), "paystack", event.Data.Reference, "", paid, reason)
+		if err != nil {
 			log.Printf("[AFTER DARK PAYOUT] Could not process Paystack transfer webhook: %v", err)
 			http.Error(w, localized(r.Context(), "ErrCouldNotProcessPayoutWebhook", "Could not process payout webhook"), http.StatusInternalServerError)
 			return
 		}
+		notifyWithdrawalCompletion(r.Context(), h.Events, completion, "paystack")
 		w.WriteHeader(http.StatusOK)
 		return
 	}

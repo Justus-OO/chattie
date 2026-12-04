@@ -208,7 +208,7 @@ func main() {
 	adBillingHandler := handlers.NewADBillingHandler(adBillingRepo)
 	adInteractionsHandler := handlers.NewADInteractionsHandler(adInteractionsRepo, eventHandler)
 	adChatHandler := handlers.NewADChatHandler(adChatRepo, adMediaRepo, uploadService, chatHub, eventHandler)
-	adFinanceHandler := handlers.NewADFinanceHandler(adFinanceRepo, mpesaGateway, paystackGateway)
+	adFinanceHandler := handlers.NewADFinanceHandler(adFinanceRepo, mpesaGateway, paystackGateway, eventHandler)
 	adSubscriptionHandler := handlers.NewADSubscriptionHandler(adSubscriptionRepo)
 	adLiveHandler := handlers.NewADLiveHandler(adLiveRepo, adFinanceRepo, uploadService)
 	adPaymentsHandler := handlers.NewADPaymentsHandler(adFinanceRepo, adBillingRepo, repo, eventHandler, stripeGateway, paystackGateway, mpesaGateway, adLiveHandler.RoomClient)
