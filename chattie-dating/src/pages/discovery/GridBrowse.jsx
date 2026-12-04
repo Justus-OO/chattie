@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Search, ChevronDown, Sparkles, X, Star,
-  SlidersHorizontal, Check, Flame, MapPin, Heart, Loader2, Lock, BadgeCheck
+  SlidersHorizontal, Check, Flame, MapPin, Heart, Loader2, Lock
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
@@ -11,6 +11,7 @@ import ChattieLoader from '../../components/ChattieLoader';
 import { discoveryService } from '../../api/discovery.service';
 import { usePremiumStatus } from '../../hooks/usePremiumStatus';
 import { useSyncDiscoveryLocation } from '../../hooks/useSyncDiscoveryLocation';
+import VerificationBadge from '../../components/VerificationBadge';
 import './discovery.css';
 import { useI18n } from '../../i18n';
 
@@ -416,9 +417,7 @@ export default function GridBrowse() {
                         <h3 className="text-sm md:text-base font-bold text-white tracking-normal uppercase truncate">
                           {user.display_name}, {user.age}
                         </h3>
-                        {user.is_verified && (
-                          <BadgeCheck className="w-4 h-4 text-amber-400 shrink-0" title={t('verifiedProfile')} />
-                        )}
+                        <VerificationBadge verified={user.is_verified} premium={user.is_premium} className="h-4 w-4" />
                       </div>
                     </div>
 
@@ -635,6 +634,7 @@ export default function GridBrowse() {
                   <h2 className="text-3xl md:text-4xl font-bold text-white tracking-normal uppercase">
                     {selectedProfile.display_name}
                   </h2>
+                  <VerificationBadge verified={selectedProfile.is_verified} premium={selectedProfile.is_premium} className="h-6 w-6" />
                   <span className="text-2xl md:text-3xl text-zinc-500 font-light">{selectedProfile.age}</span>
 
                   {/* Loading Spinner for high-res fetch */}

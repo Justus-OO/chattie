@@ -95,6 +95,16 @@ func (r *Repository) GetGridProfiles(ctx context.Context, userID string, filters
 					ARRAY(SELECT url FROM user_media WHERE user_id = u.id AND NULLIF(BTRIM(url), '') IS NOT NULL ORDER BY is_primary DESC, sort_order ASC, created_at ASC LIMIT 6),
 					ARRAY[]::TEXT[]
 				) AS images,
+				COALESCE(p.verified, FALSE) AS is_verified,
+				EXISTS (
+					SELECT 1
+					FROM user_subscriptions subscription
+					JOIN subscription_tiers tier ON tier.id = subscription.tier_id
+					WHERE subscription.user_id = u.id
+					  AND subscription.status = 'active'
+					  AND (subscription.expires_at IS NULL OR subscription.expires_at > CURRENT_TIMESTAMP)
+					  AND LOWER(tier.name) IN ('premium', 'ultra')
+				) AS is_premium,
 				
 				cu.my_tags,
 				u.created_at,
@@ -175,7 +185,8 @@ func (r *Repository) GetGridProfiles(ctx context.Context, userID string, filters
 		SELECT 
 			id, display_name, bio, age, city, ROUND(distance_km::numeric, 1) AS distance, their_tags, images,
 			
-			` + tagCompatibilityScoreSQL("my_tags", "their_tags") + ` AS match_pct
+			` + tagCompatibilityScoreSQL("my_tags", "their_tags") + ` AS match_pct,
+			is_verified, is_premium
 			
 		FROM potential_matches
 		WHERE 1=1
@@ -253,6 +264,7 @@ func (r *Repository) GetGridProfiles(ctx context.Context, userID string, filters
 		if err := rows.Scan(
 			&p.ID, &p.DisplayName, &p.Bio, &p.Age, &p.City,
 			&p.Distance, arrayMap.SQLScanner(&p.Tags), arrayMap.SQLScanner(&p.Images), &p.MatchPct,
+			&p.IsVerified, &p.IsPremium,
 		); err != nil {
 			return nil, err
 		}

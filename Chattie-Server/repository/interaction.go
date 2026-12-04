@@ -217,7 +217,17 @@ func (r *Repository) GetFullProfile(ctx context.Context, currentUserID, targetUs
           -- SAFE MEDIA ORDERING
           COALESCE(ARRAY(SELECT url FROM user_media WHERE user_id = u.id AND NULLIF(BTRIM(url), '') IS NOT NULL ORDER BY is_primary DESC, sort_order ASC, created_at ASC), ARRAY[]::TEXT[]) AS images,
           
-          ` + tagCompatibilityScoreSQL("cu.my_tags", "COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[])") + ` AS match_pct
+          ` + tagCompatibilityScoreSQL("cu.my_tags", "COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[])") + ` AS match_pct,
+          COALESCE(p.verified, FALSE) AS is_verified,
+          EXISTS (
+             SELECT 1
+             FROM user_subscriptions subscription
+             JOIN subscription_tiers tier ON tier.id = subscription.tier_id
+             WHERE subscription.user_id = u.id
+               AND subscription.status = 'active'
+               AND (subscription.expires_at IS NULL OR subscription.expires_at > CURRENT_TIMESTAMP)
+               AND LOWER(tier.name) IN ('premium', 'ultra')
+          ) AS is_premium
        
        FROM users u
        JOIN user_profiles p ON u.id = p.user_id
@@ -251,6 +261,7 @@ func (r *Repository) GetFullProfile(ctx context.Context, currentUserID, targetUs
 	err := r.DB.QueryRowContext(ctx, query, currentUserID, targetUserID).Scan(
 		&p.ID, &p.DisplayName, &p.Bio, &p.Age, &p.City, &p.CountryCode, &p.Distance,
 		arrayMap.SQLScanner(&p.Tags), arrayMap.SQLScanner(&p.Images), &p.MatchPct,
+		&p.IsVerified, &p.IsPremium,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {

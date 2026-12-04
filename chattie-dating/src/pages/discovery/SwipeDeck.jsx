@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Heart, X, Star, MapPin, RotateCcw, Info, 
-  Flag, MessageCircle, ShieldAlert, ChevronDown, Flame, Loader2, Ban, Sliders, BadgeCheck
+  Flag, MessageCircle, ShieldAlert, ChevronDown, Flame, Loader2, Ban, Sliders
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
@@ -12,6 +12,7 @@ import { discoveryService } from '../../api/discovery.service';
 import { settingsService } from '../../api/settings.service';
 import { usePremiumStatus } from '../../hooks/usePremiumStatus';
 import { useSyncDiscoveryLocation } from '../../hooks/useSyncDiscoveryLocation';
+import VerificationBadge from '../../components/VerificationBadge';
 import './discovery.css';
 import { useI18n } from '../../i18n';
 
@@ -887,9 +888,7 @@ export default function SwipeDeck() {
                     <h2 className="discovery-swipe-profile-accent truncate text-xl font-bold">
                       {activeUser.display_name}, {activeUser.age}
                     </h2>
-                    {activeUser.is_verified && (
-                      <BadgeCheck className="h-5 w-5 shrink-0 text-amber-400" title={t('verifiedProfile')} />
-                    )}
+                    <VerificationBadge verified={activeUser.is_verified} premium={activeUser.is_premium} className="h-5 w-5" />
                   </div>
                   <div className="discovery-swipe-profile-accent flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
                     <span className="flex items-center gap-1.5">
@@ -947,9 +946,7 @@ export default function SwipeDeck() {
               <div className="w-full flex items-center justify-between p-4 bg-zinc-950 border-b-2 border-zinc-800 shrink-0 cursor-pointer" onClick={() => setShowProfile(false)}>
                 <h3 className="text-xs font-bold text-white uppercase tracking-widest flex items-center gap-2">
                   {t('aboutProfile', { name: activeUser.display_name })}
-                  {activeUser.is_verified && (
-                    <BadgeCheck className="w-3 h-3 text-amber-400" title={t('verifiedProfile')} />
-                  )}
+                  <VerificationBadge verified={activeUser.is_verified} premium={activeUser.is_premium} className="h-3 w-3" />
                   {isLoadingProfile && <Loader2 className="w-3 h-3 animate-spin text-zinc-500" />}
                 </h3>
                 <button className="text-zinc-500 hover:text-white p-1 transition-colors"><ChevronDown className="w-5 h-5" /></button>

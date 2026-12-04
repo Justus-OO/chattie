@@ -17,6 +17,7 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
   const [poseImage, setPoseImage] = useState(null);
   const [posePreview, setPosePreview] = useState('');
   const [cameraError, setCameraError] = useState('');
+  const [cameraReady, setCameraReady] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [cameraAttempt, setCameraAttempt] = useState(0);
@@ -94,7 +95,11 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
     if (!isOpen || status !== 'awaiting_pose') return undefined;
     let active = true;
     let stream;
+    let video;
+    let markReady;
+    let readinessTimeout;
     setCameraError('');
+    setCameraReady(false);
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError('This browser does not support camera capture. Open verification in a modern browser.');
       return () => { active = false; };
@@ -102,15 +107,48 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false })
       .then((cameraStream) => {
         stream = cameraStream;
+        if (!active) {
+          cameraStream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         streamRef.current = cameraStream;
-        if (active && videoRef.current) videoRef.current.srcObject = cameraStream;
-        else cameraStream.getTracks().forEach((track) => track.stop());
+        video = videoRef.current;
+        if (!video) {
+          cameraStream.getTracks().forEach((track) => track.stop());
+          if (streamRef.current === cameraStream) streamRef.current = null;
+          setCameraError('Could not start the camera preview. Please retry.');
+          return;
+        }
+        markReady = () => {
+          if (active && video.videoWidth > 0 && video.videoHeight > 0) {
+            window.clearTimeout(readinessTimeout);
+            setCameraReady(true);
+            setCameraError('');
+          }
+        };
+        video.addEventListener('loadedmetadata', markReady);
+        video.addEventListener('canplay', markReady);
+        readinessTimeout = window.setTimeout(() => {
+          if (active && (!video.videoWidth || !video.videoHeight)) {
+            setCameraError('Camera preview did not become ready. Please retry.');
+          }
+        }, 10000);
+        video.srcObject = cameraStream;
+        Promise.resolve(video.play()).then(markReady).catch(() => {
+          if (active) setCameraError('Could not start the camera preview. Please allow camera access and retry.');
+        });
       })
       .catch(() => {
         if (active) setCameraError('Camera access is required. Allow camera permission and try again.');
       });
     return () => {
       active = false;
+      window.clearTimeout(readinessTimeout);
+      if (video && markReady) {
+        video.removeEventListener('loadedmetadata', markReady);
+        video.removeEventListener('canplay', markReady);
+        if (video.srcObject === stream) video.srcObject = null;
+      }
       stream?.getTracks().forEach((track) => track.stop());
       if (streamRef.current === stream) streamRef.current = null;
     };
@@ -156,7 +194,7 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
 
   const capturePose = () => {
     const video = videoRef.current;
-    if (!video?.videoWidth || !video?.videoHeight) {
+    if (!cameraReady || !video?.videoWidth || !video?.videoHeight) {
       setCameraError('The camera is not ready yet. Please wait and try again.');
       return;
     }
@@ -362,8 +400,15 @@ export default function IdentityVerificationModal({ isOpen, onClose, onVerified,
                     <video ref={videoRef} autoPlay muted playsInline className="max-h-72 w-full object-contain" />
                   )}
                   {!cameraError && (
-                    <button type="button" onClick={capturePose} className="flex w-full items-center justify-center gap-2 border-t px-4 py-3 text-sm font-bold" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-alt)' }}>
-                      <Camera size={17} /> Capture live photo
+                    <button
+                      type="button"
+                      onClick={capturePose}
+                      disabled={!cameraReady}
+                      className="flex w-full items-center justify-center gap-2 border-t px-4 py-3 text-sm font-bold disabled:cursor-not-allowed disabled:opacity-50"
+                      style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-alt)' }}
+                    >
+                      {cameraReady ? <Camera size={17} /> : <LoaderCircle size={17} className="animate-spin" />}
+                      {cameraReady ? 'Capture live photo' : 'Starting camera…'}
                     </button>
                   )}
                 </div>

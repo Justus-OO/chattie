@@ -70,6 +70,8 @@ type DiscoverProfile struct {
 	MatchPct    int      `json:"match_pct"`   // Calculated via the Tag overlap query
 	Tags        []string `json:"tags"`        // Aggregated from user_tags
 	Images      []string `json:"images"`      // Aggregated from UserMedia
+	IsVerified  bool     `json:"is_verified"`
+	IsPremium   bool     `json:"is_premium"`
 	Intent      string   `json:"intent"`      // e.g., "Casual", "Dating"
 	IsNew       bool     `json:"is_new,omitempty"`
 }

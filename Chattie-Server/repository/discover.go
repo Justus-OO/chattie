@@ -60,6 +60,16 @@ func (r *Repository) GetSwipeDeck(ctx context.Context, userID string, limit, off
                 ARRAY(SELECT url FROM user_media WHERE user_id = u.id AND NULLIF(BTRIM(url), '') IS NOT NULL ORDER BY is_primary DESC, sort_order ASC, created_at ASC LIMIT 6),
                 ARRAY[]::TEXT[]
              ) AS images,
+             COALESCE(p.verified, FALSE) AS is_verified,
+             EXISTS (
+                SELECT 1
+                FROM user_subscriptions subscription
+                JOIN subscription_tiers tier ON tier.id = subscription.tier_id
+                WHERE subscription.user_id = u.id
+                  AND subscription.status = 'active'
+                  AND (subscription.expires_at IS NULL OR subscription.expires_at > CURRENT_TIMESTAMP)
+                  AND LOWER(tier.name) IN ('premium', 'ultra')
+             ) AS is_premium,
              
              cu.my_tags,
              cu.global_mode,
@@ -142,7 +152,9 @@ func (r *Repository) GetSwipeDeck(ctx context.Context, userID string, limit, off
           ROUND(m.distance_km::numeric, 1) AS distance,
           m.their_tags,
           m.images, 
-          ` + tagCompatibilityScoreSQL("m.my_tags", "m.their_tags") + ` AS match_pct
+          ` + tagCompatibilityScoreSQL("m.my_tags", "m.their_tags") + ` AS match_pct,
+          m.is_verified,
+          m.is_premium
        FROM potential_matches m
        -- Cross-region discovery requires both users to opt in to Global Mode.
        WHERE (` + globalModeOverrideSQL("m.global_mode", "m.target_global_mode") + `
@@ -173,6 +185,8 @@ func (r *Repository) GetSwipeDeck(ctx context.Context, userID string, limit, off
 			arrayMap.SQLScanner(&p.Tags),
 			arrayMap.SQLScanner(&p.Images),
 			&p.MatchPct,
+			&p.IsVerified,
+			&p.IsPremium,
 		); err != nil {
 			return nil, err
 		}

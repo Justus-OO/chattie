@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { 
   Sliders, Globe, Mail, Smartphone, Crown, EyeOff, Camera,
-  ChevronRight, Trash2, X, BadgeCheck, Download, MonitorSmartphone,
+  ChevronRight, Trash2, X, Download, MonitorSmartphone,
   Shield, AlertTriangle, MapPin,
   LogOut
 } from 'lucide-react';
@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
 import { MediaVaultModal } from '../../components/chat/ChatModals';
 import IdentityVerificationModal from '../../components/modals/IdentityVerificationModal';
+import VerificationBadge from '../../components/VerificationBadge';
 
 // Services
 import { settingsService } from '../../api/settings.service';
@@ -463,11 +464,11 @@ export default function UserSettings() {
               
               <div className="flex items-center justify-between p-4 border-b-2 border-zinc-800 bg-zinc-950">
                 <div className="flex items-center gap-3">
-                  <BadgeCheck className={`w-4 h-4 ${isVerified ? 'text-blue-500' : 'text-zinc-500'}`} />
+                  <VerificationBadge verified={isVerified} premium={hasPremium} className="h-4 w-4" />
                   <span className="text-sm font-bold uppercase tracking-widest text-white">{t('coreUiProfileVerification')}</span>
                 </div>
                 {isVerified ? (
-                  <span className="text-[10px] font-bold text-blue-500 bg-black px-2 py-1 border-2 border-blue-500 uppercase tracking-widest">{t('coreUiVerified')}</span>
+                  <span className={`text-[10px] font-bold bg-black px-2 py-1 border-2 uppercase tracking-widest ${hasPremium ? 'text-amber-400 border-amber-400' : 'text-blue-500 border-blue-500'}`}>{t('coreUiVerified')}</span>
                 ) : (
                   <button onClick={() => setShowVerifyModal(true)} className="px-3 py-1.5 bg-white text-black border-2 border-white text-[10px] font-bold uppercase tracking-widest hover:bg-zinc-200 transition-colors">
                     Get Verified
