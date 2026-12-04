@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { 
   Heart, Lock, Sparkles, Star, MapPin, 
-  X, Filter, ChevronDown, CheckCircle2, MessageCircle, Loader2
+  X, Filter, ChevronDown, CheckCircle2, MessageCircle, Loader2, RefreshCw
 } from 'lucide-react';
 import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
@@ -55,6 +55,7 @@ export default function Likes() {
     ? [...likes].sort((a, b) => Number(Boolean(b.is_new)) - Number(Boolean(a.is_new)))
     : likes
   ).filter(user => filter !== 'nearby' || (user.distance != null && user.distance <= 2.0));
+  const newLikeCount = likes.filter(user => user.is_new).length;
 
   // ============================================================================
   // HANDLERS
@@ -142,10 +143,31 @@ export default function Likes() {
             <p className="discovery-subtitle">
               {t('swipedRight', { count: likes.length })}
             </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 border border-zinc-700 bg-zinc-950 px-2 py-1 text-[9px] font-bold uppercase tracking-widest text-zinc-300">
+                <Sparkles className="h-3 w-3 text-[rgb(var(--highlight-rgb))]" />
+                {isPremium ? t('vip') : t('coreUiPremiumRequired')}
+              </span>
+              {newLikeCount > 0 && (
+                <span className="border border-[rgba(var(--highlight-rgb),0.45)] bg-[rgba(var(--highlight-rgb),0.12)] px-2 py-1 text-[9px] font-bold uppercase tracking-widest text-white">
+                  {newLikeCount} NEW
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
         <div className="flex flex-col md:flex-row items-stretch md:items-center gap-2 w-full md:w-auto mt-2 md:mt-0">
+          <button
+            type="button"
+            onClick={fetchAdmirers}
+            disabled={loading}
+            aria-label={t('refresh')}
+            className="inline-flex min-h-10 items-center justify-center gap-2 border-2 border-zinc-800 bg-black px-3 text-[10px] font-bold uppercase tracking-widest text-zinc-300 transition-colors hover:border-zinc-600 hover:bg-zinc-900 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span className="md:hidden">{t('refresh')}</span>
+          </button>
           {/* Filter Dropdown */}
           {isPremium && (
             <div className="relative w-full md:w-auto">
@@ -230,10 +252,12 @@ export default function Likes() {
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
             {filteredLikes.map((user, index) => (
-              <div 
+              <button
+                type="button"
                 key={user.id || `hidden-${index}`}
                 onClick={() => handleProfileClick(user)}
-                className="discovery-card relative cursor-pointer group transition-colors p-3 flex flex-col"
+                aria-label={isPremium ? user.display_name : t('hiddenIdentity')}
+                className="discovery-card relative cursor-pointer group p-3 flex flex-col text-left"
               >
                 {/* Profile Image Container */}
                 <div className="discovery-card-image aspect-[3/4] relative border-2 mb-3 overflow-hidden">
@@ -241,7 +265,10 @@ export default function Likes() {
                     <img
                       src={user.images[0]}
                       alt={isPremium ? user.display_name : t('hiddenIdentity')}
-                      className="w-full h-full object-cover transition-all duration-500 grayscale group-hover:scale-105 opacity-100"
+                      onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                      className={`w-full h-full object-cover transition-all duration-500 group-hover:scale-105 ${
+                        isPremium ? '' : 'blur-md scale-105 opacity-70'
+                      }`}
                     />
                   ) : (
                     <div className="w-full h-full bg-zinc-950" aria-hidden="true" />
@@ -287,7 +314,7 @@ export default function Likes() {
                     <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-widest">{t('hiddenIdentity')}</p>
                   </div>
                 )}
-              </div>
+              </button>
             ))}
           </div>
         )}
@@ -316,7 +343,7 @@ export default function Likes() {
             
             <div className="p-4 border-b-2 border-zinc-800 bg-zinc-950 flex justify-between items-center shrink-0">
               <h2 className="font-bold text-sm uppercase tracking-widest text-white flex items-center gap-2">
-                <Star className="w-4 h-4 text-zinc-400" /> UPGRADE ACCOUNT
+                <Star className="w-4 h-4 text-zinc-400" /> {t('upgradeUnlock')}
               </h2>
               <button onClick={() => setShowUpgradeModal(false)} className="p-1 text-zinc-500 hover:text-white border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 transition-colors">
                 <X className="w-5 h-5" />
@@ -324,16 +351,16 @@ export default function Likes() {
             </div>
 
             <div className="p-6 md:p-8 text-center bg-black">
-              <h2 className="text-xl font-bold text-white uppercase tracking-widest mb-3">Chattie {t('vip')}</h2>
+              <h2 className="text-xl font-bold text-white uppercase tracking-widest mb-3">{t('seeWhoLikes')}</h2>
               <p className="text-zinc-500 text-[10px] uppercase tracking-widest leading-relaxed mb-6">
-                STOP GUESSING. SEE EXACTLY WHO LIKES YOU, MATCH INSTANTLY, AND UNLOCK UNLIMITED ACCESS.
+                {t('coreUiFeatureSeeLikesDescription')}
               </p>
 
               <div className="space-y-4 mb-8 text-left border-2 border-zinc-800 p-4 bg-zinc-950">
-                {['SEE ALL ADMIRERS IN ONE PLACE', 'MATCH AND MESSAGE INSTANTLY', 'UNLIMITED SWIPES & REWINDS'].map((feature, i) => (
+                {['coreUiFeatureSeeLikes', 'coreUiFeatureUnlimitedLikes', 'coreUiFeatureRewinds'].map((feature, i) => (
                   <div key={i} className="flex items-start gap-3 text-[10px] font-bold text-zinc-300 uppercase tracking-widest">
                     <CheckCircle2 className="w-4 h-4 text-white shrink-0" />
-                    <span>{feature}</span>
+                    <span>{t(feature)}</span>
                   </div>
                 ))}
               </div>
@@ -375,15 +402,14 @@ export default function Likes() {
                     key={idx}
                     src={img} 
                     alt={`${selectedProfile.display_name} - ${idx + 1}`} 
-                    className="min-h-[40dvh] w-full border-b-2 border-zinc-800 object-cover grayscale last:border-b-0 md:min-h-[70dvh]"
+                    onError={(event) => { event.currentTarget.style.display = 'none'; }}
+                    className="min-h-[40dvh] w-full border-b-2 border-zinc-800 object-cover last:border-b-0 md:min-h-[70dvh]"
                   />
                 ))
               ) : (
-                <img 
-                  src="https://images.unsplash.com/photo-1500000000000?auto=format&fit=crop&w=400&q=80" 
-                  alt={t('coreUiImagePlaceholder')}
-                  className="w-full h-full object-cover grayscale"
-                />
+                <div className="flex h-full min-h-[40dvh] items-center justify-center bg-zinc-950 text-zinc-600 md:min-h-[70dvh]" aria-label={t('coreUiImagePlaceholder')}>
+                  <Heart className="h-12 w-12" aria-hidden="true" />
+                </div>
               )}
               
               <div className="absolute top-4 left-4 bg-black border-2 border-zinc-800 px-3 py-1.5 flex items-center gap-2 z-10">
@@ -400,7 +426,7 @@ export default function Likes() {
                 onClick={() => setSelectedProfile(null)}
                 className="hidden md:flex self-end items-center gap-2 p-2 bg-black border-2 border-transparent hover:border-zinc-700 hover:bg-zinc-900 text-[10px] font-bold uppercase tracking-widest text-zinc-400 hover:text-white transition-colors mb-2"
               >
-                CLOSE <X className="w-4 h-4" />
+                {t('close')} <X className="w-4 h-4" />
               </button>
 
               <div className="mb-6 border-b-2 border-zinc-800 pb-6">
@@ -431,7 +457,7 @@ export default function Likes() {
                 <section>
                   <h3 className="text-[10px] font-bold text-zinc-600 uppercase tracking-widest mb-3">{t('aboutMe')}</h3>
                   <p className="text-zinc-300 text-[10px] md:text-xs leading-relaxed uppercase tracking-widest bg-zinc-950 p-4 border-2 border-zinc-800">
-                    {selectedProfile.bio || "No bio provided."}
+                    {selectedProfile.bio || t('noBio')}
                   </p>
                 </section>
               </div>
@@ -442,13 +468,13 @@ export default function Likes() {
                   onClick={() => handlePass(selectedProfile)}
                   className="py-4 bg-black border-2 border-zinc-700 text-zinc-300 text-[10px] font-bold uppercase tracking-widest hover:bg-zinc-900 transition-colors"
                 >
-                  PASS
+                  {t('pass')}
                 </button>
                 <button 
                   onClick={() => handleMatch(selectedProfile)}
                   className="py-4 bg-white text-black border-2 border-white text-[10px] font-bold uppercase tracking-widest hover:bg-zinc-200 transition-colors flex items-center justify-center gap-2"
                 >
-                  <MessageCircle className="w-4 h-4" /> MATCH NOW
+                  <MessageCircle className="w-4 h-4" /> {t('like')}
                 </button>
               </div>
             </div>

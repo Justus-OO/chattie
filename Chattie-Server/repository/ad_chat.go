@@ -234,15 +234,7 @@ func (r *ADChatRepository) PurchaseChatAccess(ctx context.Context, conversationI
 		return err
 	}
 	creatorCut := ChatAccessPriceCents * 80 / 100
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO ad_wallets (user_id, pending_balance_cents) VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE
-		SET pending_balance_cents = ad_wallets.pending_balance_cents + $2
-	`, creatorID, creatorCut)
-	if err != nil {
-		return err
-	}
-	if err := addADPendingEarning(ctx, tx, creatorID, "chat", creatorCut); err != nil {
+	if err := recordADCreatorCredit(ctx, tx, buyerID, creatorID, creatorCut, ChatAccessPriceCents, "chat", conversationID); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `

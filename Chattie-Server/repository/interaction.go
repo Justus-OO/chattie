@@ -213,7 +213,16 @@ func (r *Repository) GetFullProfile(ctx context.Context, currentUserID, targetUs
           COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[]) AS their_tags,
           
           -- SAFE MEDIA ORDERING
-          COALESCE(ARRAY(SELECT url FROM user_media WHERE user_id = u.id AND NULLIF(BTRIM(url), '') IS NOT NULL ORDER BY is_primary DESC, sort_order ASC, created_at ASC), ARRAY[]::TEXT[]) AS images,
+          COALESCE(ARRAY(
+             SELECT media.url FROM user_media media
+             WHERE media.user_id = u.id AND NULLIF(BTRIM(media.url), '') IS NOT NULL
+               AND COALESCE((
+                   SELECT review.status FROM profile_photo_change_reviews review
+                   WHERE review.media_id = media.id
+                   ORDER BY review.created_at DESC, review.id DESC LIMIT 1
+               ), '') NOT IN ('pending', 'rejected')
+             ORDER BY media.is_primary DESC, media.sort_order ASC, media.created_at ASC
+          ), ARRAY[]::TEXT[]) AS images,
           
           ` + tagCompatibilityScoreSQL("cu.my_tags", "COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[])") + ` AS match_pct,
           COALESCE(p.verified, FALSE) AS is_verified,
@@ -289,7 +298,14 @@ func (r *Repository) GetMatches(ctx context.Context, userID string) ([]models.Ma
           u.id::text,
           COALESCE(p.display_name, u.username) AS display_name,
           COALESCE(
-             (SELECT url FROM user_media WHERE user_id = u.id ORDER BY is_primary DESC, sort_order ASC, created_at ASC LIMIT 1), 
+             (SELECT media.url FROM user_media media
+              WHERE media.user_id = u.id
+                AND COALESCE((
+                    SELECT review.status FROM profile_photo_change_reviews review
+                    WHERE review.media_id = media.id
+                    ORDER BY review.created_at DESC, review.id DESC LIMIT 1
+                ), '') NOT IN ('pending', 'rejected')
+              ORDER BY media.is_primary DESC, media.sort_order ASC, media.created_at ASC LIMIT 1),
              ''
           ) AS avatar_url,
           CASE
@@ -371,7 +387,16 @@ func (r *Repository) GetSecretAdmirers(ctx context.Context, userID string) ([]mo
           END AS distance_km,
           ` + tagCompatibilityScoreSQL("cu.my_tags", "COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[])") + ` AS match_pct,
           COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[]) AS tags,
-          COALESCE(ARRAY(SELECT url FROM user_media WHERE user_id = u.id AND NULLIF(BTRIM(url), '') IS NOT NULL ORDER BY is_primary DESC, sort_order ASC, created_at ASC), ARRAY[]::TEXT[]),
+          COALESCE(ARRAY(
+             SELECT media.url FROM user_media media
+             WHERE media.user_id = u.id AND NULLIF(BTRIM(media.url), '') IS NOT NULL
+               AND COALESCE((
+                   SELECT review.status FROM profile_photo_change_reviews review
+                   WHERE review.media_id = media.id
+                   ORDER BY review.created_at DESC, review.id DESC LIMIT 1
+               ), '') NOT IN ('pending', 'rejected')
+             ORDER BY media.is_primary DESC, media.sort_order ASC, media.created_at ASC
+          ), ARRAY[]::TEXT[]),
           (i.created_at >= CURRENT_TIMESTAMP - INTERVAL '7 days') AS is_new
        FROM interactions i
        JOIN users u ON i.actor_id = u.id
@@ -542,6 +567,17 @@ func (r *Repository) ReportUser(ctx context.Context, reporterID, reportedID, rea
 	`, reporterID, reportedID, reportedUsername, reason); err != nil {
 		return false, err
 	}
+	if _, err = tx.ExecContext(ctx, `
+		INSERT INTO client_behavior (user_id, flags_count, risk_score, last_flagged_at, updated_at)
+		VALUES ($1, 1, 15, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		ON CONFLICT (user_id) DO UPDATE SET
+			flags_count = client_behavior.flags_count + 1,
+			risk_score = LEAST(client_behavior.risk_score + 15, 100),
+			last_flagged_at = CURRENT_TIMESTAMP,
+			updated_at = CURRENT_TIMESTAMP
+	`, reportedID); err != nil {
+		return false, err
+	}
 
 	// Force PASS
 	if _, err = tx.ExecContext(ctx, `
@@ -557,10 +593,14 @@ func (r *Repository) ReportUser(ctx context.Context, reporterID, reportedID, rea
 		return false, err
 	}
 
-	var reportCount int
+	var reportCount, severeReportCount int
 	err = tx.QueryRowContext(ctx, `
 		WITH eligible AS (
-			SELECT target.id, COUNT(DISTINCT report.reporter_id) AS report_count
+			SELECT target.id,
+			       COUNT(DISTINCT report.reporter_id) AS report_count,
+			       COUNT(DISTINCT report.reporter_id) FILTER (
+			           WHERE LOWER(TRIM(report.reason)) IN ('underage', 'harassment', 'explicit')
+			       ) AS severe_report_count
 			FROM users target
 			JOIN reports report
 			  ON report.reported_id = target.id
@@ -569,6 +609,8 @@ func (r *Repository) ReportUser(ctx context.Context, reporterID, reportedID, rea
 			JOIN users reporter
 			  ON reporter.id = report.reporter_id
 			 AND reporter.role = 'client'
+			LEFT JOIN client_behavior behavior
+			  ON behavior.user_id = target.id
 			WHERE target.id = $1
 			  AND target.role = 'client'
 			  AND target.status <> 'banned'
@@ -580,6 +622,10 @@ func (r *Repository) ReportUser(ctx context.Context, reporterID, reportedID, rea
 			  ), '-infinity'::timestamptz)
 			GROUP BY target.id
 			HAVING COUNT(DISTINCT report.reporter_id) >= 10
+			   AND COUNT(DISTINCT report.reporter_id) FILTER (
+			       WHERE LOWER(TRIM(report.reason)) IN ('underage', 'harassment', 'explicit')
+			   ) >= 3
+			   AND COALESCE(MAX(behavior.risk_score), 0) >= 90
 		)
 		UPDATE users target
 		SET status = 'banned',
@@ -588,17 +634,17 @@ func (r *Repository) ReportUser(ctx context.Context, reporterID, reportedID, rea
 		FROM eligible
 		WHERE target.id = eligible.id
 		  AND target.status <> 'banned'
-		RETURNING eligible.report_count
-	`, reportedID).Scan(&reportCount)
+		RETURNING eligible.report_count, eligible.severe_report_count
+	`, reportedID).Scan(&reportCount, &severeReportCount)
 	restricted := err == nil
 	if err != nil && err != sql.ErrNoRows {
 		return false, err
 	}
 	if restricted {
-		reason := fmt.Sprintf("Restricted after %d distinct client reports in 30 days", reportCount)
+		reason := fmt.Sprintf("Banned after %d distinct client reports (%d severe) and a risk score of at least 90 in 30 days", reportCount, severeReportCount)
 		if _, err := tx.ExecContext(ctx, `
 			INSERT INTO admin_audit_logs (admin_id, admin_username, action, target_id, reason)
-			VALUES (NULL, 'SYSTEM', 'AUTO_REPORT_RESTRICTION', $1, $2)
+			VALUES (NULL, 'SYSTEM_AUTO', 'AUTO_REPORT_BAN', $1, $2)
 		`, reportedID, reason); err != nil {
 			return false, err
 		}

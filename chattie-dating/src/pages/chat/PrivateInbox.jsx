@@ -3,7 +3,7 @@ import { useNavigate, useLocation, useOutletContext } from 'react-router-dom';
 import { 
   MessageSquare, Search, MoreVertical, BellOff, 
   Trash2, CheckCircle2, Flame,
-  Loader2, RefreshCw, Send, ArrowLeft, Bot, Sparkles, Check, CheckCheck, X, Heart, Info, Mic, Square,
+  Loader2, RefreshCw, Send, ArrowLeft, Bot, Sparkles, Check, CheckCheck, X, Heart, Info, Mic, Square, Crown,
   Image as ImageIcon, Smile, Upload, Video, PhoneOff, Phone, MapPin,
   Pin, PinOff, PhoneCall
 } from 'lucide-react';
@@ -37,11 +37,26 @@ const CANNED_REPLIES = [
   "Hey VIP! Let's take this to a private video call?"
 ];
 
-const getUserTier = (spend, flagged, t) => {
+const getUserTier = (subscriptionTier, flagged, t) => {
   if (flagged) return { label: t('tierFlagged'), color: 'border-red-500', text: 'text-red-500', bg: 'bg-red-500/10' };
-  if (spend >= 1000) return { label: t('tierWhale'), color: 'border-yellow-400', text: 'text-yellow-400', bg: 'bg-yellow-400/10' };
-  if (spend >= 100) return { label: t('tierPremium'), color: 'border-blue-400', text: 'text-blue-400', bg: 'bg-blue-400/10' };
-  return { label: t('tierStandard'), color: 'border-zinc-500', text: 'text-zinc-400', bg: 'bg-zinc-900' };
+  const tier = String(subscriptionTier || '').toLowerCase();
+  if (tier === 'premium' || tier === 'ultra') {
+    return {
+      label: tier === 'ultra' ? t('tierUltra') : t('tierPremium'),
+      color: 'border-yellow-400',
+      text: 'text-yellow-300',
+      bg: 'bg-yellow-400/10'
+    };
+  }
+  return null;
+};
+
+const isVideoMessage = (message) => {
+  const kind = String(message.messageKind || message.message_kind || '').toLowerCase();
+  const mediaType = String(message.mediaType || message.media_type || message.mime_type || '').toLowerCase();
+  const mediaURL = String(message.media || message.media_url || '');
+  return kind === 'video' || mediaType.startsWith('video/')
+    || /\.(mp4|m4v|mov|webm|ogv)(?:$|[?#])/i.test(mediaURL);
 };
 
 // ============================================================================
@@ -486,6 +501,8 @@ export default function PrivateInbox() {
             isMuted: chat.is_muted || false,
             lifetimeSpend: Number(chat.lifetime_spend ?? chat.lifetimeSpend ?? 0),
             flagged: chat.flagged || false,
+            subscriptionTier: chat.subscription_tier || chat.subscriptionTier || '',
+            isPremium: Boolean(chat.is_premium ?? chat.isPremium),
             bio: chat.bio || ''
           };
         });
@@ -527,6 +544,8 @@ export default function PrivateInbox() {
       avatar: match?.avatar || match?.avatar_url || match?.primary_image || match?.primaryImage || '',
       lifetimeSpend: match?.lifetime_spend || match?.lifetimeSpend || 0,
       flagged: false,
+      subscriptionTier: match?.subscription_tier || match?.subscriptionTier || '',
+      isPremium: Boolean(match?.is_premium ?? match?.isPremium),
       bio: ''
     });
   }, [conversations, isLoading, location.state, newMatches, t]);
@@ -697,7 +716,6 @@ export default function PrivateInbox() {
                 flagged: incoming.flagged || incoming.is_flagged || incoming.isFlagged || false,
                 isPinned: incoming.is_pinned || false,
                 isAIGenerated: Boolean(incoming.is_ai_generated),
-                messageKind: incoming.message_kind || 'chat',
                 callMode: incoming.call_mode || '',
                 status: incoming.status || 'sent',
                 time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -1213,6 +1231,8 @@ export default function PrivateInbox() {
       name: name || t('tierUser'),
       avatar: avatar || '',
       lifetimeSpend: extraData.lifetimeSpend || extraData.lifetime_spend || 0,
+      subscriptionTier: extraData.subscriptionTier || extraData.subscription_tier || '',
+      isPremium: Boolean(extraData.isPremium ?? extraData.is_premium),
       flagged: extraData.flagged || false,
       bio: extraData.bio || ''
     });
@@ -1236,7 +1256,9 @@ export default function PrivateInbox() {
       sender: 'me',
       text: textToSend,
       media: attachedMedia,
-      messageKind: attachedMediaType?.startsWith('audio/') ? 'voice_note' : 'chat',
+      messageKind: attachedMediaType?.startsWith('audio/')
+        ? 'voice_note'
+        : attachedMediaType?.startsWith('video/') ? 'video' : 'chat',
       status: 'sending',
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     };
@@ -1257,7 +1279,9 @@ export default function PrivateInbox() {
         text: textToSend,
         reply_to_id: replyingTo?.id,
         media: attachedMedia,
-        message_kind: attachedMediaType?.startsWith('audio/') ? 'voice_note' : 'chat'
+        message_kind: attachedMediaType?.startsWith('audio/')
+          ? 'voice_note'
+          : attachedMediaType?.startsWith('video/') ? 'video' : 'chat'
       };
 
       try {
@@ -1820,7 +1844,7 @@ export default function PrivateInbox() {
       {/* FULL FEATURED LIVE CHAT INTERFACE & CALL OVERLAY */}
       {/* ================================================================== */}
       {activeChat && (() => {
-        const tier = getUserTier(activeChat.lifetimeSpend, activeChat.flagged, t);
+        const tier = getUserTier(activeChat.subscriptionTier, activeChat.flagged, t);
         return (
           <div className="absolute inset-0 z-50 flex flex-col animate-in slide-in-from-right-8 duration-300 bg-black">
             
@@ -1849,9 +1873,11 @@ export default function PrivateInbox() {
                   <div className="flex flex-col min-w-0">
                     <h2 className="text-sm font-black uppercase tracking-widest flex items-center gap-2 text-white truncate">
                       <span className="truncate">{activeChat.name}</span>
-                      <span className={`hidden sm:inline-block px-2 py-0.5 border text-[9px] font-black uppercase tracking-wider ${tier.color} ${tier.text}`}>
-                        {tier.label}
-                      </span>
+                      {tier && (
+                        <span className={`hidden sm:inline-block px-2 py-0.5 border text-[9px] font-black uppercase tracking-wider ${tier.color} ${tier.text}`}>
+                          {tier.label}
+                        </span>
+                      )}
                     </h2>
                     <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
                       {isPartnerTyping ? t('typing') : getPresenceText(partnerPresence)}
@@ -2047,15 +2073,16 @@ export default function PrivateInbox() {
                               )}
                               {msg.media && (
                                 <div className="relative overflow-hidden rounded-xl" style={{ backgroundColor: 'var(--surface-muted)' }}>
-                                  <button
-                                    type="button"
-                                    onClick={() => setImagePreviewUrl(msg.media)}
-                                    className="block cursor-zoom-in disabled:cursor-not-allowed"
-                                    disabled={Boolean((msg.nsfw || msg.flagged) && !revealedMediaIds.has(msg.id))}
-                                    aria-label={t('preview')}
-                                  >
                                   {msg.messageKind === 'voice_note' ? (
                                     <audio controls src={msg.media} className="max-w-[min(70vw,20rem)]" />
+                                  ) : isVideoMessage(msg) ? (
+                                    <video
+                                      src={msg.media}
+                                      controls={!((msg.nsfw || msg.flagged) && !revealedMediaIds.has(msg.id))}
+                                      playsInline
+                                      preload="metadata"
+                                      className="max-h-[min(60vh,28rem)] max-w-[min(75vw,32rem)]"
+                                    />
                                   ) : (
                                     <button
                                       type="button"
@@ -2071,7 +2098,6 @@ export default function PrivateInbox() {
                                       />
                                     </button>
                                   )}
-                                  </button>
                                   {(msg.nsfw || msg.flagged) && (
                                     <div className="absolute top-2 left-2 px-2 py-1 rounded-full text-xs font-bold" style={{ backgroundColor: 'rgba(var(--shadow-rgb), 0.6)', color: 'var(--warning-bright)' }}>
                                       NSFW
@@ -2433,8 +2459,8 @@ export default function PrivateInbox() {
         <div className="fixed inset-0 z-[90] flex items-end justify-center bg-black/80 p-0 sm:items-center sm:p-4" role="presentation" onMouseDown={(event) => {
           if (event.target === event.currentTarget) setProfilePreview(null);
         }}>
-          <section className="relative max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-[rgba(var(--highlight-rgb),0.45)] bg-gradient-to-br from-zinc-900 via-zinc-950 to-black p-5 pb-8 text-zinc-200 shadow-[0_20px_80px_rgba(0,0,0,0.65)] sm:rounded-2xl" role="dialog" aria-modal="true" aria-labelledby="inbox-profile-title">
-            <button type="button" onClick={() => setProfilePreview(null)} aria-label={t('close')} className="absolute right-3 top-3 z-10 rounded-full border border-zinc-700 bg-black/70 p-2 text-zinc-300 transition hover:border-white hover:text-white">
+          <section className="relative max-h-[90dvh] w-full max-w-xl overflow-y-auto rounded-t-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-5 pb-8 text-[var(--text-primary)] shadow-[0_20px_80px_rgba(0,0,0,0.45)] sm:rounded-2xl" role="dialog" aria-modal="true" aria-labelledby="inbox-profile-title">
+            <button type="button" onClick={() => setProfilePreview(null)} aria-label={t('close')} className="absolute right-3 top-3 z-10 rounded-full border border-[var(--border-strong)] bg-[var(--surface-alt)] p-2 text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--text-primary)]">
               <X className="h-4 w-4" />
             </button>
             {profilePreview.loading ? (
@@ -2442,7 +2468,7 @@ export default function PrivateInbox() {
                 <Loader2 className="h-6 w-6 animate-spin text-[rgb(var(--highlight-rgb))]" />
               </div>
             ) : profilePreview.error ? (
-              <p className="pr-10 text-sm text-red-300" role="alert">{profilePreview.error}</p>
+              <p className="pr-10 text-sm text-[var(--danger-strong)]" role="alert">{profilePreview.error}</p>
             ) : profilePreview.profile && (
               <div className="space-y-5">
                 {profilePreview.profile.images?.length > 0 ? (
@@ -2456,7 +2482,7 @@ export default function PrivateInbox() {
                       <img
                         src={normalizeMediaUrl(profilePreview.profile.images[profileImageIndex] || profilePreview.profile.images[0])}
                         alt={t('profilePhotoAlt')}
-                        className="max-h-[55dvh] w-full rounded-xl border border-zinc-800 object-cover"
+                        className="max-h-[55dvh] w-full rounded-xl border border-[var(--border-strong)] object-cover"
                       />
                     </button>
                     {profilePreview.profile.images.length > 1 && (
@@ -2483,7 +2509,7 @@ export default function PrivateInbox() {
                 )}
                 <div className="space-y-3">
                   <div>
-                    <h2 id="inbox-profile-title" className="text-2xl font-black uppercase tracking-wide text-white">
+                    <h2 id="inbox-profile-title" className="text-2xl font-black uppercase tracking-wide text-[var(--text-primary)]">
                       {profilePreview.profile.display_name || activeChat?.name}
                       {profilePreview.profile.age > 0 && <span className="ml-2 font-medium text-zinc-400">{profilePreview.profile.age}</span>}
                     </h2>
@@ -2495,6 +2521,16 @@ export default function PrivateInbox() {
                     )}
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    {profilePreview.profile.is_premium && (
+                      <span className="rounded-full border border-[var(--warning)] bg-[var(--warning-50)] px-3 py-1 text-xs font-bold text-[var(--warning-strong)]">
+                        <Crown className="mr-1 inline h-3.5 w-3.5" />{t('tierPremium')}
+                      </span>
+                    )}
+                    {profilePreview.profile.is_verified && (
+                      <span className="rounded-full border border-[var(--info)] bg-[var(--info-50)] px-3 py-1 text-xs font-bold text-[var(--info-strong)]">
+                        <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" />{t('verified')}
+                      </span>
+                    )}
                     {Number.isFinite(Number(profilePreview.profile.match_pct)) && (
                       <span className="rounded-full border border-[rgba(var(--highlight-rgb),0.35)] bg-[rgba(var(--highlight-rgb),0.08)] px-3 py-1 text-xs font-bold text-[rgb(var(--highlight-rgb))]">
                         <Sparkles className="mr-1 inline h-3.5 w-3.5" />{profilePreview.profile.match_pct}% {t('match')}
@@ -2515,7 +2551,7 @@ export default function PrivateInbox() {
                 {profilePreview.profile.bio && (
                   <div className="rounded-xl border border-zinc-800 bg-black/40 p-4">
                     <h3 className="mb-2 text-xs font-bold uppercase tracking-widest text-zinc-500">{t('about')}</h3>
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-zinc-200">{profilePreview.profile.bio}</p>
+                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-secondary)]">{profilePreview.profile.bio}</p>
                   </div>
                 )}
                 {profilePreview.profile.tags?.length > 0 && (

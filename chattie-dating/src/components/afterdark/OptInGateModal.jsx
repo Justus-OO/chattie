@@ -209,13 +209,13 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-8">
       <div className="absolute inset-0 bg-black/90 backdrop-blur-sm transition-opacity duration-300" onClick={handleClose} />
       
-      <div className="relative flex h-[90dvh] min-h-0 w-full max-w-4xl flex-col border-4 border-zinc-700 bg-black font-mono shadow-[16px_16px_0px_rgba(var(--highlight-rgb), 0.05)] animate-in fade-in zoom-in-95 duration-200">
+      <div className="relative flex h-[90dvh] min-h-0 w-full max-w-3xl flex-col border-2 border-zinc-700 bg-black font-mono shadow-[8px_8px_0px_rgba(var(--highlight-rgb), 0.05)] animate-in fade-in zoom-in-95 duration-200">
         
         {/* HEADER */}
-        <div className="flex items-center justify-between border-b-4 border-zinc-800 bg-zinc-950 p-5 shrink-0 relative z-20">
-          <div className="flex items-center gap-4">
-            <div className="w-10 h-10 bg-yellow-500/10 border-2 border-yellow-500 flex items-center justify-center text-yellow-500 shadow-[2px_2px_0px_rgba(var(--warning-rgb), 0.2)]">
-              <Sparkles className="w-5 h-5" />
+        <div className="flex items-center justify-between border-b-2 border-zinc-800 bg-zinc-950 p-3 sm:p-4 shrink-0 relative z-20">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 bg-yellow-500/10 border-2 border-yellow-500 flex items-center justify-center text-yellow-500 shadow-[2px_2px_0px_rgba(var(--warning-rgb), 0.2)]">
+              <Sparkles className="w-4 h-4" />
             </div>
             <div>
               <h2 className="text-sm font-black text-white uppercase tracking-widest">{t('afterDarkUiCreatorOnboarding')}</h2>
@@ -236,7 +236,7 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
             return (
               <div 
                 key={labelKey}
-                className={`flex-1 min-w-0 p-4 text-[10px] font-black uppercase tracking-widest border-r-2 border-zinc-800 last:border-r-0 flex items-center justify-center gap-2 transition-all duration-300
+                className={`flex-1 min-w-0 p-2 sm:p-3 text-[9px] font-black uppercase tracking-widest border-r-2 border-zinc-800 last:border-r-0 flex items-center justify-center gap-2 transition-all duration-300
                   ${isActive ? 'bg-yellow-500 text-black border-b-4 border-b-yellow-600' : 
                     isPast ? 'bg-zinc-900 text-zinc-400' : 'bg-black text-zinc-600'}`}
               >
@@ -252,27 +252,27 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
           
           {/* STEP 1: INTRO */}
           {step === 1 && (
-            <div className="p-6 md:p-12 max-w-3xl mx-auto space-y-8 animate-in fade-in slide-in-from-right-4 duration-300">
-              <div className="flex flex-col items-center text-center space-y-4 mb-10">
-                <div className="size-[clamp(5rem,12vw,6rem)] bg-zinc-950 border-4 border-zinc-800 flex items-center justify-center mb-2 shadow-[8px_8px_0px_rgba(var(--highlight-rgb), 0.02)]">
-                  <ShieldAlert className="w-12 h-12 text-yellow-500" />
+            <div className="p-4 sm:p-6 md:p-8 max-w-3xl mx-auto space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
+              <div className="flex flex-col items-center text-center space-y-3 mb-5">
+                <div className="size-16 bg-zinc-950 border-2 border-zinc-800 flex items-center justify-center mb-1 shadow-[4px_4px_0px_rgba(var(--highlight-rgb), 0.02)]">
+                  <ShieldAlert className="w-8 h-8 text-yellow-500" />
                 </div>
-                <h1 className="text-3xl font-black text-white uppercase tracking-widest">{t('afterDarkUiMonetizeContent')}</h1>
+                <h1 className="text-2xl font-black text-white uppercase tracking-widest">{t('afterDarkUiMonetizeContent')}</h1>
                 <p className="text-xs font-bold text-zinc-400 uppercase tracking-widest leading-relaxed max-w-xl">
                   {t('afterDarkUiApplyForCreatorTools')}
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                <div className="bg-zinc-950 border-2 border-zinc-800 p-6 flex flex-col gap-3 hover:border-green-500/50 transition-colors">
-                  <Banknote className="w-8 h-8 text-green-500" />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="bg-zinc-950 border-2 border-zinc-800 p-4 flex flex-col gap-2 hover:border-green-500/50 transition-colors">
+                  <Banknote className="w-6 h-6 text-green-500" />
                   <h3 className="text-xs font-black text-white uppercase tracking-widest">{t('afterDarkUiRevenueShare85')}</h3>
                   <p className="text-[10px] font-bold text-zinc-500 uppercase leading-relaxed">
                     {t('afterDarkUiPayoutPreviewOnly')}
                   </p>
                 </div>
-                <div className="bg-zinc-950 border-2 border-zinc-800 p-6 flex flex-col gap-3 hover:border-blue-500/50 transition-colors">
-                  <Lock className="w-8 h-8 text-blue-500" />
+                <div className="bg-zinc-950 border-2 border-zinc-800 p-4 flex flex-col gap-2 hover:border-blue-500/50 transition-colors">
+                  <Lock className="w-6 h-6 text-blue-500" />
                   <h3 className="text-xs font-black text-white uppercase tracking-widest">{t('afterDarkUiUltimateControl')}</h3>
                   <p className="text-[10px] font-bold text-zinc-500 uppercase leading-relaxed">
                     {t('afterDarkUiPreviewMonetizationOptions')}
@@ -280,8 +280,8 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
                 </div>
               </div>
 
-              <div className="bg-red-500/5 border-2 border-red-900/50 p-6 flex items-start gap-5 shadow-[4px_4px_0px_rgba(var(--danger-rgb), 0.1)]">
-                <AlertTriangle className="w-8 h-8 text-red-500 shrink-0" />
+              <div className="bg-red-500/5 border-2 border-red-900/50 p-4 flex items-start gap-3 shadow-[4px_4px_0px_rgba(var(--danger-rgb), 0.1)]">
+                <AlertTriangle className="w-6 h-6 text-red-500 shrink-0" />
                 <div>
                   <h3 className="text-xs font-black text-red-500 uppercase tracking-widest mb-2">{t('afterDarkUiIdentityCheckStatus')}</h3>
                   <p className="text-[10px] font-bold text-red-400/80 uppercase leading-relaxed">
@@ -296,7 +296,7 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
 
           {/* STEP 2: CREATOR NAME AND AGE CHECK */}
           {step === 2 && (
-            <div className="p-6 md:p-12 max-w-2xl mx-auto space-y-8 animate-in fade-in slide-in-from-right-4 duration-300">
+            <div className="p-4 sm:p-6 md:p-8 max-w-2xl mx-auto space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
               <div className="border-b-2 border-zinc-800 pb-6">
                 <h3 className="text-base font-black text-white uppercase tracking-widest mb-2 flex items-center gap-3">
                   <UserCheck className="w-6 h-6 text-zinc-400" /> {t('afterDarkUiCreatorDisplayName')}
@@ -326,7 +326,7 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
                 )}
               </div>
 
-              <div className="space-y-8">
+              <div className="space-y-5">
                 <div>
                   <label htmlFor="afterdark-creator-alias" className="text-xs font-black text-zinc-400 uppercase tracking-widest block mb-3">{t('afterDarkUiCreatorNameOptional')}</label>
                   <input
@@ -336,7 +336,7 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
                     onChange={e => setCreatorAlias(e.target.value)}
                     maxLength={50}
                     placeholder={t('afterDarkUiCreatorAliasExample', { name: profileName || t('afterDarkUiYourAlterEgo') })}
-                    className="w-full bg-zinc-900 border-2 border-zinc-700 text-white p-5 text-sm font-bold outline-none focus:border-yellow-500 focus:bg-black transition-colors placeholder:text-zinc-600"
+                    className="w-full bg-zinc-900 border-2 border-zinc-700 text-white p-3 text-sm font-bold outline-none focus:border-yellow-500 focus:bg-black transition-colors placeholder:text-zinc-600"
                   />
                   <div className="mt-4 flex items-start justify-between">
                     <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest max-w-[60%] leading-relaxed">
@@ -360,7 +360,7 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
 
           {/* STEP 3: PAYOUT CONFIGURATION */}
           {step === 3 && (
-            <div className="p-6 md:p-12 max-w-2xl mx-auto space-y-8 animate-in fade-in slide-in-from-right-4 duration-300">
+            <div className="p-4 sm:p-6 md:p-8 max-w-2xl mx-auto space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
               <div className="border-b-2 border-zinc-800 pb-6">
                 <h3 className="text-base font-black text-white uppercase tracking-widest mb-2 flex items-center gap-3">
                   <Banknote className="w-6 h-6 text-zinc-400" /> PAYOUT CONFIGURATION
@@ -368,10 +368,10 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
                 <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">{t('afterDarkUiPayoutSetupPreview')}</p>
               </div>
 
-              <div className="bg-zinc-950 border-2 border-zinc-800 p-8 space-y-8">
-                <div className="flex items-center gap-5 border-b-2 border-dashed border-zinc-800 pb-8">
-                  <div className="w-14 h-14 bg-green-500/10 border-2 border-green-500 flex items-center justify-center shrink-0">
-                    <Smartphone className="w-7 h-7 text-green-500" />
+              <div className="bg-zinc-950 border-2 border-zinc-800 p-4 sm:p-5 space-y-5">
+                <div className="flex items-center gap-4 border-b-2 border-dashed border-zinc-800 pb-5">
+                  <div className="w-11 h-11 bg-green-500/10 border-2 border-green-500 flex items-center justify-center shrink-0">
+                    <Smartphone className="w-5 h-5 text-green-500" />
                   </div>
                   <div>
                     <h4 className="text-xs font-black text-white uppercase tracking-widest mb-1">{t('afterDarkUiMpesaPayoutPreview')}</h4>
@@ -407,7 +407,7 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
 
           {/* STEP 4: LEGAL REVIEW & CONSENT */}
           {step === 4 && (
-            <div className="p-6 md:p-12 max-w-3xl mx-auto space-y-8 animate-in fade-in slide-in-from-right-4 duration-300">
+            <div className="p-4 sm:p-6 md:p-8 max-w-3xl mx-auto space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
               <div className="border-b-2 border-zinc-800 pb-6">
                 <h3 className="text-base font-black text-white uppercase tracking-widest mb-2 flex items-center gap-3">
                   <FileSignature className="w-6 h-6 text-zinc-400" /> LEGAL AGREEMENT
@@ -415,14 +415,14 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
                 <p className="text-[10px] font-bold text-zinc-500 uppercase tracking-widest">{t('afterDarkUiCreatorRulesReview')}</p>
               </div>
 
-              <div className="h-[min(35dvh,30rem)] overflow-y-auto border-2 border-dashed border-zinc-800 bg-zinc-950 p-6 text-[10px] font-bold text-zinc-400 uppercase leading-loose custom-scrollbar">
+              <div className="h-[min(30dvh,24rem)] overflow-y-auto border-2 border-dashed border-zinc-800 bg-zinc-950 p-4 text-[10px] font-bold text-zinc-400 uppercase leading-loose custom-scrollbar">
                 <p className="mb-6"><span className="text-yellow-500 font-black">{t('afterDarkUiEligibilityHeading')}</span> {t('afterDarkUiEligibilityAgreement')}</p>
                 <p className="mb-6"><span className="text-yellow-500 font-black">{t('afterDarkUiContentOwnershipHeading')}</span> {t('afterDarkUiContentOwnershipAgreement')}</p>
                 <p className="mb-6"><span className="text-yellow-500 font-black">{t('afterDarkUiRevenueSplitHeading')}</span> {t('afterDarkUiRevenueSplitAgreement')}</p>
                 <p><span className="text-red-500 font-black">{t('afterDarkUiProhibitedContentHeading')}</span> {t('afterDarkUiProhibitedContentAgreement')}</p>
               </div>
 
-              <div className="space-y-4 pt-2">
+              <div className="space-y-2 pt-1">
                 {[
                   { key: 'age', textKey: 'afterDarkUiConfirmAdultAndCapacity' },
                   { key: 'contentOwnership', textKey: 'afterDarkUiConfirmOwnershipOrConsent' },
@@ -431,7 +431,7 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
                 ].map((item) => (
                   <label
                     key={item.key} 
-                    className={`flex items-center gap-5 p-4 border-2 cursor-pointer transition-all duration-200 ${agreements[item.key] ? 'border-yellow-500 bg-yellow-500/10 shadow-[4px_4px_0px_rgba(var(--warning-rgb), 0.15)]' : 'border-zinc-800 bg-zinc-950 hover:border-zinc-600'}`}
+                    className={`flex items-center gap-3 p-3 border-2 cursor-pointer transition-all duration-200 ${agreements[item.key] ? 'border-yellow-500 bg-yellow-500/10 shadow-[4px_4px_0px_rgba(var(--warning-rgb), 0.15)]' : 'border-zinc-800 bg-zinc-950 hover:border-zinc-600'}`}
                   >
                     <input
                       type="checkbox"
@@ -439,8 +439,8 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
                       onChange={() => toggleAgreement(item.key)}
                       className="sr-only"
                     />
-                    <div aria-hidden="true" className={`w-8 h-8 border-2 flex items-center justify-center shrink-0 transition-colors ${agreements[item.key] ? 'bg-yellow-500 border-yellow-500 text-black' : 'border-zinc-600 bg-black'}`}>
-                      {agreements[item.key] && <Check className="w-5 h-5 stroke-[3]" />}
+                    <div aria-hidden="true" className={`w-6 h-6 border-2 flex items-center justify-center shrink-0 transition-colors ${agreements[item.key] ? 'bg-yellow-500 border-yellow-500 text-black' : 'border-zinc-600 bg-black'}`}>
+                      {agreements[item.key] && <Check className="w-4 h-4 stroke-[3]" />}
                     </div>
                     <span className={`text-[10px] font-black uppercase tracking-widest leading-relaxed select-none ${agreements[item.key] ? 'text-white' : 'text-zinc-500'}`}>
                       {t(item.textKey)}
@@ -479,7 +479,7 @@ export default function OptInGateModal({ isOpen, onClose, onSuccess }) {
         </div>
 
         {/* FOOTER CONTROLS */}
-        <div className="p-5 border-t-4 border-zinc-800 bg-zinc-950 shrink-0 flex justify-between items-center z-20 relative">
+        <div className="p-3 sm:p-4 border-t-2 border-zinc-800 bg-zinc-950 shrink-0 flex justify-between items-center z-20 relative">
           {step === 5 ? (
             <button
               type="button"

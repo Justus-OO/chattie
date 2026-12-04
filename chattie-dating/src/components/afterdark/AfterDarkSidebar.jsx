@@ -147,10 +147,10 @@ export default function AfterDarkSidebar({ onClose }) {
     <aside className="w-full h-full flex flex-col bg-zinc-950 border-r border-zinc-800 font-mono text-zinc-300">
 
       <div className="flex md:hidden items-center justify-between gap-3 border-b border-zinc-800 bg-black px-4 py-3 shrink-0">
-        <div className="flex min-w-0 items-center gap-3">
+        <div className="flex min-w-0 flex-col items-start gap-2">
           <ChattieBrand showName iconClassName="h-10 w-10" nameClassName="truncate text-sm font-black uppercase tracking-widest text-white" />
           <div className="min-w-0">
-          <h2 className="truncate text-sm font-black uppercase tracking-widest text-white">After Dark</h2>
+            <h2 className="truncate text-sm font-black uppercase tracking-widest text-white">After Dark</h2>
             <span className="mt-1 flex items-center gap-1 text-[9px] font-bold uppercase tracking-widest text-zinc-500">
               <ShieldAlert className="h-3 w-3 shrink-0" /> {t('adAdultsOnly')}
             </span>
@@ -167,8 +167,8 @@ export default function AfterDarkSidebar({ onClose }) {
       </div>
       
       {/* DESKTOP HEADER */}
-      <div className="hidden md:flex items-center justify-between p-4 border-b border-zinc-800 bg-black shrink-0">
-        <div className="flex items-center gap-3">
+      <div className="hidden md:flex items-start justify-between p-4 border-b border-zinc-800 bg-black shrink-0">
+        <div className="flex flex-col items-start gap-2">
           <ChattieBrand showName iconClassName="h-10 w-10" nameClassName="text-lg font-black uppercase tracking-widest text-white" />
           <div>
             <h1 className="font-black text-sm text-white uppercase tracking-widest leading-none">After Dark</h1>

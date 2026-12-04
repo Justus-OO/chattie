@@ -343,9 +343,19 @@ export const adminService = {
     return res.data;
   },
 
-  getModerationAuditLogs: async () => {
-    const res = await apiClient.get('/admin/moderation/audit');
+  getModerationAuditLogs: async (limit = 30, offset = 0) => {
+    const res = await apiClient.get('/admin/moderation/audit', { params: { limit, offset } });
     return res.data; // Array of AuditLog
+  },
+
+  getPendingProfilePhotoReviews: async (limit = 30, offset = 0) => {
+    const res = await apiClient.get('/admin/media/profile-photo-reviews', { params: { limit, offset } });
+    return res.data;
+  },
+
+  reviewProfilePhoto: async (reviewId, decision, reason = '') => {
+    const res = await apiClient.post(`/admin/media/profile-photo-reviews/${encodeURIComponent(reviewId)}`, { decision, reason });
+    return res.data;
   },
 
   getFirewallRules: async () => {

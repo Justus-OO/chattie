@@ -38,18 +38,20 @@ type Message struct {
 }
 
 type InboxItem struct {
-	RoomID          string    `json:"room_id"`
-	PartnerID       string    `json:"partner_id"`
-	PartnerName     string    `json:"partner_name"`
-	AvatarURL       string    `json:"avatar_url"`
-	Bio             string    `json:"bio"`
-	LifetimeSpend   float64   `json:"lifetime_spend"`
-	LastMessage     string    `json:"last_message"`
-	LastMessageTime time.Time `json:"last_message_time"`
-	UnreadCount     int       `json:"unread_count"`
-	MissedCallCount int       `json:"missed_call_count"`
-	Status          string    `json:"status"`
-	IsMuted         bool      `json:"is_muted"`
+	RoomID           string    `json:"room_id"`
+	PartnerID        string    `json:"partner_id"`
+	PartnerName      string    `json:"partner_name"`
+	AvatarURL        string    `json:"avatar_url"`
+	Bio              string    `json:"bio"`
+	SubscriptionTier string    `json:"subscription_tier,omitempty"`
+	IsPremium        bool      `json:"is_premium"`
+	LifetimeSpend    float64   `json:"lifetime_spend"`
+	LastMessage      string    `json:"last_message"`
+	LastMessageTime  time.Time `json:"last_message_time"`
+	UnreadCount      int       `json:"unread_count"`
+	MissedCallCount  int       `json:"missed_call_count"`
+	Status           string    `json:"status"`
+	IsMuted          bool      `json:"is_muted"`
 }
 
 // --- NEW MODERATION & TRACKING STRUCTS ---

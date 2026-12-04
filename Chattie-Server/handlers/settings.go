@@ -405,6 +405,27 @@ func (h *SettingsHandler) UploadMedia(w http.ResponseWriter, r *http.Request) {
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedLogFile", "Failed to log file to database")})
 		return
 	}
+	matchInput, err := h.Repo.GetProfilePhotoMatchInput(r.Context(), userID, media.ID)
+	if err != nil {
+		log.Printf("[PROFILE PHOTO] Could not load uploaded-photo review state for user %s: %v", userID, err)
+		if deleteErr := h.Repo.DeleteUserMedia(userID, media.ID); deleteErr != nil {
+			log.Printf("[UPLOAD CLEANUP] Could not remove media with unavailable review state: %v", deleteErr)
+		}
+		if deleteErr := h.Storage.DeleteFile(fileURL); deleteErr != nil {
+			log.Printf("[UPLOAD CLEANUP] Could not remove media with unavailable review state from storage: %v", deleteErr)
+		}
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, localized(r.Context(), "ErrCouldNotAssessProfilePhoto", "Could not assess uploaded image")), http.StatusInternalServerError)
+		return
+	}
+	reviewStatus := "approved"
+	if matchInput.MatchingEnabled {
+		reviewStatus, err = h.assessProfilePhoto(r.Context(), userID, media.ID, false, matchInput)
+		if err != nil {
+			log.Printf("[PROFILE PHOTO] Could not queue uploaded image for user %s: %v", userID, err)
+			http.Error(w, fmt.Sprintf(`{"error":%q}`, localized(r.Context(), "ErrCouldNotQueueProfilePhoto", "Could not queue uploaded image for review")), http.StatusInternalServerError)
+			return
+		}
+	}
 	media.URL, err = presignMediaURL(r.Context(), h.Storage, media.URL)
 	if err != nil {
 		log.Printf("[SETTINGS] Uploaded media but could not sign response URL for user %s: %v", userID, err)
@@ -418,13 +439,20 @@ func (h *SettingsHandler) UploadMedia(w http.ResponseWriter, r *http.Request) {
 		IP:         r.RemoteAddr,
 	}
 
+	message := "Image uploaded and approved."
+	if reviewStatus == "pending" {
+		message = "Image uploaded and is awaiting review before it appears on your profile."
+	} else if reviewStatus == "rejected" {
+		message = "Image uploaded but was not approved for your profile."
+	}
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]interface{}{
-		"message":     localized(r.Context(), "MsgFileUploadedSuccessfully", "File uploaded successfully"),
-		"id":          media.ID,
-		"url":         media.URL,
-		"storage_url": fileURL,
-		"is_primary":  media.IsPrimary,
+		"message":       message,
+		"id":            media.ID,
+		"url":           media.URL,
+		"storage_url":   fileURL,
+		"is_primary":    media.IsPrimary,
+		"review_status": reviewStatus,
 	})
 }
 
@@ -486,82 +514,103 @@ func (h *SettingsHandler) SetPrimaryMedia(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if input.MatchingEnabled {
-		if h.Storage == nil || h.Gemini == nil {
-			writeIdentityVerificationError(w, http.StatusServiceUnavailable, "Profile photo matching is temporarily unavailable")
-			return
-		}
-		reference, referenceType, err := h.Storage.ReadPrivateIdentityImage(r.Context(), input.ReferenceKey)
-		if err != nil {
-			log.Printf("[PROFILE PHOTO] Could not read private reference for user %s: %v", userID, err)
-			writeIdentityVerificationError(w, http.StatusBadGateway, "Could not assess the profile photo")
-			return
-		}
-		candidate, candidateType, err := h.Storage.ReadProfileImage(r.Context(), input.MediaURL)
-		if err != nil {
-			log.Printf("[PROFILE PHOTO] Could not read candidate for user %s: %v", userID, err)
-			writeIdentityVerificationError(w, http.StatusBadGateway, "Could not assess the profile photo")
-			return
-		}
-		assessment, err := h.Gemini.CompareProfilePhoto(
-			r.Context(), reference, candidate, referenceType, candidateType,
-		)
-		if err != nil {
-			log.Printf("[PROFILE PHOTO] Gemini assessment failed for user %s: %v", userID, err)
-			writeIdentityVerificationError(w, http.StatusBadGateway, "Profile photo assessment is temporarily unavailable")
-			return
-		}
-
-		var decision string
-		switch {
-		case assessment.SamePerson && assessment.Score >= 95:
-			decision = "approved"
-		case !assessment.SamePerson && assessment.Score <= 20:
-			decision = "rejected"
-		default:
-			decision = "pending"
-		}
-		matched := assessment.SamePerson
-		score := assessment.Score
-		reason := fmt.Sprintf("Gemini visual comparison; model estimate %d/100", assessment.Score)
-		if err := h.Repo.RecordProfilePhotoAssessment(
-			r.Context(), userID, mediaID, input.ReferenceKey,
-			decision, &matched, &score, assessment.Feedback, reason,
-		); err != nil {
-			log.Printf("[PROFILE PHOTO] Could not record assessment for user %s: %v", userID, err)
-			writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not save profile photo assessment")
-			return
-		}
-		if decision == "approved" {
-			w.WriteHeader(http.StatusOK)
-			_ = json.NewEncoder(w).Encode(map[string]string{"message": "Profile photo updated!", "status": "approved"})
-			return
-		}
-		if decision == "rejected" {
-			w.WriteHeader(http.StatusConflict)
-			_ = json.NewEncoder(w).Encode(map[string]string{
-				"error":  "This photo was blocked because it appears to show a different person.",
-				"status": "rejected",
-			})
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
+	status, err := h.assessProfilePhoto(r.Context(), userID, mediaID, true, input)
+	if err != nil {
+		log.Printf("[PROFILE PHOTO] Could not assess profile photo for user %s: %v", userID, err)
+		writeIdentityVerificationError(w, http.StatusInternalServerError, "Could not save profile photo assessment")
+		return
+	}
+	if status == "approved" {
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(map[string]string{"message": "Profile photo updated!", "status": "approved"})
+		return
+	}
+	if status == "rejected" {
+		w.WriteHeader(http.StatusConflict)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"message": "This photo is awaiting admin review.",
-			"status":  "pending",
+			"error":  "This photo was blocked because it appears to show a different person.",
+			"status": "rejected",
 		})
 		return
 	}
+	w.WriteHeader(http.StatusAccepted)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"message": "This photo is awaiting admin review.",
+		"status":  "pending",
+	})
+}
 
-	if err := h.Repo.SetPrimaryMedia(userID, mediaID); err != nil {
-		log.Printf("500 Error setting primary media %s for user %s: %v\n", mediaID, userID, err)
-		w.WriteHeader(http.StatusInternalServerError)
-		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrFailedSetPrimaryPicture", "Failed to set primary profile picture")})
-		return
+func (h *SettingsHandler) assessProfilePhoto(
+	ctx context.Context,
+	userID, mediaID string,
+	makePrimary bool,
+	input *repository.ProfilePhotoMatchInput,
+) (string, error) {
+	if !input.MatchingEnabled {
+		if makePrimary {
+			if err := h.Repo.SetPrimaryMedia(userID, mediaID); err != nil {
+				return "", err
+			}
+		}
+		return "approved", nil
 	}
 
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"message": localized(r.Context(), "MsgProfilePictureUpdated", "Profile picture updated!")})
+	if err := h.Repo.QueueProfilePhotoReview(ctx, userID, mediaID, makePrimary, "Awaiting comparison with the current primary profile photo"); err != nil {
+		return "", err
+	}
+	if !input.ReferenceAvailable || h.Storage == nil || h.Gemini == nil {
+		if err := h.Repo.QueueProfilePhotoReview(ctx, userID, mediaID, makePrimary, "Comparison reference or AI service unavailable; admin review required"); err != nil {
+			return "", err
+		}
+		return "pending", nil
+	}
+	reference, referenceType, err := h.Storage.ReadProfileImage(ctx, input.ReferenceURL)
+	if err != nil {
+		log.Printf("[PROFILE PHOTO] Could not read current primary image for user %s: %v", userID, err)
+		if queueErr := h.Repo.QueueProfilePhotoReview(ctx, userID, mediaID, makePrimary, "Could not read the comparison image; admin review required"); queueErr != nil {
+			return "", queueErr
+		}
+		return "pending", nil
+	}
+	candidate, candidateType, err := h.Storage.ReadProfileImage(ctx, input.MediaURL)
+	if err != nil {
+		log.Printf("[PROFILE PHOTO] Could not read candidate for user %s: %v", userID, err)
+		if queueErr := h.Repo.QueueProfilePhotoReview(ctx, userID, mediaID, makePrimary, "Could not read the uploaded image; admin review required"); queueErr != nil {
+			return "", queueErr
+		}
+		return "pending", nil
+	}
+	assessment, err := h.Gemini.CompareProfilePhoto(ctx, reference, candidate, referenceType, candidateType)
+	if err != nil {
+		log.Printf("[PROFILE PHOTO] Gemini assessment failed for user %s: %v", userID, err)
+		if queueErr := h.Repo.QueueProfilePhotoReview(ctx, userID, mediaID, makePrimary, "AI comparison was unavailable; admin review required"); queueErr != nil {
+			return "", queueErr
+		}
+		return "pending", nil
+	}
+
+	decision := "pending"
+	if assessment.SamePerson && assessment.Score >= 95 {
+		decision = "approved"
+	} else if !assessment.SamePerson && assessment.Score <= 20 {
+		decision = "rejected"
+	}
+	matched := assessment.SamePerson
+	score := assessment.Score
+	reason := fmt.Sprintf("Gemini visual comparison; model estimate %d/100", assessment.Score)
+	if err := h.Repo.RecordProfilePhotoAssessment(
+		ctx, userID, mediaID, input.ReferenceKey, input.ReferenceURL,
+		decision, makePrimary, &matched, &score, assessment.Feedback, reason,
+	); err != nil {
+		if errors.Is(err, repository.ErrProfilePhotoReferenceUnavailable) {
+			if queueErr := h.Repo.QueueProfilePhotoReview(ctx, userID, mediaID, makePrimary, "The primary comparison image changed during assessment; admin review required"); queueErr != nil {
+				return "", queueErr
+			}
+			return "pending", nil
+		}
+		return "", err
+	}
+	return decision, nil
 }
 
 func (h *SettingsHandler) WithdrawProfilePhotoMatching(w http.ResponseWriter, r *http.Request) {

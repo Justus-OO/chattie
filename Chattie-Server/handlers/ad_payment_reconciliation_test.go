@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"net/url"
-	"strings"
 	"testing"
 	"time"
 )
@@ -40,11 +39,7 @@ func TestAfterDarkStripeReturnURLIncludesIntentAndSession(t *testing.T) {
 	}
 	if parsed.Query().Get("source") != "wallet" ||
 		parsed.Query().Get("ad_payment_intent") != "intent-123" ||
-		parsed.Query().Get("session_id") != "intent-123" {
+		parsed.Query().Get("session_id") != "{CHECKOUT_SESSION_ID}" {
 		t.Fatalf("return URL has unexpected query parameters: %s", parsed.RawQuery)
-	}
-
-	if !strings.Contains(returnURL, "{CHECKOUT_SESSION_ID}") {
-		t.Fatalf("Stripe return URL lost its session placeholder: %s", returnURL)
 	}
 }

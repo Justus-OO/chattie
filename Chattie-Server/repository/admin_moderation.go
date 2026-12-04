@@ -258,7 +258,7 @@ func (r *AdminRepository) GetUserTelemetry(ctx context.Context, targetUserID str
 }
 
 // GetAuditLogs retrieves the admin action history
-func (r *AdminRepository) GetAuditLogs(ctx context.Context) ([]models.AuditLog, error) {
+func (r *AdminRepository) GetAuditLogs(ctx context.Context, limit, offset int) ([]models.AuditLog, error) {
 	query := `
        SELECT 
           id::text, 
@@ -269,9 +269,10 @@ func (r *AdminRepository) GetAuditLogs(ctx context.Context) ([]models.AuditLog, 
           TO_CHAR(created_at, 'HH24:MI:SS') as time,
           TO_CHAR(created_at, 'YYYY-MM-DD') as date
        FROM admin_audit_logs 
-       ORDER BY created_at DESC LIMIT 100
+       ORDER BY created_at DESC, id DESC
+       LIMIT $1 OFFSET $2
     `
-	rows, err := r.DB.QueryContext(ctx, query)
+	rows, err := r.DB.QueryContext(ctx, query, limit, offset)
 	if err != nil {
 		return nil, err
 	}

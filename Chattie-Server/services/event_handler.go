@@ -2,7 +2,6 @@ package services
 
 import (
 	"context"
-	"fmt"
 	"log"
 
 	"chattie-backend/repository"
@@ -140,8 +139,8 @@ func (h *EventHandler) userWantsAfterDarkEmail(ctx context.Context, userID, cate
 // notificationDetails translates raw system events into beautiful UI strings and icons
 func notificationDetails(eventType string, payload interface{}) (string, string, string) {
 	// 1. Defaults
-	title := "New Notification"
-	message := fmt.Sprintf("You have a new %s alert", eventType)
+	title := "A new update for you"
+	message := "There's something new in your Chattie activity."
 	icon := "bell"
 
 	// 2. Attempt to extract a custom message provided by the HTTP handler
@@ -167,13 +166,13 @@ func notificationDetails(eventType string, payload interface{}) (string, string,
 	case "PROFILE_VERIFIED":
 		title, icon = "Profile Verified ✓", "shield-check"
 	case "SYSTEM_ALERT":
-		title, icon = "System Alert", "info"
+		title, icon = "A note about your account", "info"
 	case "ROOM_ACCESS_APPROVED":
-		title, icon = "Room Request Approved", "door-open"
+		title, icon = "You're in the group!", "door-open"
 	case "ROOM_KICKED", "ROOM_BANNED":
-		title, icon = "Room Access Revoked", "user-x"
+		title, icon = "A group access update", "user-x"
 	case "AFTER_DARK_PAYMENT":
-		title, icon = "After Dark payment received", "coins"
+		title, icon = "A new After Dark purchase", "coins"
 	case "AFTER_DARK_PAYOUT_STATUS":
 		title, icon = "After Dark payout update", "wallet"
 	case "AFTER_DARK_MESSAGE":
@@ -181,9 +180,9 @@ func notificationDetails(eventType string, payload interface{}) (string, string,
 	case "AFTER_DARK_LIKE":
 		title, icon = "New After Dark like", "heart"
 	case "MODERATION_ACTION", "USER_BANNED", "USER_SUSPENDED", "OPERATOR_SUSPENDED":
-		title, icon = "Account Action Notice", "alert-triangle"
+		title, icon = "A note about your account", "alert-triangle"
 	case "SUPPORT_TICKET_UPDATE":
-		title, icon = "Support ticket update", "life-buoy"
+		title, icon = "Your support conversation was updated", "life-buoy"
 	}
 
 	return title, message, icon

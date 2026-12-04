@@ -82,15 +82,8 @@ func (r *ADSubscriptionRepository) Subscribe(ctx context.Context, subscriberID s
 	}
 
 	// 3. Credit Creator (80% cut)
-	creatorCut := int64(float64(priceCents) * 0.80)
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO ad_wallets (user_id, pending_balance_cents) VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE SET pending_balance_cents = ad_wallets.pending_balance_cents + $2
-	`, creatorID, creatorCut)
-	if err != nil {
-		return err
-	}
-	if err := addADPendingEarning(ctx, tx, creatorID, "subscriptions", creatorCut); err != nil {
+	creatorCut := priceCents * 80 / 100
+	if err := recordADCreatorCredit(ctx, tx, subscriberID, creatorID, creatorCut, priceCents, "subscriptions", subscriberID); err != nil {
 		return err
 	}
 

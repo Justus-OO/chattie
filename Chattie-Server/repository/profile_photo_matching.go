@@ -18,7 +18,9 @@ var (
 type ProfilePhotoMatchInput struct {
 	MediaURL           string
 	ReferenceKey       string
+	ReferenceURL       string
 	MatchingEnabled    bool
+	ReferenceAvailable bool
 	ReferenceExpiresAt *time.Time
 }
 
@@ -127,12 +129,18 @@ func (r *SettingsRepository) GetProfilePhotoMatchInput(
 	err := r.DB.QueryRowContext(ctx, `
 		SELECT media.url, profile.profile_photo_reference_key,
 		       profile.profile_photo_matching_enabled,
-		       profile.profile_photo_reference_expires_at
+		       profile.profile_photo_reference_expires_at,
+		       COALESCE((
+		           SELECT primary_media.url FROM user_media primary_media
+		           WHERE primary_media.user_id = media.user_id AND primary_media.is_primary = TRUE
+		           ORDER BY primary_media.created_at ASC
+		           LIMIT 1
+		       ), '')
 		FROM user_media media
 		JOIN user_profiles profile ON profile.user_id = media.user_id
 		WHERE media.id = $1 AND media.user_id = $2
 	`, mediaID, userID).Scan(
-		&input.MediaURL, &input.ReferenceKey, &input.MatchingEnabled, &expiresAt,
+		&input.MediaURL, &input.ReferenceKey, &input.MatchingEnabled, &expiresAt, &input.ReferenceURL,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrProfilePhotoMediaNotFound
@@ -143,16 +151,38 @@ func (r *SettingsRepository) GetProfilePhotoMatchInput(
 	if expiresAt.Valid {
 		input.ReferenceExpiresAt = &expiresAt.Time
 	}
-	if input.MatchingEnabled &&
-		(input.ReferenceKey == "" || !expiresAt.Valid || !expiresAt.Time.After(time.Now())) {
-		return nil, ErrProfilePhotoReferenceUnavailable
-	}
+	input.ReferenceAvailable = input.ReferenceKey != "" && expiresAt.Valid &&
+		expiresAt.Time.After(time.Now()) && input.ReferenceURL != ""
 	return &input, nil
+}
+
+func (r *SettingsRepository) QueueProfilePhotoReview(
+	ctx context.Context,
+	userID, mediaID string,
+	makePrimary bool,
+	reason string,
+) error {
+	if strings.TrimSpace(reason) == "" || len(reason) > 1000 {
+		return errors.New("profile photo review reason is invalid")
+	}
+	_, err := r.DB.ExecContext(ctx, `
+		INSERT INTO profile_photo_change_reviews
+			(id, user_id, media_id, status, make_primary, review_reason)
+		VALUES (gen_random_uuid(), $1, $2, 'pending', $3, $4)
+		ON CONFLICT (user_id, media_id) WHERE status = 'pending'
+		DO UPDATE SET make_primary = EXCLUDED.make_primary,
+		              review_reason = EXCLUDED.review_reason
+	`, userID, mediaID, makePrimary, strings.TrimSpace(reason))
+	if err != nil {
+		return fmt.Errorf("queue profile photo for review: %w", err)
+	}
+	return nil
 }
 
 func (r *SettingsRepository) RecordProfilePhotoAssessment(
 	ctx context.Context,
-	userID, mediaID, expectedReferenceKey, decision string,
+	userID, mediaID, expectedReferenceKey, expectedReferenceURL, decision string,
+	makePrimary bool,
 	matched *bool,
 	score *int,
 	feedback, reason string,
@@ -188,6 +218,20 @@ func (r *SettingsRepository) RecordProfilePhotoAssessment(
 		!expiresAt.Valid || !expiresAt.Time.After(time.Now()) {
 		return ErrProfilePhotoReferenceUnavailable
 	}
+	var currentPrimaryURL string
+	if err := tx.QueryRowContext(ctx, `
+		SELECT COALESCE((
+			SELECT url FROM user_media
+			WHERE user_id = $1 AND is_primary = TRUE
+			ORDER BY created_at ASC
+			LIMIT 1
+		), '')
+	`, userID).Scan(&currentPrimaryURL); err != nil {
+		return fmt.Errorf("verify profile photo comparison image: %w", err)
+	}
+	if currentPrimaryURL != expectedReferenceURL {
+		return ErrProfilePhotoReferenceUnavailable
+	}
 	var owned bool
 	if err := tx.QueryRowContext(ctx, `
 		SELECT EXISTS(SELECT 1 FROM user_media WHERE id = $1 AND user_id = $2)
@@ -201,30 +245,48 @@ func (r *SettingsRepository) RecordProfilePhotoAssessment(
 	if decision == "pending" {
 		_, err = tx.ExecContext(ctx, `
 			INSERT INTO profile_photo_change_reviews
-				(id, user_id, media_id, status, ai_matched, ai_score, ai_feedback, review_reason)
-			VALUES (gen_random_uuid(), $1, $2, 'pending', $3, $4, $5, $6)
+				(id, user_id, media_id, status, make_primary, ai_matched, ai_score, ai_feedback, review_reason)
+			VALUES (gen_random_uuid(), $1, $2, 'pending', $7, $3, $4, $5, $6)
 			ON CONFLICT (user_id, media_id) WHERE status = 'pending'
-			DO UPDATE SET ai_matched = EXCLUDED.ai_matched,
+			DO UPDATE SET make_primary = EXCLUDED.make_primary,
+			              ai_matched = EXCLUDED.ai_matched,
 			              ai_score = EXCLUDED.ai_score,
 			              ai_feedback = EXCLUDED.ai_feedback,
 			              review_reason = EXCLUDED.review_reason
-		`, userID, mediaID, matched, score, strings.TrimSpace(feedback), strings.TrimSpace(reason))
+		`, userID, mediaID, matched, score, strings.TrimSpace(feedback), strings.TrimSpace(reason), makePrimary)
 		if err != nil {
 			return fmt.Errorf("queue profile photo change: %w", err)
 		}
 		return tx.Commit()
 	}
 
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO profile_photo_change_reviews
-			(id, user_id, media_id, status, ai_matched, ai_score, ai_feedback,
-			 review_reason, reviewed_at)
-		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
-	`, userID, mediaID, decision, matched, score, strings.TrimSpace(feedback), strings.TrimSpace(reason))
+	result, err := tx.ExecContext(ctx, `
+		UPDATE profile_photo_change_reviews
+		SET status = $3, make_primary = $4, ai_matched = $5, ai_score = $6,
+		    ai_feedback = $7, review_reason = $8,
+		    reviewed_at = CASE WHEN $3 = 'pending' THEN NULL ELSE CURRENT_TIMESTAMP END
+		WHERE user_id = $1 AND media_id = $2 AND status = 'pending'
+	`, userID, mediaID, decision, makePrimary, matched, score, strings.TrimSpace(feedback), strings.TrimSpace(reason))
 	if err != nil {
-		return fmt.Errorf("record profile photo assessment: %w", err)
+		return fmt.Errorf("update profile photo assessment: %w", err)
 	}
-	if decision == "approved" {
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("check profile photo assessment update: %w", err)
+	}
+	if updated == 0 {
+		_, err = tx.ExecContext(ctx, `
+			INSERT INTO profile_photo_change_reviews
+				(id, user_id, media_id, status, make_primary, ai_matched, ai_score, ai_feedback,
+				 review_reason, reviewed_at)
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8,
+			        CASE WHEN $3 = 'pending' THEN NULL ELSE CURRENT_TIMESTAMP END)
+		`, userID, mediaID, decision, makePrimary, matched, score, strings.TrimSpace(feedback), strings.TrimSpace(reason))
+		if err != nil {
+			return fmt.Errorf("record profile photo assessment: %w", err)
+		}
+	}
+	if decision == "approved" && makePrimary {
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE user_media SET is_primary = (id = $2) WHERE user_id = $1
 		`, userID, mediaID); err != nil {

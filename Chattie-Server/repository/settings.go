@@ -464,10 +464,18 @@ func (r *SettingsRepository) DeleteAccount(userID string) error {
 // GetUserMedia fetches a user's uploaded gallery/vault images
 func (r *SettingsRepository) GetUserMedia(userID string) ([]models.MediaItem, error) {
 	query := `
-       SELECT id::text, url, is_primary 
-       FROM user_media 
-       WHERE user_id = $1 
-       ORDER BY is_primary DESC, sort_order ASC, created_at DESC
+       SELECT media.id::text, media.url, media.is_primary,
+              COALESCE(review.status, ''), COALESCE(review.ai_feedback, '')
+       FROM user_media media
+       LEFT JOIN LATERAL (
+           SELECT status, ai_feedback
+           FROM profile_photo_change_reviews
+           WHERE media_id = media.id
+           ORDER BY created_at DESC
+           LIMIT 1
+       ) review ON TRUE
+       WHERE media.user_id = $1
+       ORDER BY media.is_primary DESC, media.sort_order ASC, media.created_at DESC
     `
 	rows, err := r.DB.Query(query, userID)
 	if err != nil {
@@ -478,7 +486,7 @@ func (r *SettingsRepository) GetUserMedia(userID string) ([]models.MediaItem, er
 	var media []models.MediaItem
 	for rows.Next() {
 		var m models.MediaItem
-		if err := rows.Scan(&m.ID, &m.URL, &m.IsPrimary); err != nil {
+		if err := rows.Scan(&m.ID, &m.URL, &m.IsPrimary, &m.ReviewStatus, &m.ReviewFeedback); err != nil {
 			return nil, fmt.Errorf("scan user media item: %w", err)
 		}
 		media = append(media, m)
@@ -496,9 +504,23 @@ func (r *SettingsRepository) GetUserMedia(userID string) ([]models.MediaItem, er
 func (r *SettingsRepository) SaveUserMedia(userID string, mediaURL string) (models.MediaItem, error) {
 	var media models.MediaItem
 	err := r.DB.QueryRow(`
-		INSERT INTO user_media (user_id, url, created_at)
-		VALUES ($1, $2, NOW())
-		RETURNING id::text, url, is_primary, created_at
+		WITH inserted AS (
+			INSERT INTO user_media (user_id, url, created_at)
+			VALUES ($1, $2, NOW())
+			RETURNING id, url, is_primary, created_at
+		), queued AS (
+			INSERT INTO profile_photo_change_reviews
+				(id, user_id, media_id, status, review_reason)
+			SELECT gen_random_uuid(), $1, inserted.id, 'pending',
+			       'Awaiting comparison with the current primary profile photo'
+			FROM inserted
+			WHERE EXISTS (
+				SELECT 1 FROM user_profiles
+				WHERE user_id = $1 AND profile_photo_matching_enabled = TRUE
+			)
+			ON CONFLICT (user_id, media_id) WHERE status = 'pending' DO NOTHING
+		)
+		SELECT id::text, url, is_primary, created_at FROM inserted
 	`, userID, mediaURL).Scan(&media.ID, &media.URL, &media.IsPrimary, &media.CreatedAt)
 	return media, err
 }

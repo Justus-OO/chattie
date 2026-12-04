@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"chattie-backend/middlewares"
 	"chattie-backend/models"
@@ -102,7 +103,25 @@ func (h *AdminHandler) ResolveIncident(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/admin/moderation/audit
 func (h *AdminHandler) GetAuditLogs(w http.ResponseWriter, r *http.Request) {
-	logs, err := h.Repo.GetAuditLogs(r.Context())
+	limit := 30
+	offset := 0
+	if rawLimit := r.URL.Query().Get("limit"); rawLimit != "" {
+		parsed, err := strconv.Atoi(rawLimit)
+		if err != nil || parsed < 1 || parsed > 100 {
+			http.Error(w, localized(r.Context(), "ErrInvalidAuditPageSize", "Audit page size must be between 1 and 100"), http.StatusBadRequest)
+			return
+		}
+		limit = parsed
+	}
+	if rawOffset := r.URL.Query().Get("offset"); rawOffset != "" {
+		parsed, err := strconv.Atoi(rawOffset)
+		if err != nil || parsed < 0 {
+			http.Error(w, localized(r.Context(), "ErrInvalidAuditPageOffset", "Audit page offset must be zero or greater"), http.StatusBadRequest)
+			return
+		}
+		offset = parsed
+	}
+	logs, err := h.Repo.GetAuditLogs(r.Context(), limit, offset)
 	if err != nil {
 		http.Error(w, localized(r.Context(), "ErrFailedLoadAuditLogs", "Failed to fetch audit logs"), http.StatusInternalServerError)
 		return

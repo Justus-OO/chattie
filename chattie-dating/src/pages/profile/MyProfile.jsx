@@ -219,6 +219,11 @@ export default function MyProfile() {
       if (!uploaded?.id || !uploaded?.url) {
         throw new Error('The image upload returned incomplete media details.');
       }
+      if (uploaded.review_status === 'pending' || uploaded.review_status === 'rejected') {
+        await refreshProfileFromServer();
+        toast.info(t(uploaded.review_status === 'pending' ? 'coreUiPhotoAwaitingReview' : 'coreUiPhotoNotApproved'));
+        return;
+      }
 
       if (uploadTarget.type === 'cover') {
         if (!uploaded.storage_url) {

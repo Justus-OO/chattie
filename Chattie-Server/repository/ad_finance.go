@@ -204,16 +204,7 @@ func (r *ADFinanceRepository) sendTipTx(ctx context.Context, tx *sql.Tx, senderI
 	`, amountCents, senderID); err != nil {
 		return "", err
 	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO ad_wallets (user_id, pending_balance_cents)
-		VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE SET
-			pending_balance_cents = ad_wallets.pending_balance_cents + EXCLUDED.pending_balance_cents,
-			updated_at = CURRENT_TIMESTAMP
-	`, creatorUserID, amountCents); err != nil {
-		return "", err
-	}
-	if err := addADPendingEarning(ctx, tx, creatorUserID, "tips", amountCents); err != nil {
+	if err := recordADCreatorCredit(ctx, tx, senderID, creatorUserID, amountCents, amountCents, "tips", tipID); err != nil {
 		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `
@@ -877,21 +868,6 @@ func (r *ADFinanceRepository) GetPendingEarningsClearance(ctx context.Context) (
 			COALESCE(earnings.balance_cents, 0), CASE
 				WHEN LOWER(u.status) NOT IN ('active', 'online') THEN 'Account is not active'
 				WHEN COALESCE(pp.status, '') <> 'active' THEN 'Creator profile is not active'
-				WHEN EXISTS (
-					SELECT 1 FROM ad_reports report
-					WHERE report.status IN ('pending', 'reviewed')
-					  AND (
-					       (report.target_type = 'creator' AND report.target_id = u.id)
-					       OR (report.target_type = 'post' AND report.target_id IN (
-					           SELECT post.id FROM ad_posts post WHERE post.creator_id = u.id
-					       ))
-					       OR (report.target_type = 'comment' AND report.target_id IN (
-					           SELECT comment.id FROM ad_post_comments comment
-					           JOIN ad_posts post ON post.id = comment.post_id
-					           WHERE post.creator_id = u.id
-					       ))
-					  )
-				) THEN 'Unresolved creator, post, or comment reports'
 				ELSE ''
 			END
 		FROM ad_wallets w
@@ -926,11 +902,45 @@ func (r *ADFinanceRepository) GetPendingEarningsClearance(ctx context.Context) (
 		entry := results[index]
 		sources := entry["pending_by_source"].(map[string]int64)
 		sources[source] = sourceBalance
-		if source == "ppv" && holdReason == "" {
-			entry["eligible_ppv_cents"] = sourceBalance
-		}
 	}
 	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	holdRows, err := r.DB.QueryContext(ctx, `
+		SELECT hold.creator_id::text, hold.id::text, hold.source, hold.amount_cents,
+			hold.remaining_cents, hold.transaction_amount_cents, hold.reason, COALESCE(payer.username, 'Unavailable'),
+			TO_CHAR(hold.created_at, 'YYYY-MM-DD HH24:MI')
+		FROM ad_earnings_holds hold
+		LEFT JOIN users payer ON payer.id = hold.payer_id
+		WHERE hold.status = 'pending' AND hold.remaining_cents > 0
+		ORDER BY hold.created_at ASC, hold.id ASC
+	`)
+	if err != nil {
+		return nil, err
+	}
+	defer holdRows.Close()
+	for holdRows.Next() {
+		var userID, holdID, source, reason, payer, createdAt string
+		var amount, remaining, transactionAmount int64
+		if err := holdRows.Scan(&userID, &holdID, &source, &amount, &remaining, &transactionAmount, &reason, &payer, &createdAt); err != nil {
+			return nil, err
+		}
+		index, exists := indexes[userID]
+		if !exists {
+			continue
+		}
+		entry := results[index]
+		held, _ := entry["held_transactions"].([]map[string]interface{})
+		entry["held_transactions"] = append(held, map[string]interface{}{
+			"id": holdID, "source": source, "amount_cents": amount, "remaining_cents": remaining,
+			"transaction_amount_cents": transactionAmount,
+			"reason":                   reason, "payer": payer, "created_at": createdAt,
+		})
+	}
+	if err := holdRows.Err(); err != nil {
 		return nil, err
 	}
 	return results, nil
@@ -941,9 +951,9 @@ func (r *ADFinanceRepository) ClearCreatorEarnings(ctx context.Context, userID, 
 		return errors.New("a positive amount and clearance reason are required")
 	}
 	switch source {
-	case "tips", "subscriptions", "live_pass", "chat", "legacy":
+	case "tips", "subscriptions", "live_pass", "chat", "legacy", "ppv":
 	default:
-		return errors.New("manual clearance is only available for tips and other non-PPV earnings")
+		return errors.New("manual clearance is not available for this earnings source")
 	}
 	tx, err := r.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -986,6 +996,54 @@ func (r *ADFinanceRepository) ClearCreatorEarnings(ctx context.Context, userID, 
 	`, amount, userID, source); err != nil {
 		return err
 	}
+	holdRows, err := tx.QueryContext(ctx, `
+		SELECT id, remaining_cents
+		FROM ad_earnings_holds
+		WHERE creator_id = $1 AND source = $2 AND status = 'pending' AND remaining_cents > 0
+		ORDER BY created_at ASC, id ASC
+		FOR UPDATE
+	`, userID, source)
+	if err != nil {
+		return err
+	}
+	type holdBalance struct {
+		id        string
+		remaining int64
+	}
+	holds := make([]holdBalance, 0)
+	for holdRows.Next() {
+		var hold holdBalance
+		if err := holdRows.Scan(&hold.id, &hold.remaining); err != nil {
+			holdRows.Close()
+			return err
+		}
+		holds = append(holds, hold)
+	}
+	if err := holdRows.Err(); err != nil {
+		holdRows.Close()
+		return err
+	}
+	holdRows.Close()
+	remainingToReview := amount
+	for _, hold := range holds {
+		if remainingToReview <= 0 {
+			break
+		}
+		released := hold.remaining
+		if released > remainingToReview {
+			released = remainingToReview
+		}
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE ad_earnings_holds
+			SET remaining_cents = remaining_cents - $1,
+				status = CASE WHEN remaining_cents - $1 = 0 THEN 'cleared' ELSE status END,
+				reviewed_at = CASE WHEN remaining_cents - $1 = 0 THEN CURRENT_TIMESTAMP ELSE reviewed_at END
+			WHERE id = $2
+		`, released, hold.id); err != nil {
+			return err
+		}
+		remainingToReview -= released
+	}
 	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO ad_earnings_clearances (user_id, admin_id, source, amount_cents, reason)
 		VALUES ($1, $2, $3, $4, $5)
@@ -996,58 +1054,7 @@ func (r *ADFinanceRepository) ClearCreatorEarnings(ctx context.Context, userID, 
 }
 
 func (r *ADFinanceRepository) AutoClearPPEarnings(ctx context.Context, userID, adminID string) (int64, error) {
-	tx, err := r.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	if holdReason, err := getEarningsHoldReason(ctx, tx, userID); err != nil {
-		return 0, err
-	} else if holdReason != "" {
-		return 0, fmt.Errorf("%w: %s", ErrEarningsOnHold, holdReason)
-	}
-	var walletPending int64
-	if err := tx.QueryRowContext(ctx, `
-		SELECT pending_balance_cents FROM ad_wallets WHERE user_id = $1 FOR UPDATE
-	`, userID).Scan(&walletPending); err != nil {
-		return 0, err
-	}
-	var ppvPending int64
-	if err := tx.QueryRowContext(ctx, `
-		SELECT balance_cents FROM ad_pending_earnings
-		WHERE user_id = $1 AND source = 'ppv' FOR UPDATE
-	`, userID).Scan(&ppvPending); err != nil {
-		return 0, err
-	}
-	if ppvPending <= 0 || ppvPending > walletPending {
-		return 0, errors.New("no consistent PPV earnings are eligible for clearance")
-	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE ad_wallets
-		SET pending_balance_cents = pending_balance_cents - $1,
-		    available_balance_cents = available_balance_cents + $1,
-		    updated_at = CURRENT_TIMESTAMP
-		WHERE user_id = $2
-	`, ppvPending, userID); err != nil {
-		return 0, err
-	}
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE ad_pending_earnings
-		SET balance_cents = 0, updated_at = CURRENT_TIMESTAMP
-		WHERE user_id = $1 AND source = 'ppv'
-	`, userID); err != nil {
-		return 0, err
-	}
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO ad_earnings_clearances (user_id, admin_id, source, amount_cents, reason)
-		VALUES ($1, $2, 'ppv', $3, 'Automatic PPV clearance after eligibility checks')
-	`, userID, adminID, ppvPending); err != nil {
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
-	}
-	return ppvPending, nil
+	return 0, errors.New("automatic PPV clearance is disabled; review and clear individual holds manually")
 }
 
 func getEarningsHoldReason(ctx context.Context, tx *sql.Tx, userID string) (string, error) {
@@ -1056,21 +1063,6 @@ func getEarningsHoldReason(ctx context.Context, tx *sql.Tx, userID string) (stri
 		SELECT CASE
 			WHEN LOWER(u.status) NOT IN ('active', 'online') THEN 'Account is not active'
 			WHEN COALESCE(pp.status, '') <> 'active' THEN 'Creator profile is not active'
-			WHEN EXISTS (
-				SELECT 1 FROM ad_reports report
-				WHERE report.status IN ('pending', 'reviewed')
-				  AND (
-				       (report.target_type = 'creator' AND report.target_id = u.id)
-				       OR (report.target_type = 'post' AND report.target_id IN (
-				           SELECT post.id FROM ad_posts post WHERE post.creator_id = u.id
-				       ))
-				       OR (report.target_type = 'comment' AND report.target_id IN (
-				           SELECT comment.id FROM ad_post_comments comment
-				           JOIN ad_posts post ON post.id = comment.post_id
-				           WHERE post.creator_id = u.id
-				       ))
-				  )
-			) THEN 'Unresolved creator, post, or comment reports'
 			ELSE ''
 		END
 		FROM users u

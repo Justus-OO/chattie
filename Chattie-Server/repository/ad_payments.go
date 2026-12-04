@@ -787,7 +787,7 @@ func applyADSubscription(ctx context.Context, tx *sql.Tx, intent *ADPaymentInten
 		intent.UserID, -intent.SettlementAmountCents, intent.ID); err != nil {
 		return err
 	}
-	if err := creditADCreator(ctx, tx, intent.CreatorID, intent.SettlementAmountCents, "subscription_earning", "subscriptions", intent.ID, "New subscriber"); err != nil {
+	if err := creditADCreator(ctx, tx, intent.UserID, intent.CreatorID, intent.SettlementAmountCents, "subscription_earning", "subscriptions", intent.ID, "New subscriber"); err != nil {
 		return err
 	}
 	now := time.Now()
@@ -835,7 +835,7 @@ func applyADPPV(ctx context.Context, tx *sql.Tx, intent *ADPaymentIntent) error 
 		intent.UserID, -providerSettlementCents, intent.ID); err != nil {
 		return err
 	}
-	if err := creditADCreator(ctx, tx, intent.CreatorID, intent.SettlementAmountCents, "ppv_earning", "ppv", intent.ID, "PPV post unlocked"); err != nil {
+	if err := creditADCreator(ctx, tx, intent.UserID, intent.CreatorID, intent.SettlementAmountCents, "ppv_earning", "ppv", intent.ID, "PPV post unlocked"); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
@@ -866,7 +866,7 @@ func applyADTip(ctx context.Context, tx *sql.Tx, intent *ADPaymentIntent) error 
 		intent.UserID, -intent.SettlementAmountCents, intent.ID, intent.Message); err != nil {
 		return err
 	}
-	return creditADCreator(ctx, tx, intent.CreatorID, intent.SettlementAmountCents, "tip_received", "tips", intent.ID, intent.Message)
+	return creditADCreator(ctx, tx, intent.UserID, intent.CreatorID, intent.SettlementAmountCents, "tip_received", "tips", intent.ID, intent.Message)
 }
 
 func applyADLivePass(ctx context.Context, tx *sql.Tx, intent *ADPaymentIntent) error {
@@ -896,7 +896,7 @@ func applyADLivePass(ctx context.Context, tx *sql.Tx, intent *ADPaymentIntent) e
 		intent.UserID, -intent.SettlementAmountCents, intent.ID); err != nil {
 		return err
 	}
-	if err := creditADCreator(ctx, tx, intent.CreatorID, intent.SettlementAmountCents, "ppv_earning", "live_pass", intent.ID, "Live session pass sold"); err != nil {
+	if err := creditADCreator(ctx, tx, intent.UserID, intent.CreatorID, intent.SettlementAmountCents, "ppv_earning", "live_pass", intent.ID, "Live session pass sold"); err != nil {
 		return err
 	}
 	_, err = tx.ExecContext(ctx, `
@@ -907,18 +907,9 @@ func applyADLivePass(ctx context.Context, tx *sql.Tx, intent *ADPaymentIntent) e
 	return err
 }
 
-func creditADCreator(ctx context.Context, tx *sql.Tx, creatorID string, amount int64, transactionType, source, referenceID, description string) error {
+func creditADCreator(ctx context.Context, tx *sql.Tx, payerID, creatorID string, amount int64, transactionType, source, referenceID, description string) error {
 	creatorCut := amount * 80 / 100
-	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO ad_wallets (user_id, pending_balance_cents)
-		VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE SET
-			pending_balance_cents = ad_wallets.pending_balance_cents + EXCLUDED.pending_balance_cents,
-			updated_at = CURRENT_TIMESTAMP`,
-		creatorID, creatorCut); err != nil {
-		return err
-	}
-	if err := addADPendingEarning(ctx, tx, creatorID, source, creatorCut); err != nil {
+	if err := recordADCreatorCredit(ctx, tx, payerID, creatorID, creatorCut, amount, source, referenceID); err != nil {
 		return err
 	}
 	_, err := tx.ExecContext(ctx, `

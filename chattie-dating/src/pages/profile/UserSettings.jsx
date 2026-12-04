@@ -356,7 +356,9 @@ export default function UserSettings() {
       setIsLoadingVault(true);
       const uploaded = await settingsService.uploadMedia(file);
       setVaultImages(prev => [uploaded, ...prev]);
-      toast.success(t('coreUiMediaVaultUploadSucceeded'));
+      if (uploaded.review_status === 'pending') toast.info(t('coreUiPhotoAwaitingReview'));
+      else if (uploaded.review_status === 'rejected') toast.error(t('coreUiPhotoNotApproved'));
+      else toast.success(t('coreUiMediaVaultUploadSucceeded'));
     } catch (e) {
       toast.error(t('coreUiUploadFailed'));
     } finally {
@@ -367,6 +369,14 @@ export default function UserSettings() {
   const handleSelectVaultImage = async (_url, media) => {
     try {
       if (!media?.id) throw new Error(t('coreUiSelectedMediaMissingId'));
+      if (media.review_status === 'pending') {
+        toast.info(t('coreUiPhotoAwaitingReview'));
+        return;
+      }
+      if (media.review_status === 'rejected') {
+        toast.error(t('coreUiPhotoNotApproved'));
+        return;
+      }
       await settingsService.setPrimaryMedia(media.id);
       const updated = await settingsService.getSettings();
       setFullSettings(prev => ({ ...prev, ...updated }));
@@ -858,7 +868,7 @@ export default function UserSettings() {
         images={vaultImages}
         isLoading={isLoadingVault}
         onClose={() => setShowMediaVault(false)}
-        onSelect={(url) => handleSelectVaultImage(url)}
+        onSelect={(url, media) => handleSelectVaultImage(url, media)}
         onUpload={(file) => handleUploadToVault(file)}
       />
 

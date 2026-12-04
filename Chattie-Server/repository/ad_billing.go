@@ -126,15 +126,7 @@ func (r *ADBillingRepository) PurchasePPVWithIntent(ctx context.Context, buyerID
 	// 3. Credit Creator (Using 80% payout logic as an example)
 	creatorCut := int64(float64(priceCents) * 0.80)
 
-	// Upsert creator wallet
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO ad_wallets (user_id, pending_balance_cents) VALUES ($1, $2)
-		ON CONFLICT (user_id) DO UPDATE SET pending_balance_cents = ad_wallets.pending_balance_cents + $2
-	`, creatorID, creatorCut)
-	if err != nil {
-		return nil, err
-	}
-	if err := addADPendingEarning(ctx, tx, creatorID, "ppv", creatorCut); err != nil {
+	if err := recordADCreatorCredit(ctx, tx, buyerID, creatorID, creatorCut, priceCents, "ppv", paymentID); err != nil {
 		return nil, err
 	}
 
@@ -251,7 +243,7 @@ func (r *ADBillingRepository) PurchaseLivePassWithIntent(ctx context.Context, bu
 	`, buyerID, -priceCents, paymentID); err != nil {
 		return nil, err
 	}
-	if err := creditADCreator(ctx, tx, creatorID, priceCents, "ppv_earning", "live_pass", paymentID, "Live session pass sold"); err != nil {
+	if err := creditADCreator(ctx, tx, buyerID, creatorID, priceCents, "ppv_earning", "live_pass", paymentID, "Live session pass sold"); err != nil {
 		return nil, err
 	}
 	if _, err := tx.ExecContext(ctx, `

@@ -1,9 +1,13 @@
 package handlers
 
 import (
+	"encoding/json"
 	"log"
 	"net/http"
+	"strconv"
+	"strings"
 
+	"chattie-backend/middlewares"
 	"chattie-backend/repository"
 	"chattie-backend/services"
 
@@ -13,6 +17,74 @@ import (
 type AdminMediaHandler struct {
 	Repo    *repository.Repository
 	Storage *services.UploadService
+}
+
+func (h *AdminMediaHandler) GetProfilePhotoReviews(w http.ResponseWriter, r *http.Request) {
+	limit := 30
+	offset := 0
+	if value := r.URL.Query().Get("limit"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 1 || parsed > 100 {
+			sendAdminError(w, http.StatusBadRequest, "Limit must be between 1 and 100")
+			return
+		}
+		limit = parsed
+	}
+	if value := r.URL.Query().Get("offset"); value != "" {
+		parsed, err := strconv.Atoi(value)
+		if err != nil || parsed < 0 {
+			sendAdminError(w, http.StatusBadRequest, "Offset must be zero or greater")
+			return
+		}
+		offset = parsed
+	}
+	reviews, err := h.Repo.GetPendingProfilePhotoReviews(r.Context(), limit, offset)
+	if err != nil {
+		log.Printf("[ADMIN PROFILE PHOTO] Could not load review queue: %v", err)
+		sendAdminError(w, http.StatusInternalServerError, localized(r.Context(), "ErrFailedLoadProfilePhotoReviews", "Failed to load profile photo reviews"))
+		return
+	}
+	for i := range reviews {
+		reviews[i].URL, err = presignMediaURL(r.Context(), h.Storage, reviews[i].URL)
+		if err != nil {
+			sendAdminError(w, http.StatusBadGateway, localized(r.Context(), "ErrCouldNotLoadProfileImages", "Could not load profile images"))
+			return
+		}
+		if reviews[i].PrimaryURL != "" {
+			reviews[i].PrimaryURL, err = presignMediaURL(r.Context(), h.Storage, reviews[i].PrimaryURL)
+			if err != nil {
+				sendAdminError(w, http.StatusBadGateway, localized(r.Context(), "ErrCouldNotLoadProfileImages", "Could not load profile images"))
+				return
+			}
+		}
+	}
+	sendAdminJSON(w, http.StatusOK, reviews)
+}
+
+func (h *AdminMediaHandler) ReviewProfilePhoto(w http.ResponseWriter, r *http.Request) {
+	adminID, ok := r.Context().Value(middlewares.UserIDKey).(string)
+	if !ok || adminID == "" {
+		sendAdminError(w, http.StatusUnauthorized, localized(r.Context(), "ErrUnauthorized", "Unauthorized"))
+		return
+	}
+	var request struct {
+		Decision string `json:"decision"`
+		Reason   string `json:"reason"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&request); err != nil {
+		sendAdminError(w, http.StatusBadRequest, localized(r.Context(), "ErrInvalidRequestBody", "Invalid request body"))
+		return
+	}
+	request.Decision = strings.ToLower(strings.TrimSpace(request.Decision))
+	if err := h.Repo.ReviewProfilePhoto(r.Context(), adminID, chi.URLParam(r, "reviewId"), request.Decision, request.Reason); err != nil {
+		if err == repository.ErrProfilePhotoReviewNotFound {
+			sendAdminError(w, http.StatusNotFound, "Pending profile photo review not found")
+			return
+		}
+		sendAdminError(w, http.StatusInternalServerError, localized(r.Context(), "ErrCouldNotReviewProfilePhoto", "Could not save profile photo review"))
+		return
+	}
+	sendAdminJSON(w, http.StatusOK, map[string]string{"status": "success"})
 }
 
 func NewAdminMediaHandler(repo *repository.Repository, storage *services.UploadService) *AdminMediaHandler {

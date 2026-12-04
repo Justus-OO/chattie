@@ -13,6 +13,7 @@ import { EmbeddedCheckoutProvider, EmbeddedCheckout } from '@stripe/react-stripe
 
 // Services
 import { billingService } from '../../api/billing.service';
+import { settingsService } from '../../api/settings.service';
 import { useI18n } from '../../i18n';
 import { loadPaystackScript } from '../../utils/paystack';
 
@@ -58,6 +59,8 @@ export default function PremiumUpgrade() {
   
   // --- STATE ---
   const [plans, setPlans] = useState([]);
+  const [currentPlan, setCurrentPlan] = useState('');
+  const [currentPlanActive, setCurrentPlanActive] = useState(false);
   const [isLoadingPlans, setIsLoadingPlans] = useState(true);
   const [selectedPlan, setSelectedPlan] = useState(null);
   const [expandedFaq, setExpandedFaq] = useState(null);
@@ -76,11 +79,25 @@ export default function PremiumUpgrade() {
   useEffect(() => {
     let isMounted = true;
 
-    billingService.getPlans()
-      .then(data => {
+    Promise.all([
+      billingService.getPlans(),
+      settingsService.getSettings().catch((error) => {
+        console.error('Failed to load current subscription details:', error);
+        toast.error(t('coreUiCurrentPlanLoadFailed'));
+        return null;
+      })
+    ])
+      .then(([data, settings]) => {
         if (!isMounted) return;
         setPlans(data);
-        const popularPlan = data.find(p => p.isPopular) || data[0];
+        const status = String(settings?.sub_status || '').toLowerCase();
+        const active = status === 'active' || status === 'trialing';
+        const planName = active ? String(settings?.plan || '').trim().toLowerCase() : '';
+        setCurrentPlan(planName);
+        setCurrentPlanActive(active && Boolean(planName));
+        const availablePlans = data.filter(plan => !active || !planName
+          || String(plan.tier_name || '').toLowerCase() !== planName);
+        const popularPlan = availablePlans.find(p => p.isPopular) || availablePlans[0] || null;
         setSelectedPlan(popularPlan);
       })
       .catch(err => {
@@ -158,20 +175,12 @@ export default function PremiumUpgrade() {
     if (!data.session_id) {
       throw new Error(t('coreUiPaystackReferenceMissing'));
     }
-    try {
-      const PaystackPop = await loadPaystackScript(t('coreUiPaystackLoadFailed'));
-      if (!data.client_secret) {
-        throw new Error(t('coreUiPaystackInitializeFailed'));
-      }
-      const popup = new PaystackPop();
-      popup.resumeTransaction(data.client_secret);
-    } catch (error) {
-      if (data.payment_url) {
-        window.location.assign(data.payment_url);
-        return;
-      }
-      throw error;
+    const PaystackPop = await loadPaystackScript(t('coreUiPaystackLoadFailed'));
+    if (!data.client_secret) {
+      throw new Error(t('coreUiPaystackInitializeFailed'));
     }
+    const popup = new PaystackPop();
+    popup.resumeTransaction(data.client_secret);
 
     window.clearInterval(paystackPollRef.current);
     window.clearTimeout(paystackTimeoutRef.current);
@@ -296,16 +305,27 @@ export default function PremiumUpgrade() {
           </div>
 
           {/* Pricing Tiers Grid */}
+          <div className="mb-5 w-full max-w-5xl border-2 border-zinc-800 bg-zinc-950 px-4 py-3 text-center text-[10px] font-bold uppercase tracking-widest text-zinc-300">
+            {t('coreUiCurrentPlan', {
+              plan: currentPlanActive
+                ? currentPlan.charAt(0).toUpperCase() + currentPlan.slice(1)
+                : t('coreUiPlanStandard')
+            })}
+          </div>
+
           <div className="w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 md:gap-6 mb-12">
             {plans.map((plan, index) => {
               const isSelected = selectedPlan?.id === plan.id && selectedPlan?.tier_name === plan.tier_name;
+              const isCurrentTier = currentPlanActive
+                && String(plan.tier_name || '').toLowerCase() === currentPlan;
               return (
                 <div 
                  key={`${plan.tier_name}-${plan.id}-${index}`}
-                  onClick={() => !isProcessing && setSelectedPlan(plan)}
+                  onClick={() => !isProcessing && !isCurrentTier && setSelectedPlan(plan)}
+                  aria-disabled={isCurrentTier || isProcessing}
                   className={`
                     relative p-6 transition-colors flex flex-col text-center border-2
-                    ${isProcessing ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}
+                    ${isProcessing || isCurrentTier ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}
                     ${isSelected 
                       ? 'bg-zinc-900 border-yellow-400 z-10 shadow-[8px_8px_0px_rgba(var(--warning-rgb), 0.1)]'
                       : 'bg-black border-zinc-800 hover:border-zinc-600 hover:bg-zinc-950'
@@ -321,6 +341,11 @@ export default function PremiumUpgrade() {
                   <h3 className={`text-[10px] font-bold uppercase tracking-widest mb-4 ${isSelected ? 'text-yellow-400' : 'text-zinc-400'}`}>
                     {plan.tier_name} · {plan.duration}
                   </h3>
+                  {isCurrentTier && (
+                    <span className="absolute right-2 top-2 border border-yellow-400 px-2 py-1 text-[8px] font-black uppercase tracking-widest text-yellow-300">
+                      {t('coreUiCurrentPlanCard')}
+                    </span>
+                  )}
                   
                   <div className="flex items-end justify-center gap-1 mb-3">
                     <span className="text-3xl font-black text-white leading-none">{formatPrice(plan.monthly, plan.currency)}</span>
@@ -430,7 +455,10 @@ export default function PremiumUpgrade() {
           disabled={!selectedPlan || isProcessing}
           className="w-full py-4 bg-yellow-400 text-black border-2 border-yellow-400 text-[10px] font-bold uppercase tracking-widest flex items-center justify-center transition-colors disabled:bg-zinc-800 disabled:border-zinc-800 disabled:text-zinc-500 shadow-[4px_4px_0px_rgba(var(--highlight-rgb), 0.1)] focus:outline-none"
         >
-          {t('coreUiGetPlan', { duration: selectedPlan?.duration, price: selectedPlan?.price })}
+          {t('coreUiGetPlan', {
+            duration: selectedPlan?.duration,
+            price: selectedPlan ? formatPrice(selectedPlan.price, selectedPlan.currency) : ''
+          })}
         </button>
       </div>
 

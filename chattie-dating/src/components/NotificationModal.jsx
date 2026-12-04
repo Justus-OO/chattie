@@ -16,6 +16,12 @@ const iconMap = {
   check: Check
 };
 
+const getDateKey = (notification) => {
+  const date = new Date(notification.created_at);
+  if (Number.isNaN(date.getTime())) return 'unknown';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+
 export default function NotificationModal() {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -23,6 +29,7 @@ export default function NotificationModal() {
   const [selectedId, setSelectedId] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [showOlderNotifications, setShowOlderNotifications] = useState(false);
 
   useEffect(() => {
     const loadNotifications = async () => {
@@ -42,7 +49,21 @@ export default function NotificationModal() {
     loadNotifications();
   }, []);
 
-  const selectedNotification = notifications.find((item) => item.id === selectedId) || notifications[0];
+  const todayKey = getDateKey({ created_at: new Date().toISOString() });
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayKey = getDateKey({ created_at: yesterday.toISOString() });
+  const visibleNotifications = showOlderNotifications
+    ? notifications
+    : notifications.filter((item) => getDateKey(item) === todayKey);
+  const selectedNotification = visibleNotifications.find((item) => item.id === selectedId) || visibleNotifications[0];
+  const notificationGroups = visibleNotifications.reduce((groups, notification) => {
+    const dateKey = getDateKey(notification);
+    const lastGroup = groups[groups.length - 1];
+    if (!lastGroup || lastGroup.dateKey !== dateKey) groups.push({ dateKey, items: [notification] });
+    else lastGroup.items.push(notification);
+    return groups;
+  }, []);
   const unreadCount = notifications.filter((item) => !item.read).length;
   const markRead = async (notification) => {
     if (notification.read) return;
@@ -116,13 +137,22 @@ export default function NotificationModal() {
           <div className="flex min-h-0 w-full flex-col border-b md:w-[38%] md:border-b-0 md:border-r" style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)' }}>
             <div className="flex items-center justify-between border-b px-5 py-3" style={{ borderColor: 'var(--border)' }}>
               <span className="text-[10px] font-bold uppercase tracking-[0.18em]" style={{ color: 'var(--text-muted)' }}>{t('activity')}</span>
-              <button type="button" onClick={async () => {
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowOlderNotifications((current) => !current)}
+                  className="text-[10px] font-semibold"
+                  style={{ color: 'var(--accent-strong)' }}
+                >
+                  {t(showOlderNotifications ? 'hideOlderNotifications' : 'showOlderNotifications')}
+                </button>
+                <button type="button" onClick={async () => {
                 setIsLoading(true);
                 setLoadError(false);
                 try {
                   const items = await notificationsService.list();
                   setNotifications(items);
-                  setSelectedId((currentId) => currentId || items[0]?.id || null);
+                  setSelectedId((currentId) => items.some(item => item.id === currentId) ? currentId : items[0]?.id || null);
                 } catch (error) {
                   setLoadError(true);
                   toast.error(error.response?.data?.error || t('coreUiNotificationsRefreshFailed'));
@@ -132,6 +162,7 @@ export default function NotificationModal() {
               }} className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-secondary)' }} title={t('refresh')}>
                 <RefreshCw className="h-3 w-3" /> {t('refresh')}
               </button>
+              </div>
             </div>
             <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
               {isLoading ? (
@@ -140,7 +171,24 @@ export default function NotificationModal() {
                 <div className="px-5 py-12 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>{t('unableLoadNotifications')}</div>
               ) : notifications.length === 0 ? (
                 <div className="px-5 py-12 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>{t('noNotifications')}</div>
-              ) : notifications.map((notification) => {
+              ) : visibleNotifications.length === 0 ? (
+                <div className="px-5 py-12 text-center text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  {t('noNotificationsToday')}
+                  <button
+                    type="button"
+                    onClick={() => setShowOlderNotifications(true)}
+                    className="mt-3 block w-full font-semibold"
+                    style={{ color: 'var(--accent-strong)' }}
+                  >
+                    {t('showOlderNotifications')}
+                  </button>
+                </div>
+              ) : notificationGroups.map((group) => (
+                <React.Fragment key={group.dateKey}>
+                  <div className="sticky top-0 z-[1] border-b px-4 py-2 text-[9px] font-bold uppercase tracking-widest" style={{ backgroundColor: 'var(--surface-alt)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+                    {group.dateKey === todayKey ? t('today') : group.dateKey === 'unknown' ? '' : group.dateKey === yesterdayKey ? t('yesterday') : group.dateKey}
+                  </div>
+                  {group.items.map((notification) => {
                 const Icon = iconMap[notification.icon] || Bell;
                 const isSelected = notification.id === selectedNotification?.id;
                 return (
@@ -154,7 +202,9 @@ export default function NotificationModal() {
                     {isSelected && <ChevronRight className="mt-2 h-3.5 w-3.5 shrink-0" style={{ color: 'var(--accent)' }} />}
                   </button>
                 );
-              })}
+                  })}
+                </React.Fragment>
+              ))}
             </div>
           </div>
 

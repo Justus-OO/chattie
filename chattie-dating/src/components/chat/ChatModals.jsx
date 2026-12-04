@@ -69,6 +69,16 @@ export function MediaVaultModal({ isOpen, images, onClose, onSelect, isLoading, 
                   style={{ backgroundColor: 'var(--surface-alt)', border: '1px solid var(--border)' }}
                 >
                   <img src={mediaObj.url || mediaObj.media_url} alt={t('vaultItem')} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                  {mediaObj.review_status === 'pending' && (
+                    <span className="absolute left-2 top-2 rounded-full px-2 py-1 text-[9px] font-bold" style={{ backgroundColor: 'var(--warning)', color: 'var(--text-on-accent)' }}>
+                      {t('coreUiPhotoPending')}
+                    </span>
+                  )}
+                  {mediaObj.review_status === 'rejected' && (
+                    <span className="absolute left-2 top-2 rounded-full px-2 py-1 text-[9px] font-bold" style={{ backgroundColor: 'var(--danger)', color: 'var(--text-on-accent)' }}>
+                      {t('coreUiPhotoRejected')}
+                    </span>
+                  )}
                   <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center backdrop-blur-sm" style={{ backgroundColor: 'rgba(var(--scrim-rgb), 0.28)' }}>
                     <span className="text-sm font-bold px-5 py-2.5 rounded-full shadow-xl transform translate-y-4 group-hover:translate-y-0 transition-transform" style={{ backgroundColor: 'var(--surface-strong)', color: 'var(--text-primary)' }}>{t('send')}</span>
                   </div>

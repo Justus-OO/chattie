@@ -497,13 +497,25 @@ func (r *ChatRepository) GetInbox(userID string) ([]models.InboxItem, error) {
             rm.last_message_time,
             COALESCE(uc.unread_count, 0) as unread_count,
             COALESCE(mc.missed_call_count, 0) as missed_call_count,
-            COALESCE(u.status, 'offline')
+            COALESCE(u.status, 'offline'),
+            COALESCE(subscription.tier_name, ''),
+            LOWER(COALESCE(subscription.tier_name, '')) IN ('premium', 'ultra')
         FROM recent_messages rm
         JOIN users u ON u.id = rm.partner_id
         LEFT JOIN user_profiles up ON up.user_id = rm.partner_id
         LEFT JOIN unread_counts uc ON uc.partner_id = rm.partner_id
         LEFT JOIN missed_calls mc ON mc.partner_id = rm.partner_id
         LEFT JOIN lifetime_spend spend ON spend.client_id = rm.partner_id
+        LEFT JOIN LATERAL (
+            SELECT tier.name AS tier_name
+            FROM user_subscriptions subscription
+            JOIN subscription_tiers tier ON tier.id = subscription.tier_id
+            WHERE subscription.user_id = rm.partner_id
+              AND LOWER(subscription.status) IN ('active', 'trialing')
+              AND (subscription.expires_at IS NULL OR subscription.expires_at > CURRENT_TIMESTAMP)
+            ORDER BY subscription.expires_at DESC NULLS FIRST
+            LIMIT 1
+        ) subscription ON TRUE
         WHERE rm.rn = 1
         ORDER BY rm.last_message_time DESC;
     `
@@ -519,6 +531,7 @@ func (r *ChatRepository) GetInbox(userID string) ([]models.InboxItem, error) {
 		if err := rows.Scan(
 			&item.RoomID, &item.PartnerID, &item.PartnerName, &item.AvatarURL, &item.Bio, &item.LifetimeSpend,
 			&item.LastMessage, &item.LastMessageTime, &item.UnreadCount, &item.MissedCallCount, &item.Status,
+			&item.SubscriptionTier, &item.IsPremium,
 		); err != nil {
 			return nil, err
 		}

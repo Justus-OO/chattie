@@ -280,6 +280,25 @@ CREATE TABLE IF NOT EXISTS ad_pending_earnings (
 );
 CREATE INDEX IF NOT EXISTS idx_ad_pending_earnings_source
     ON ad_pending_earnings (source, balance_cents DESC)
+
+CREATE TABLE IF NOT EXISTS ad_earnings_holds (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    payer_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    creator_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    source VARCHAR(40) NOT NULL,
+    reference_id VARCHAR(128) NOT NULL DEFAULT '',
+    amount_cents BIGINT NOT NULL CHECK (amount_cents > 0),
+    remaining_cents BIGINT NOT NULL CHECK (remaining_cents >= 0),
+    transaction_amount_cents BIGINT NOT NULL CHECK (transaction_amount_cents > 0),
+    reason TEXT NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'pending'
+        CHECK (status IN ('pending', 'cleared')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS ad_earnings_holds_pending_creator_source_idx
+    ON ad_earnings_holds (creator_id, source, created_at)
+    WHERE status = 'pending' AND remaining_cents > 0;
     WHERE balance_cents > 0;
 
 
@@ -758,6 +777,7 @@ CREATE TABLE IF NOT EXISTS profile_photo_change_reviews (
     media_id UUID NOT NULL REFERENCES user_media(id) ON DELETE CASCADE,
     status VARCHAR(16) NOT NULL DEFAULT 'pending'
         CHECK (status IN ('pending', 'approved', 'rejected', 'cancelled')),
+    make_primary BOOLEAN NOT NULL DEFAULT FALSE,
     ai_matched BOOLEAN,
     ai_score SMALLINT CHECK (ai_score IS NULL OR ai_score BETWEEN 0 AND 100),
     ai_feedback VARCHAR(600) NOT NULL DEFAULT '',
@@ -772,6 +792,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS profile_photo_change_reviews_pending_unique
 CREATE INDEX IF NOT EXISTS profile_photo_change_reviews_queue_idx
     ON profile_photo_change_reviews (created_at ASC)
     WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS profile_photo_change_reviews_media_latest_idx
+    ON profile_photo_change_reviews (media_id, created_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS user_subscriptions (
                                                   user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

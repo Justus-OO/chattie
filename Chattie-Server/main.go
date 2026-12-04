@@ -547,6 +547,8 @@ func main() {
 				r.Post("/vaults/{id}/inject", adminMediaHandler.InjectAssets)
 				r.Delete("/assets/{mediaId}", adminMediaHandler.DeleteMedia)
 				r.Get("/audit-logs", adminMediaHandler.GetAuditLogs)
+				r.Get("/profile-photo-reviews", adminMediaHandler.GetProfilePhotoReviews)
+				r.Post("/profile-photo-reviews/{reviewId}", adminMediaHandler.ReviewProfilePhoto)
 			})
 
 			r.Route("/rooms", func(r chi.Router) {

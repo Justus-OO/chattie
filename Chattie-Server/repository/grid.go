@@ -88,7 +88,16 @@ func (r *Repository) GetGridProfiles(ctx context.Context, userID string, filters
 				
 				-- Pull ordered images directly from the media vault
 				COALESCE(
-					ARRAY(SELECT url FROM user_media WHERE user_id = u.id AND NULLIF(BTRIM(url), '') IS NOT NULL ORDER BY is_primary DESC, sort_order ASC, created_at ASC LIMIT 6),
+					ARRAY(
+						SELECT media.url FROM user_media media
+						WHERE media.user_id = u.id AND NULLIF(BTRIM(media.url), '') IS NOT NULL
+						  AND COALESCE((
+							  SELECT review.status FROM profile_photo_change_reviews review
+							  WHERE review.media_id = media.id
+							  ORDER BY review.created_at DESC, review.id DESC LIMIT 1
+						  ), '') NOT IN ('pending', 'rejected')
+						ORDER BY media.is_primary DESC, media.sort_order ASC, media.created_at ASC LIMIT 6
+					),
 					ARRAY[]::TEXT[]
 				) AS images,
 				COALESCE(p.verified, FALSE) AS is_verified,

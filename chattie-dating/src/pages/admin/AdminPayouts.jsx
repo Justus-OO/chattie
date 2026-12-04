@@ -79,7 +79,7 @@ export default function AdminPayouts() {
 
   const getManualSource = creator => {
     const availableSources = Object.entries(creator.pending_by_source || {})
-      .filter(([source, amount]) => source !== 'ppv' && Number(amount) > 0);
+      .filter(([, amount]) => Number(amount) > 0);
     const selected = sources[creator.user_id];
     if (availableSources.some(([source]) => source === selected)) return selected;
     return availableSources.find(([source]) => source === 'tips')?.[0] || availableSources[0]?.[0] || '';
@@ -149,7 +149,24 @@ export default function AdminPayouts() {
                       {t('adminUiClearanceHold')}: {creator.hold_reason}
                     </p>
                 )}
-                <div className="flex flex-col justify-between gap-3 border border-[var(--border-strong)] bg-[var(--surface-alt)] p-3 sm:flex-row sm:items-center">
+                {creator.held_transactions?.length > 0 && (
+                  <div className="space-y-2 border border-[var(--warning)]/40 bg-[var(--warning-50)] p-3">
+                    <p className="text-[9px] font-black uppercase tracking-widest text-[var(--warning-strong)]">
+                      {t('adminUiTransactionHolds')}
+                    </p>
+                    {creator.held_transactions.map(hold => (
+                      <div key={hold.id} className="grid gap-1 border-t border-[var(--warning)]/20 pt-2 text-[10px] text-[var(--text-secondary)] sm:grid-cols-[1fr_auto]">
+                        <div>
+                          <p className="font-bold text-[var(--text-primary)]">{hold.reason}</p>
+                          <p>{hold.source.replaceAll('_', ' ')} · {hold.payer} · {hold.created_at} · {t('adminUiTransactionAmount')}: {formatKes(hold.transaction_amount_cents)}</p>
+                        </div>
+                        <p className="font-black text-[var(--text-primary)]">{formatKes(hold.remaining_cents)}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {Number(creator.eligible_ppv_cents || 0) > 0 && (
+                  <div className="flex flex-col justify-between gap-3 border border-[var(--border-strong)] bg-[var(--surface-alt)] p-3 sm:flex-row sm:items-center">
                     <div>
                       <p className="text-[9px] font-black uppercase tracking-widest text-[var(--text-muted)]">{t('adminUiEligibleSettledPpv')}</p>
                       <p className="mt-1 text-sm font-black text-[var(--success)]">{formatKes(creator.eligible_ppv_cents)}</p>
@@ -162,7 +179,8 @@ export default function AdminPayouts() {
                     >
                       {processingId === creator.user_id ? t('adminUiProcessing') : t('adminUiAutoClearPpv')}
                     </button>
-                </div>
+                  </div>
+                )}
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     {Object.entries(creator.pending_by_source || {}).filter(([, amount]) => Number(amount) > 0).map(([source, amount]) => (
                       <p key={source} className="border border-[var(--border-strong)] p-3 text-[9px] font-bold uppercase tracking-widest text-[var(--text-muted)]">
@@ -179,7 +197,7 @@ export default function AdminPayouts() {
                         className="mt-2 w-full border-2 border-[var(--border-strong)] bg-[var(--surface-strong)] p-3 text-xs text-[var(--text-primary)]"
                       >
                         {Object.entries(creator.pending_by_source || {})
-                          .filter(([source, amount]) => source !== 'ppv' && Number(amount) > 0)
+                            .filter(([, amount]) => Number(amount) > 0)
                           .map(([source]) => <option key={source} value={source}>{source.replaceAll('_', ' ')}</option>)}
                       </select>
                     </label>
@@ -209,7 +227,7 @@ export default function AdminPayouts() {
                   <button
                     type="button"
                     onClick={() => clearEarnings(creator)}
-                    disabled={processingId === creator.user_id || Boolean(creator.hold_reason) || Object.entries(creator.pending_by_source || {}).every(([source, amount]) => source === 'ppv' || Number(amount) <= 0)}
+                    disabled={processingId === creator.user_id || Boolean(creator.hold_reason) || Object.values(creator.pending_by_source || {}).every(amount => Number(amount) <= 0)}
                     className="self-end border-2 border-[var(--accent)] bg-[var(--accent)] px-4 py-3 text-[9px] font-black uppercase tracking-widest text-[var(--text-on-accent)] hover:brightness-110 disabled:opacity-50"
                   >
                     {processingId === creator.user_id ? t('adminUiClearing') : t('adminUiClearEarnings')}

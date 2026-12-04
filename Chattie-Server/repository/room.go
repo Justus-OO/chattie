@@ -1057,7 +1057,16 @@ func (r *RoomRepository) GetRoomParticipants(ctx context.Context, roomID string,
        SELECT DISTINCT 
           u.id, 
           COALESCE(up.display_name, u.username) AS name, 
-          COALESCE((SELECT url FROM user_media WHERE user_id = u.id ORDER BY is_primary DESC, created_at ASC LIMIT 1), '') AS avatar, 
+          COALESCE((
+              SELECT media.url FROM user_media media
+              WHERE media.user_id = u.id
+                AND COALESCE((
+                    SELECT review.status FROM profile_photo_change_reviews review
+                    WHERE review.media_id = media.id
+                    ORDER BY review.created_at DESC, review.id DESC LIMIT 1
+                ), '') NOT IN ('pending', 'rejected')
+              ORDER BY media.is_primary DESC, media.created_at ASC LIMIT 1
+          ), '') AS avatar,
           COALESCE(u.status, 'offline') AS status,
           COALESCE(rm.role, 'member') AS role,
           COALESCE(rm.is_muted, FALSE) AS is_muted,

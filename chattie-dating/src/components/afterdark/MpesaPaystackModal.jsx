@@ -214,6 +214,9 @@ export default function CheckoutModal({
         || (isLivePassPurchase || isLiveSubscriptionPurchase || isChatPurchase
           ? postItem.id.replace(/^(live-pass|live-subscription|chat)-/, '')
           : postItem.id);
+    const PaystackPop = provider === 'paystack'
+      ? await loadPaystackScript(t('afterDarkUiPaystackCheckoutCouldNotLoad'))
+      : null;
     const checkout = await afterDarkService.startPayment({
       payment_type: paymentType,
       target_id: targetID,
@@ -258,11 +261,11 @@ export default function CheckoutModal({
     setCountdown(actualProvider === 'stripe' ? 2100 : 180);
 
     if (actualProvider === 'paystack') {
-      const PaystackPop = await loadPaystackScript(t('afterDarkUiPaystackCheckoutCouldNotLoad'));
+      const PaystackConstructor = PaystackPop || await loadPaystackScript(t('afterDarkUiPaystackCheckoutCouldNotLoad'));
       if (!checkout.client_secret) {
         throw new Error(t('afterDarkUiPaystackCheckoutInitFailed'));
       }
-      const popup = new PaystackPop();
+      const popup = new PaystackConstructor();
       popup.resumeTransaction(checkout.client_secret);
     } else if (actualProvider === 'stripe') {
       if (!checkout.client_secret || !checkout.public_key) {
