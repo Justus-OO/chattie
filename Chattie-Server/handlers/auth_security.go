@@ -227,7 +227,7 @@ func (h *AuthHandler) RequestPasswordReset(w http.ResponseWriter, r *http.Reques
 	decoyID := uuid.NewString()
 
 	details, err := h.Repo.GetAuthDetailsByEmail(r.Context(), req.Email)
-	if err == nil && details.Provider == "local" && (req.Channel == "email" || (req.Channel == "sms" && details.PhoneVerified && details.PhoneNumber != "")) {
+	if err == nil && supportsPasswordLogin(details.Provider) && (req.Channel == "email" || (req.Channel == "sms" && details.PhoneVerified && details.PhoneNumber != "")) {
 		if challengeID, startErr := h.startAuthChallenge(r, details, "password_reset", req.Channel); startErr == nil {
 			decoyID = challengeID
 		} else if !errors.Is(startErr, repository.ErrAuthChallengeRateLimited) {

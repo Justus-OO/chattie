@@ -22,6 +22,7 @@ import useSessionDraft from '../../hooks/useSessionDraft';
 import { WEBSOCKET_URL } from '../../config/backend';
 import { usePremiumStatus } from '../../hooks/usePremiumStatus';
 import { playCallRingtone as playRingtone, stopCallRingtone as stopRingtone } from '../../utils/sounds';
+import { formatDistance } from '../../utils/formatDistance';
 
 const EmojiPicker = lazy(() => import('emoji-picker-react'));
 const PrivateInboxCall = lazy(() => import('../../components/chat/PrivateInboxCall'));
@@ -2499,9 +2500,9 @@ export default function PrivateInbox() {
                         <Sparkles className="mr-1 inline h-3.5 w-3.5" />{profilePreview.profile.match_pct}% {t('match')}
                       </span>
                     )}
-                    {Number.isFinite(Number(profilePreview.profile.distance_km)) && profilePreview.profile.distance_km < 9999 && (
+                    {profilePreview.profile.distance_km != null && Number.isFinite(Number(profilePreview.profile.distance_km)) && profilePreview.profile.distance_km < 9999 && (
                       <span className="rounded-full border border-zinc-700 bg-black/40 px-3 py-1 text-xs text-zinc-300">
-                        {Math.round(Number(profilePreview.profile.distance_km))} km
+                        {formatDistance(profilePreview.profile.distance_km)}
                       </span>
                     )}
                     {profilePreview.profile.intent && (

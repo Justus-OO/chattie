@@ -46,11 +46,7 @@ func (r *Repository) GetSwipeDeck(ctx context.Context, userID string, limit, off
              COALESCE(l.country_code, '') AS country_code,
              CASE 
                 WHEN cu.latitude IS NULL OR cu.longitude IS NULL OR l.latitude IS NULL OR l.longitude IS NULL THEN 9999.0
-                ELSE (6371 * acos(LEAST(1.0, GREATEST(-1.0,
-                   cos(radians(cu.latitude)) * cos(radians(l.latitude)) * 
-                   cos(radians(l.longitude) - radians(cu.longitude)) + 
-                   sin(radians(cu.latitude)) * sin(radians(l.latitude))
-                ))))
+                ELSE ` + haversineDistanceSQL("cu.latitude", "cu.longitude", "l.latitude", "l.longitude") + `
              END AS distance_km,
              
              COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[]) AS their_tags,
@@ -149,7 +145,7 @@ func (r *Repository) GetSwipeDeck(ctx context.Context, userID string, limit, off
           m.age,
           COALESCE(m.city, 'Unknown'),
           m.country_code,
-          ROUND(m.distance_km::numeric, 1) AS distance,
+          m.distance_km AS distance,
           m.their_tags,
           m.images, 
           ` + tagCompatibilityScoreSQL("m.my_tags", "m.their_tags") + ` AS match_pct,
@@ -243,11 +239,7 @@ func (r *Repository) GetSwipeDeckDiagnostics(ctx context.Context, userID string)
 				location.country_code AS target_country_code,
 				CASE
 					WHEN viewer.latitude IS NULL OR viewer.longitude IS NULL OR location.latitude IS NULL OR location.longitude IS NULL THEN 9999.0
-					ELSE 6371 * acos(LEAST(1.0, GREATEST(-1.0,
-						cos(radians(viewer.latitude)) * cos(radians(location.latitude)) *
-						cos(radians(location.longitude) - radians(viewer.longitude)) +
-						sin(radians(viewer.latitude)) * sin(radians(location.latitude))
-					)))
+					ELSE ` + haversineDistanceSQL("viewer.latitude", "viewer.longitude", "location.latitude", "location.longitude") + `
 				END AS distance_km,
 				viewer.age AS viewer_age,
 				viewer.gender AS viewer_gender,

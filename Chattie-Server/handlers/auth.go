@@ -143,8 +143,8 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Prevent social logins from using an empty/dummy password to login locally
-	if user.Provider != "local" && user.Provider != "" {
+	// Google-linked accounts can use local login once they have set a password.
+	if !supportsPasswordLogin(user.Provider) {
 		w.WriteHeader(http.StatusUnauthorized)
 		json.NewEncoder(w).Encode(map[string]string{"error": localizedMessage(r.Context(), "TplLoginProviderRequired", "Please log in using your {{.Provider}} account", map[string]interface{}{"Provider": user.Provider})})
 		return
@@ -272,7 +272,7 @@ func (h *AuthHandler) GoogleSignIn(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, localized(r.Context(), "ErrUserAlreadyExists", "An account with this email already exists. Please sign in instead."), http.StatusConflict)
 			return
 		}
-		if user.Provider != "google" {
+		if !supportsGoogleLogin(user.Provider) {
 			http.Error(w, localized(r.Context(), "ErrAccountUsesDifferentSignInMethod", "This email uses a different sign-in method. Sign in with the method used to create the account."), http.StatusConflict)
 			return
 		}
@@ -339,6 +339,16 @@ func isValidEmail(email string) bool {
 	}
 	address, err := mail.ParseAddress(email)
 	return err == nil && address.Address == email
+}
+
+func supportsGoogleLogin(provider string) bool {
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	return provider == "" || provider == "local" || provider == "google"
+}
+
+func supportsPasswordLogin(provider string) bool {
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	return provider == "" || provider == "local" || provider == "google"
 }
 
 func isValidUsername(username string) bool {

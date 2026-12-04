@@ -7,6 +7,7 @@ import {
 import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
 import { discoveryService } from '../../api/discovery.service';
+import { formatDistance } from '../../utils/formatDistance';
 import './discovery.css';
 import { useI18n } from '../../i18n';
 
@@ -53,7 +54,7 @@ export default function Likes() {
   const filteredLikes = (filter === 'new'
     ? [...likes].sort((a, b) => Number(Boolean(b.is_new)) - Number(Boolean(a.is_new)))
     : likes
-  ).filter(user => filter !== 'nearby' || user.distance <= 2.0);
+  ).filter(user => filter !== 'nearby' || (user.distance != null && user.distance <= 2.0));
 
   // ============================================================================
   // HANDLERS
@@ -278,7 +279,7 @@ export default function Likes() {
                       {user.display_name}, {user.age}
                     </h3>
                     <p className="text-[9px] text-zinc-500 uppercase tracking-widest flex items-center gap-1.5 font-bold truncate">
-                      <MapPin className="w-3 h-3 text-zinc-400 shrink-0" /> {user.city} ({user.distance} KM)
+                      <MapPin className="w-3 h-3 text-zinc-400 shrink-0" /> {user.city}{user.distance != null && ` (${formatDistance(user.distance)})`}
                     </p>
                   </div>
                 ) : (
@@ -411,7 +412,7 @@ export default function Likes() {
                 </div>
                 
                 <p className="text-zinc-400 flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest">
-                  <MapPin className="w-3.5 h-3.5 text-zinc-500" /> {selectedProfile.city} ({selectedProfile.distance} KM AWAY)
+                  <MapPin className="w-3.5 h-3.5 text-zinc-500" /> {selectedProfile.city}{selectedProfile.distance != null && ` (${formatDistance(selectedProfile.distance)} away)`}
                 </p>
               </div>
 

@@ -92,7 +92,10 @@ export const discoveryService = {
   getSecretAdmirers: async () => {
     try {
       const response = await apiClient.get('/extras/admirers');
-      return response.data; // Returns { is_premium: boolean, admirers: [...] }
+      return {
+        ...response.data,
+        admirers: normalizeProfiles(response.data?.admirers),
+      };
     } catch (error) {
       throw new Error(error.response?.data?.error || 'Failed to load secret admirers');
     }

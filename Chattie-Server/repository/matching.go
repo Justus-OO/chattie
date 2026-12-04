@@ -172,21 +172,13 @@ SELECT EXISTS (
 			  CASE
 				  WHEN viewer_location.latitude IS NULL OR viewer_location.longitude IS NULL
 				    OR target_location.latitude IS NULL OR target_location.longitude IS NULL THEN 9999.0
-				  ELSE 6371 * acos(LEAST(1.0, GREATEST(-1.0,
-					  cos(radians(viewer_location.latitude)) * cos(radians(target_location.latitude))
-					  * cos(radians(target_location.longitude) - radians(viewer_location.longitude))
-					  + sin(radians(viewer_location.latitude)) * sin(radians(target_location.latitude))
-				  )))
+				  ELSE ` + haversineDistanceSQL("viewer_location.latitude", "viewer_location.longitude", "target_location.latitude", "target_location.longitude") + `
 			  END <= COALESCE(viewer_preferences.max_distance_km, 50)
 			  AND
 			  CASE
 				  WHEN viewer_location.latitude IS NULL OR viewer_location.longitude IS NULL
 				    OR target_location.latitude IS NULL OR target_location.longitude IS NULL THEN 9999.0
-				  ELSE 6371 * acos(LEAST(1.0, GREATEST(-1.0,
-					  cos(radians(viewer_location.latitude)) * cos(radians(target_location.latitude))
-					  * cos(radians(target_location.longitude) - radians(viewer_location.longitude))
-					  + sin(radians(viewer_location.latitude)) * sin(radians(target_location.latitude))
-				  )))
+				  ELSE ` + haversineDistanceSQL("viewer_location.latitude", "viewer_location.longitude", "target_location.latitude", "target_location.longitude") + `
 			  END <= COALESCE(target_preferences.max_distance_km, 50)
 		  )
 	  )

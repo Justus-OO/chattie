@@ -78,14 +78,10 @@ func (r *Repository) GetGridProfiles(ctx context.Context, userID string, filters
 				EXTRACT(YEAR FROM age(p.date_of_birth))::INT AS age,
 				COALESCE(l.city, 'Unknown') AS city,
 				
-				-- Safe Haversine Distance Calculation (prevents NaN crashes)
+				-- Clamp the Haversine term to avoid floating-point domain errors.
 				CASE 
 					WHEN cu.latitude IS NULL OR cu.longitude IS NULL OR l.latitude IS NULL OR l.longitude IS NULL THEN 9999.0
-					ELSE (6371 * acos(LEAST(1.0, GREATEST(-1.0,
-						cos(radians(cu.latitude)) * cos(radians(l.latitude)) * 
-						cos(radians(l.longitude) - radians(cu.longitude)) + 
-						sin(radians(cu.latitude)) * sin(radians(l.latitude))
-					))))
+					ELSE ` + haversineDistanceSQL("cu.latitude", "cu.longitude", "l.latitude", "l.longitude") + `
 				END AS distance_km,
 				
 				COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[]) AS their_tags,
@@ -183,7 +179,7 @@ func (r *Repository) GetGridProfiles(ctx context.Context, userID string, filters
 		)
 		-- Execute final filtering and calculate dynamic Match %
 		SELECT 
-			id, display_name, bio, age, city, ROUND(distance_km::numeric, 1) AS distance, their_tags, images,
+			id, display_name, bio, age, city, distance_km AS distance, their_tags, images,
 			
 			` + tagCompatibilityScoreSQL("my_tags", "their_tags") + ` AS match_pct,
 			is_verified, is_premium

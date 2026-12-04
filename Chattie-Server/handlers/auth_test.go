@@ -53,3 +53,27 @@ func TestSocialUsernameIsValidAndUnique(t *testing.T) {
 		t.Fatalf("expected generated usernames to be unique, got %q twice", first)
 	}
 }
+
+func TestGoogleAndPasswordLoginProviderSupport(t *testing.T) {
+	tests := []struct {
+		provider      string
+		googleAllowed bool
+		passwordOK    bool
+	}{
+		{provider: "local", googleAllowed: true, passwordOK: true},
+		{provider: "google", googleAllowed: true, passwordOK: true},
+		{provider: "", googleAllowed: true, passwordOK: true},
+		{provider: "apple", googleAllowed: false, passwordOK: false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.provider, func(t *testing.T) {
+			if got := supportsGoogleLogin(test.provider); got != test.googleAllowed {
+				t.Errorf("supportsGoogleLogin(%q) = %v, want %v", test.provider, got, test.googleAllowed)
+			}
+			if got := supportsPasswordLogin(test.provider); got != test.passwordOK {
+				t.Errorf("supportsPasswordLogin(%q) = %v, want %v", test.provider, got, test.passwordOK)
+			}
+		})
+	}
+}

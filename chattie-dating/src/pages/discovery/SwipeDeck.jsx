@@ -13,6 +13,7 @@ import { settingsService } from '../../api/settings.service';
 import { usePremiumStatus } from '../../hooks/usePremiumStatus';
 import { useSyncDiscoveryLocation } from '../../hooks/useSyncDiscoveryLocation';
 import VerificationBadge from '../../components/VerificationBadge';
+import { formatDistance } from '../../utils/formatDistance';
 import './discovery.css';
 import { useI18n } from '../../i18n';
 
@@ -898,7 +899,7 @@ export default function SwipeDeck() {
                         </span>
                       )}
                       <MapPin className="h-3.5 w-3.5" />
-                      {activeUser.city}{activeUser.distance != null && ` · ${activeUser.distance} km`}
+                      {activeUser.city}{activeUser.distance != null && ` · ${formatDistance(activeUser.distance)}`}
                     </span>
                     {activeUser.status === 'online' && (
                       <span className="flex items-center gap-1.5">

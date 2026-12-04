@@ -207,9 +207,7 @@ func (r *Repository) GetFullProfile(ctx context.Context, currentUserID, targetUs
           -- SAFE DISTANCE
           CASE 
              WHEN cu.latitude IS NULL OR cu.longitude IS NULL OR l.latitude IS NULL OR l.longitude IS NULL THEN 9999.0
-             ELSE (6371 * acos(LEAST(1.0, GREATEST(-1.0,
-                 cos(radians(cu.latitude)) * cos(radians(l.latitude)) * cos(radians(l.longitude) - radians(cu.longitude)) + sin(radians(cu.latitude)) * sin(radians(l.latitude))
-             ))))
+             ELSE ` + haversineDistanceSQL("cu.latitude", "cu.longitude", "l.latitude", "l.longitude") + `
           END AS distance_km,
           
           COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[]) AS their_tags,
@@ -369,9 +367,7 @@ func (r *Repository) GetSecretAdmirers(ctx context.Context, userID string) ([]mo
           COALESCE(l.city, 'Unknown'),
           CASE
              WHEN cu.latitude IS NULL OR cu.longitude IS NULL OR l.latitude IS NULL OR l.longitude IS NULL THEN 9999.0
-             ELSE (6371 * acos(LEAST(1.0, GREATEST(-1.0,
-                 cos(radians(cu.latitude)) * cos(radians(l.latitude)) * cos(radians(l.longitude) - radians(cu.longitude)) + sin(radians(cu.latitude)) * sin(radians(l.latitude))
-             ))))
+             ELSE ` + haversineDistanceSQL("cu.latitude", "cu.longitude", "l.latitude", "l.longitude") + `
           END AS distance_km,
           ` + tagCompatibilityScoreSQL("cu.my_tags", "COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[])") + ` AS match_pct,
           COALESCE(ARRAY(SELECT tag FROM user_tags WHERE user_id = u.id), ARRAY[]::VARCHAR[]) AS tags,
