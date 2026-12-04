@@ -61,6 +61,8 @@ export default function Onboarding() {
   const { t, formatNumber } = useI18n();
   
   const appToken = useAppStore((state) => state.token);
+  const currentUser = useAppStore((state) => state.user);
+  const updateUser = useAppStore((state) => state.updateUser);
 
   const resendVerificationCode = async () => {
     if (isRequestingOtp) return;
@@ -77,7 +79,7 @@ export default function Onboarding() {
   };
   
   // --- CORE STATE ---
-  const [step, setStep] = useState(1);
+  const [step, setStep] = useState(currentUser?.email_verified ? 2 : 1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
   const [isRequestingOtp, setIsRequestingOtp] = useState(false);
@@ -295,6 +297,7 @@ export default function Onboarding() {
       setIsSubmitting(true);
       try {
         await profileService.verifyOTP(profileData.otp, appToken);
+        updateUser({ email_verified: true });
         toast.success(t('identityVerified'));
         setStep(2);
       } catch (error) {

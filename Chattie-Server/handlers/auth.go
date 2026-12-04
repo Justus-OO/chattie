@@ -2,17 +2,20 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"log"
 	"net"
 	"net/http"
+	"net/mail"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/MicahParks/keyfunc/v2"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"chattie-backend/middlewares"
 	"chattie-backend/models"
@@ -46,22 +49,27 @@ func NewAuthHandler(repo *repository.Repository, events *services.EventHandler) 
 // Register creates a new user securely
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	var user models.User
+	var req struct {
+		Username string `json:"username"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
+	}
 
 	defer r.Body.Close()
-	if err := json.NewDecoder(r.Body).Decode(&user); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrInvalidPayload", "Invalid request payload")})
 		return
 	}
 
-	user.Email = strings.TrimSpace(strings.ToLower(user.Email))
-	if user.Email == "" || len(user.Password) < 6 {
+	req.Username = strings.TrimSpace(req.Username)
+	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
+	if !isValidUsername(req.Username) || !isValidEmail(req.Email) || len(req.Password) < 8 {
 		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrWeakPassword", "Valid email and password (min 6 characters) are required")})
+		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrWeakPassword", "A valid username, email, and password (min 8 characters) are required")})
 		return
 	}
-	disposable, err := h.isDisposableEmail(r.Context(), user.Email)
+	disposable, err := h.isDisposableEmail(r.Context(), req.Email)
 	if err != nil {
 		log.Printf("[AUTH] Could not check disposable-email rule: %v", err)
 		http.Error(w, localized(r.Context(), "ErrRegistrationIsTemporarilyUnavailable", "Registration is temporarily unavailable"), http.StatusServiceUnavailable)
@@ -72,23 +80,29 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(user.Password), 10)
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), 10)
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
 		json.NewEncoder(w).Encode(map[string]string{"error": localized(r.Context(), "ErrInternalServer", "Internal server error")})
 		return
 	}
-	user.Password = string(hashedPassword)
-	user.Provider = "local" // Tag as a local account
-
-	if user.Role == "" {
-		user.Role = "client"
+	user := models.User{
+		Username: req.Username,
+		Email:    req.Email,
+		Password: string(hashedPassword),
+		Role:     "client",
+		Status:   "onboarding",
+		Provider: "local",
 	}
 
-	if err := h.Repo.CreateUser(&user); err != nil {
-		fmt.Println("DATABASE ERROR:", err.Error())
-		w.WriteHeader(http.StatusConflict)
-		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	if err := h.Repo.CreateAuthUser(r.Context(), &user, false); err != nil {
+		var postgresError *pgconn.PgError
+		if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+			http.Error(w, localized(r.Context(), "ErrUserAlreadyExists", "An account with that email or username already exists"), http.StatusConflict)
+			return
+		}
+		log.Printf("[AUTH] Failed to create local account: %v", err)
+		http.Error(w, localized(r.Context(), "ErrInternalServer", "Internal server error"), http.StatusInternalServerError)
 		return
 	}
 
@@ -98,8 +112,11 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) {
 		EmailTemplate: "welcome_email",
 	})
 
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(map[string]string{"message": localized(r.Context(), "MsgUserRegistered", "User registered successfully")})
+	if err := h.Repo.ProvisionAfterDarkViewer(r.Context(), user.ID); err != nil {
+		log.Printf("[AUTH] Failed to provision After Dark viewer profile for %s: %v", user.ID, err)
+	}
+
+	h.sendLoginOrChallenge(w, r, &user)
 }
 
 // Login verifies credentials and issues a secure JWT
@@ -199,6 +216,7 @@ func (h *AuthHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
 
 type OAuthRequest struct {
 	IDToken string `json:"id_token"`
+	Intent  string `json:"intent"`
 }
 
 // GoogleSignIn verifies a Google ID token and authenticates the user
@@ -210,7 +228,22 @@ func (h *AuthHandler) GoogleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	clientID := os.Getenv("GOOGLE_CLIENT_ID")
+	req.Intent = strings.TrimSpace(strings.ToLower(req.Intent))
+	if req.Intent != "login" && req.Intent != "register" {
+		http.Error(w, localized(r.Context(), "ErrInvalidPayloadShort", "Intent must be login or register"), http.StatusBadRequest)
+		return
+	}
+	if strings.TrimSpace(req.IDToken) == "" {
+		http.Error(w, localized(r.Context(), "ErrInvalidGoogleToken", "Invalid Google token"), http.StatusUnauthorized)
+		return
+	}
+
+	clientID := strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID"))
+	if clientID == "" {
+		log.Printf("[AUTH] Google sign-in is unavailable: GOOGLE_CLIENT_ID is not configured")
+		http.Error(w, localized(r.Context(), "ErrRegistrationIsTemporarilyUnavailable", "Google sign-in is temporarily unavailable"), http.StatusServiceUnavailable)
+		return
+	}
 
 	payload, err := idtoken.Validate(r.Context(), req.IDToken, clientID)
 	if err != nil {
@@ -218,10 +251,129 @@ func (h *AuthHandler) GoogleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	email := fmt.Sprintf("%v", payload.Claims["email"])
-	name := fmt.Sprintf("%v", payload.Claims["name"])
+	email, ok := payload.Claims["email"].(string)
+	email = strings.TrimSpace(strings.ToLower(email))
+	emailVerified, verifiedClaimPresent := payload.Claims["email_verified"].(bool)
+	if !ok || !isValidEmail(email) || !verifiedClaimPresent || !emailVerified {
+		http.Error(w, localized(r.Context(), "ErrInvalidGoogleToken", "Google must confirm a valid email address"), http.StatusUnauthorized)
+		return
+	}
+	name, _ := payload.Claims["name"].(string)
+	if strings.TrimSpace(name) == "" {
+		name = strings.Split(email, "@")[0]
+	}
 
-	h.processSocialLogin(w, r, email, name, "google")
+	user, lookupErr := h.Repo.GetUserByEmailContext(r.Context(), email)
+	if lookupErr == nil {
+		if req.Intent == "register" {
+			http.Error(w, localized(r.Context(), "ErrUserAlreadyExists", "An account with this email already exists. Please sign in instead."), http.StatusConflict)
+			return
+		}
+		if user.Provider != "google" {
+			http.Error(w, localized(r.Context(), "ErrAccountUsesDifferentSignInMethod", "This email uses a different sign-in method. Sign in with the method used to create the account."), http.StatusConflict)
+			return
+		}
+		if !user.EmailVerified {
+			if err := h.Repo.MarkEmailVerified(r.Context(), user.ID); err != nil {
+				log.Printf("[AUTH] Failed to mark Google email verified for user %s: %v", user.ID, err)
+				http.Error(w, localized(r.Context(), "MsgCouldNotCompleteSignIn", "Could not complete sign-in"), http.StatusInternalServerError)
+				return
+			}
+			user.EmailVerified = true
+		}
+	} else if !errors.Is(lookupErr, sql.ErrNoRows) {
+		log.Printf("[AUTH] Google account lookup failed: %v", lookupErr)
+		http.Error(w, localized(r.Context(), "MsgCouldNotCompleteSignIn", "Could not complete sign-in"), http.StatusInternalServerError)
+		return
+	} else if req.Intent == "login" {
+		http.Error(w, localized(r.Context(), "ErrGoogleAccountNotFound", "No account is registered for this Google profile. Create an account first."), http.StatusNotFound)
+		return
+	} else {
+		disposable, ruleErr := h.isDisposableEmail(r.Context(), email)
+		if ruleErr != nil {
+			log.Printf("[AUTH] Could not check disposable-email rule: %v", ruleErr)
+			http.Error(w, localized(r.Context(), "ErrRegistrationIsTemporarilyUnavailable2", "Registration is temporarily unavailable"), http.StatusServiceUnavailable)
+			return
+		}
+		if disposable {
+			http.Error(w, localized(r.Context(), "ErrDisposableEmailProvidersAreNotSupported2", "Disposable email providers are not supported"), http.StatusUnprocessableEntity)
+			return
+		}
+		user = &models.User{
+			Email:    email,
+			Username: socialUsername(name),
+			Password: "oauth_managed_account",
+			Role:     "client",
+			Provider: "google",
+		}
+		if err := h.Repo.CreateAuthUser(r.Context(), user, true); err != nil {
+			var postgresError *pgconn.PgError
+			if errors.As(err, &postgresError) && postgresError.Code == "23505" {
+				http.Error(w, localized(r.Context(), "ErrUserAlreadyExists", "An account with this email already exists. Please sign in instead."), http.StatusConflict)
+				return
+			}
+			log.Printf("[AUTH] Failed to create Google account: %v", err)
+			http.Error(w, localized(r.Context(), "ErrFailedCreateAccount", "Failed to create account"), http.StatusInternalServerError)
+			return
+		}
+		detachedCtx := context.WithoutCancel(r.Context())
+		go h.Events.ProcessEvent(detachedCtx, services.AppEvent{
+			RecipientID:   user.ID,
+			EmailTemplate: "welcome_email",
+		})
+	}
+
+	if err := h.Repo.ProvisionAfterDarkViewer(r.Context(), user.ID); err != nil {
+		log.Printf("[AUTH] Failed to provision After Dark viewer profile for %s: %v", user.ID, err)
+	}
+
+	h.sendLoginOrChallenge(w, r, user)
+}
+
+func isValidEmail(email string) bool {
+	if len(email) > 254 {
+		return false
+	}
+	address, err := mail.ParseAddress(email)
+	return err == nil && address.Address == email
+}
+
+func isValidUsername(username string) bool {
+	if len(username) < 3 || len(username) > 20 {
+		return false
+	}
+	for _, character := range username {
+		if !(character >= 'a' && character <= 'z') &&
+			!(character >= 'A' && character <= 'Z') &&
+			!(character >= '0' && character <= '9') &&
+			character != '_' {
+			return false
+		}
+	}
+	return true
+}
+
+func socialUsername(name string) string {
+	var base strings.Builder
+	for _, character := range strings.ToLower(strings.TrimSpace(name)) {
+		switch {
+		case character >= 'a' && character <= 'z', character >= '0' && character <= '9':
+			base.WriteRune(character)
+		case character == ' ' || character == '-' || character == '_':
+			if base.Len() > 0 && base.Len() < 7 && !strings.HasSuffix(base.String(), "_") {
+				base.WriteByte('_')
+			}
+		}
+		if base.Len() >= 7 {
+			break
+		}
+	}
+	namePart := strings.Trim(base.String(), "_")
+	if namePart == "" {
+		namePart = "user"
+	}
+	suffix := strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	return namePart + "_" + suffix
 }
 
 var appleJWKS *keyfunc.JWKS
@@ -296,9 +448,9 @@ func (h *AuthHandler) processSocialLogin(w http.ResponseWriter, r *http.Request,
 	w.Header().Set("Content-Type", "application/json")
 	email = strings.ToLower(strings.TrimSpace(email))
 
-	user, err := h.Repo.GetUserByEmail(email)
+	user, err := h.Repo.GetUserByEmailContext(r.Context(), email)
 
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		// User doesn't exist, create a new one
 		disposable, ruleErr := h.isDisposableEmail(r.Context(), email)
 		if ruleErr != nil {
@@ -314,7 +466,7 @@ func (h *AuthHandler) processSocialLogin(w http.ResponseWriter, r *http.Request,
 			Email:    email,
 			Username: name,
 			Role:     "client",
-			Status:   "active",
+			Status:   "onboarding",
 			Password: "oauth_managed_account", // Cannot be logged into via standard login
 			Provider: provider,
 		}
@@ -330,6 +482,10 @@ func (h *AuthHandler) processSocialLogin(w http.ResponseWriter, r *http.Request,
 			RecipientID:   user.ID,
 			EmailTemplate: "welcome_email",
 		})
+	} else if err != nil {
+		log.Printf("[AUTH] %s account lookup failed: %v", provider, err)
+		http.Error(w, localized(r.Context(), "MsgCouldNotCompleteSignIn", "Could not complete sign-in"), http.StatusInternalServerError)
+		return
 	}
 
 	if err := h.Repo.ProvisionAfterDarkViewer(r.Context(), user.ID); err != nil {
@@ -399,12 +555,13 @@ func (h *AuthHandler) sendAuthResponse(w http.ResponseWriter, r *http.Request, u
 
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"token": tokenString,
-		"user": map[string]string{
-			"id":       user.ID,
-			"username": user.Username,
-			"role":     user.Role,
-			"status":   user.Status,
-			"provider": user.Provider,
+		"user": map[string]interface{}{
+			"id":             user.ID,
+			"username":       user.Username,
+			"role":           user.Role,
+			"status":         user.Status,
+			"provider":       user.Provider,
+			"email_verified": user.EmailVerified,
 		},
 	})
 }

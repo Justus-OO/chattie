@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -287,14 +288,26 @@ func (h *ADFinanceHandler) MpesaB2CResult(w http.ResponseWriter, r *http.Request
 	if *payload.Result.ResultCode != 0 {
 		reason = payload.Result.ResultDesc
 	}
+	status := "paid"
+	if *payload.Result.ResultCode != 0 {
+		status = "failed"
+	}
 	completion, err := h.Repo.CompleteWithdrawal(
 		r.Context(), "mpesa", payload.Result.OriginatorConversationID,
 		payload.Result.ConversationID, *payload.Result.ResultCode == 0, reason,
 	)
 	if err != nil {
-		log.Printf("[AFTER DARK PAYOUT] Could not process M-Pesa B2C result: %v", err)
+		log.Printf(
+			"[AFTER DARK PAYOUT] Could not process M-Pesa B2C result reference=%s conversation_id=%s result_code=%d: %v",
+			payload.Result.OriginatorConversationID, payload.Result.ConversationID, *payload.Result.ResultCode, err,
+		)
 		http.Error(w, localized(r.Context(), "ErrCouldNotProcessPayoutResult", "Could not process payout result"), http.StatusInternalServerError)
 		return
+	}
+	if completion != nil {
+		log.Printf("[AFTER DARK PAYOUT] M-Pesa result confirmed withdrawal=%s status=%s result_code=%d", completion.ID, status, *payload.Result.ResultCode)
+	} else {
+		log.Printf("[AFTER DARK PAYOUT] Duplicate M-Pesa result acknowledged reference=%s status=%s", payload.Result.OriginatorConversationID, status)
 	}
 	notifyWithdrawalCompletion(r.Context(), h.Events, completion, "mpesa")
 	w.Header().Set("Content-Type", "application/json")
@@ -308,6 +321,8 @@ func notifyWithdrawalCompletion(ctx context.Context, events *services.EventHandl
 	message := "Your payout has been confirmed as delivered."
 	if completion.Status == "failed" {
 		message = "The payout provider could not complete the transfer. The reserved funds have been returned to your wallet."
+	} else if completion.Status == "submission_unknown" {
+		message = "M-Pesa has not confirmed the final payout result. Your funds remain reserved and the transfer will not be resubmitted."
 	}
 	detachedCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	go func() {
@@ -327,6 +342,56 @@ func notifyWithdrawalCompletion(ctx context.Context, events *services.EventHandl
 }
 
 func (h *ADFinanceHandler) MpesaB2CTimeout(w http.ResponseWriter, r *http.Request) {
+	var payload struct {
+		Result struct {
+			ConversationID           string `json:"ConversationID"`
+			OriginatorConversationID string `json:"OriginatorConversationID"`
+			ResultCode               *int   `json:"ResultCode"`
+		} `json:"Result"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
+		log.Printf("[AFTER DARK PAYOUT] Could not decode M-Pesa timeout callback: %v", err)
+		writeMpesaCallbackAccepted(w)
+		return
+	}
+	resultCode := "missing"
+	if payload.Result.ResultCode != nil {
+		resultCode = strconv.Itoa(*payload.Result.ResultCode)
+	}
+	if payload.Result.OriginatorConversationID == "" && payload.Result.ConversationID == "" {
+		log.Printf("[AFTER DARK PAYOUT] M-Pesa timeout callback has no transfer references result_code=%s", resultCode)
+		writeMpesaCallbackAccepted(w)
+		return
+	}
+
+	const reason = "M-Pesa sent a timeout callback without a final payout result. Funds remain reserved; the payout will not be resubmitted automatically."
+	completion, err := h.Repo.MarkWithdrawalProviderTimeout(
+		r.Context(),
+		payload.Result.OriginatorConversationID,
+		payload.Result.ConversationID,
+		reason,
+	)
+	if errors.Is(err, repository.ErrWithdrawalNotFound) {
+		log.Printf(
+			"[AFTER DARK PAYOUT] M-Pesa timeout callback did not match a withdrawal reference=%s conversation_id=%s result_code=%s",
+			payload.Result.OriginatorConversationID, payload.Result.ConversationID, resultCode,
+		)
+		writeMpesaCallbackAccepted(w)
+		return
+	}
+	if err != nil {
+		log.Printf("[AFTER DARK PAYOUT] Could not record M-Pesa timeout callback: %v", err)
+		http.Error(w, localized(r.Context(), "ErrCouldNotProcessPayoutResult", "Could not process payout result"), http.StatusInternalServerError)
+		return
+	}
+	if completion != nil {
+		log.Printf("[AFTER DARK PAYOUT] M-Pesa timeout recorded withdrawal=%s result_code=%s status=%s", completion.ID, resultCode, completion.Status)
+		notifyWithdrawalCompletion(r.Context(), h.Events, completion, "mpesa")
+	}
+	writeMpesaCallbackAccepted(w)
+}
+
+func writeMpesaCallbackAccepted(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"ResultCode": "0", "ResultDesc": "Accepted"})
 }

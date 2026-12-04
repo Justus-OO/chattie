@@ -36,6 +36,16 @@ func (r *Repository) CreateUser(user *models.User) error {
 	return err
 }
 
+func (r *Repository) CreateAuthUser(ctx context.Context, user *models.User, emailVerified bool) error {
+	return r.DB.QueryRowContext(ctx, `
+		INSERT INTO users (username, email, password_hash, role, provider, status, email_verified_at)
+		VALUES ($1, $2, $3, 'client', $4, 'onboarding',
+			CASE WHEN $5 THEN CURRENT_TIMESTAMP ELSE NULL END)
+		RETURNING id, created_at, token_version, status, email_verified_at IS NOT NULL
+	`, user.Username, user.Email, user.Password, user.Provider, emailVerified).
+		Scan(&user.ID, &user.CreatedAt, &user.TokenVersion, &user.Status, &user.EmailVerified)
+}
+
 func (r *Repository) RecordSuccessfulLogin(ctx context.Context, userID string) error {
 	result, err := r.DB.ExecContext(ctx, `
 		UPDATE users
@@ -57,24 +67,48 @@ func (r *Repository) RecordSuccessfulLogin(ctx context.Context, userID string) e
 
 // GetUserByEmail fetches a user for login authentication
 func (r *Repository) GetUserByEmail(email string) (*models.User, error) {
+	user, err := r.GetUserByEmailContext(context.Background(), email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, errors.New("invalid credentials")
+	}
+	return user, err
+}
+
+func (r *Repository) GetUserByEmailContext(ctx context.Context, email string) (*models.User, error) {
 	query := `
-       SELECT id, username, email, password_hash, role, status, created_at, provider, token_version
+       SELECT id, username, email, password_hash, role, status, created_at, provider, token_version,
+	          email_verified_at IS NOT NULL
        FROM users 
        WHERE email = $1`
 
 	user := &models.User{}
-	err := r.DB.QueryRow(query, email).
-		Scan(&user.ID, &user.Username, &user.Email, &user.Password, &user.Role, &user.Status, &user.CreatedAt, &user.Provider, &user.TokenVersion)
-
+	err := r.DB.QueryRowContext(ctx, query, email).
+		Scan(&user.ID, &user.Username, &user.Email, &user.Password, &user.Role, &user.Status, &user.CreatedAt, &user.Provider, &user.TokenVersion, &user.EmailVerified)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			// Return a generic error to prevent user enumeration attacks
-			return nil, errors.New("invalid credentials")
-		}
 		return nil, err
 	}
 
 	return user, nil
+}
+
+func (r *Repository) MarkEmailVerified(ctx context.Context, userID string) error {
+	result, err := r.DB.ExecContext(ctx, `
+		UPDATE users
+		SET email_verified_at = COALESCE(email_verified_at, CURRENT_TIMESTAMP),
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1
+	`, userID)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (r *Repository) GetPasswordHash(ctx context.Context, userID string) (string, error) {

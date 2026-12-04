@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Flame, Lock, Mail, User, Loader2, Eye, EyeOff, Code, Globe, ShieldCheck } from 'lucide-react';
+import { Flame, Lock, Mail, User, Loader2, Eye, EyeOff, Code, ShieldCheck } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
 import { useAppStore } from '../../store/useAppStore';
 import { useForm } from 'react-hook-form';
@@ -8,7 +8,7 @@ import * as z from 'zod';
 import { toast } from 'sonner';
 
 // Social Login Imports
-import { useGoogleLogin } from '@react-oauth/google';
+import { GoogleLogin } from '@react-oauth/google';
 import AppleSignin from 'react-apple-signin-auth';
 
 // API Services
@@ -49,6 +49,7 @@ export default function Register() {
     resolver: zodResolver(createRegisterSchema(t)),
     defaultValues: { acceptTerms: false }
   });
+  const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
 
   const watchPassword = watch("password", "");
 
@@ -87,12 +88,14 @@ export default function Register() {
     }
     
     toast.success(t('accountCreated'));
-    try {
-      await profileService.requestEmailOTP(cleanToken);
-      toast.success(t('coreUiVerificationEmailSent'));
-    } catch (error) {
-      console.error('Registration succeeded but email verification code could not be sent:', error);
-      toast.error(error.message || t('coreUiAccountCreatedCodeFailed'));
+    if (!user?.email_verified) {
+      try {
+        await profileService.requestEmailOTP(cleanToken);
+        toast.success(t('coreUiVerificationEmailSent'));
+      } catch (error) {
+        console.error('Registration succeeded but email verification code could not be sent:', error);
+        toast.error(error.message || t('coreUiAccountCreatedCodeFailed'));
+      }
     }
     navigate('/onboarding');
   };
@@ -105,9 +108,7 @@ export default function Register() {
   const onSubmit = async (data) => {
     setIsLoading(true);
     try {
-      await authService.register(data.username, data.email, data.password);
-      // Auto-login to fetch JWT token after successful registration
-      const response = await authService.login(data.email, data.password);
+      const response = await authService.register(data.username, data.email, data.password);
       await processAuthSuccess(response);
     } catch (error) {
       toast.error(error.message || t('createAccountFailed'));
@@ -117,19 +118,17 @@ export default function Register() {
   };
 
   // 2. Google OAuth
-  const handleGoogleRegister = useGoogleLogin({
-    onSuccess: async (tokenResponse) => {
-      setSocialLoading('Google');
-      try {
-        const response = await authService.googleLogin(tokenResponse.access_token);
-        await processAuthSuccess(response);
-      } catch (error) {
-        toast.error(error.message || t('googleRegistrationFailed'));
-        setSocialLoading(null);
-      }
-    },
-    onError: () => toast.error(t('googleRegistrationCancelled')),
-  });
+  const handleGoogleRegister = async (credentialResponse) => {
+    setSocialLoading('Google');
+    try {
+      if (!credentialResponse.credential) throw new Error(t('googleRegistrationFailed'));
+      const response = await authService.googleAuth(credentialResponse.credential, 'register');
+      await processAuthSuccess(response);
+    } catch (error) {
+      toast.error(error.message || t('googleRegistrationFailed'));
+      setSocialLoading(null);
+    }
+  };
 
   // Brutalist password strength bar colors
   const getScoreColor = (index) => {
@@ -194,15 +193,23 @@ export default function Register() {
 
             {/* Social Logins */}
             <div className="grid grid-cols-2 gap-4 mb-6">
-              <button 
-                type="button"
-                onClick={() => handleGoogleRegister()}
-                disabled={isLoading || socialLoading !== null}
-                className="py-3 px-4 bg-black border-2 border-zinc-800 hover:border-zinc-500 hover:bg-zinc-950 text-zinc-300 hover:text-white text-[10px] font-bold uppercase tracking-widest transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-              >
-                {socialLoading === 'Google' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
-                Google
-              </button>
+              <div className={socialLoading ? 'pointer-events-none opacity-50' : ''}>
+                {googleClientId ? (
+                  <GoogleLogin
+                    onSuccess={handleGoogleRegister}
+                    onError={() => toast.error(t('googleRegistrationCancelled'))}
+                    theme="filled_black"
+                    shape="rectangular"
+                    size="large"
+                    text="continue_with"
+                    width="190"
+                  />
+                ) : (
+                  <button type="button" disabled title="Set VITE_GOOGLE_CLIENT_ID to enable Google registration" className="w-full py-3 px-4 bg-black border-2 border-zinc-800 text-zinc-500 text-[10px] font-bold uppercase tracking-widest">
+                    Google unavailable
+                  </button>
+                )}
+              </div>
               
               <AppleSignin
                 authOptions={{

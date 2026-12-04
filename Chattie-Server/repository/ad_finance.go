@@ -400,12 +400,13 @@ func (r *ADFinanceRepository) ClaimRequestedWithdrawals(ctx context.Context, lim
 	return submissions, nil
 }
 
-func (r *ADFinanceRepository) MarkWithdrawalSubmissionUnknown(ctx context.Context, withdrawalID string) error {
+func (r *ADFinanceRepository) MarkWithdrawalSubmissionUnknown(ctx context.Context, withdrawalID, reason string) error {
 	result, err := r.DB.ExecContext(ctx, `
 		UPDATE ad_withdrawals
-		SET status = 'submission_unknown', updated_at = CURRENT_TIMESTAMP
+		SET status = 'submission_unknown', failure_reason = NULLIF($2, ''),
+			updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1 AND status = 'submitting'
-	`, withdrawalID)
+	`, withdrawalID, strings.TrimSpace(reason))
 	if err != nil {
 		return err
 	}
@@ -441,7 +442,9 @@ func (r *ADFinanceRepository) MarkStaleSubmissionsUnknown(ctx context.Context, l
 			FOR UPDATE SKIP LOCKED
 		)
 		UPDATE ad_withdrawals w
-		SET status = 'submission_unknown', updated_at = CURRENT_TIMESTAMP
+		SET status = 'submission_unknown',
+			failure_reason = 'The worker did not record the provider response. The payout outcome is unknown; funds remain reserved and it will not be resubmitted automatically.',
+			updated_at = CURRENT_TIMESTAMP
 		FROM stale
 		WHERE w.id = stale.id AND w.status = 'submitting'
 	`, limit)
@@ -639,7 +642,7 @@ func (r *ADFinanceRepository) SetWithdrawalProvider(ctx context.Context, withdra
 		return errors.New("provider acceptance requires a reference")
 	}
 	result, err := r.DB.ExecContext(ctx, `
-		UPDATE ad_withdrawals SET status = 'processing',
+		UPDATE ad_withdrawals SET status = 'processing', failure_reason = NULL,
 			provider_reference = $3, provider_conversation_id = $4, updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1 AND status IN ('submitting', 'submission_unknown') AND provider = $2
 	`, withdrawalID, provider, providerReference, conversationID)
@@ -668,6 +671,51 @@ func (r *ADFinanceRepository) SetWithdrawalProvider(ctx context.Context, withdra
 		}
 	}
 	return nil
+}
+
+func (r *ADFinanceRepository) MarkWithdrawalProviderTimeout(
+	ctx context.Context,
+	providerReference string,
+	conversationID string,
+	reason string,
+) (*ADWithdrawalCompletion, error) {
+	if strings.TrimSpace(providerReference) == "" && strings.TrimSpace(conversationID) == "" {
+		return nil, errors.New("provider timeout requires a transfer reference")
+	}
+	var completion ADWithdrawalCompletion
+	err := r.DB.QueryRowContext(ctx, `
+		UPDATE ad_withdrawals
+		SET status = 'submission_unknown', failure_reason = $3, updated_at = CURRENT_TIMESTAMP
+		WHERE provider = 'mpesa'
+		  AND status IN ('submitting', 'processing')
+		  AND (($1 <> '' AND provider_reference = $1)
+		    OR ($2 <> '' AND provider_conversation_id = $2))
+		RETURNING id::text, user_id::text, amount_cents, status
+	`, strings.TrimSpace(providerReference), strings.TrimSpace(conversationID), strings.TrimSpace(reason)).
+		Scan(&completion.ID, &completion.UserID, &completion.AmountCents, &completion.Status)
+	if errors.Is(err, sql.ErrNoRows) {
+		var existingStatus string
+		lookupErr := r.DB.QueryRowContext(ctx, `
+			SELECT status FROM ad_withdrawals
+			WHERE provider = 'mpesa'
+			  AND (($1 <> '' AND provider_reference = $1)
+			    OR ($2 <> '' AND provider_conversation_id = $2))
+		`, strings.TrimSpace(providerReference), strings.TrimSpace(conversationID)).Scan(&existingStatus)
+		if errors.Is(lookupErr, sql.ErrNoRows) {
+			return nil, ErrWithdrawalNotFound
+		}
+		if lookupErr != nil {
+			return nil, lookupErr
+		}
+		if existingStatus == "submission_unknown" || existingStatus == "paid" || existingStatus == "failed" {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("cannot record M-Pesa timeout for withdrawal in status %q", existingStatus)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &completion, nil
 }
 
 func (r *ADFinanceRepository) GetWithdrawalStatus(ctx context.Context, withdrawalID string) (string, error) {
@@ -1056,8 +1104,9 @@ func (r *ADFinanceRepository) GetEarnings(ctx context.Context, userID string) (m
 // GetWithdrawals fetches the creator's withdrawal request history
 func (r *ADFinanceRepository) GetWithdrawals(ctx context.Context, userID string) ([]map[string]interface{}, error) {
 	query := `
-		SELECT id::text, amount_cents, payout_amount_cents, fee_cents, status, created_at, provider,
-			COALESCE(failure_reason, ''), COALESCE(provider_reference, '')
+		SELECT id::text, amount_cents, payout_amount_cents, fee_cents, status,
+			created_at, updated_at, provider, COALESCE(failure_reason, ''),
+			COALESCE(provider_reference, ''), COALESCE(provider_conversation_id, '')
 		FROM ad_withdrawals 
 		WHERE user_id = $1 
 		ORDER BY created_at DESC LIMIT 50
@@ -1070,16 +1119,17 @@ func (r *ADFinanceRepository) GetWithdrawals(ctx context.Context, userID string)
 
 	var withdrawals []map[string]interface{}
 	for rows.Next() {
-		var id, status, provider, failureReason, providerReference string
+		var id, status, provider, failureReason, providerReference, conversationID string
 		var amount, payoutAmount, fee int64
-		var createdAt time.Time
-		if err := rows.Scan(&id, &amount, &payoutAmount, &fee, &status, &createdAt, &provider, &failureReason, &providerReference); err != nil {
+		var createdAt, updatedAt time.Time
+		if err := rows.Scan(&id, &amount, &payoutAmount, &fee, &status, &createdAt, &updatedAt, &provider, &failureReason, &providerReference, &conversationID); err != nil {
 			return nil, err
 		}
 		withdrawals = append(withdrawals, map[string]interface{}{
 			"id": id, "amount_cents": amount, "payout_amount_cents": payoutAmount,
-			"fee_cents": fee, "status": status, "created_at": createdAt,
-			"provider": provider, "provider_reference": providerReference, "failure_reason": failureReason,
+			"fee_cents": fee, "status": status, "created_at": createdAt, "updated_at": updatedAt,
+			"provider": provider, "provider_reference": providerReference,
+			"provider_conversation_id": conversationID, "failure_reason": failureReason,
 		})
 	}
 

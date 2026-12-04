@@ -8,7 +8,7 @@ export const authService = {
       const response = await apiClient.post('/auth/register', { username, email, password });
       return response.data;
     } catch (error) {
-      throw new Error(error.response?.data?.error || 'Registration failed');
+      throw new Error(error.response?.data?.error || error.response?.data || 'Registration failed');
     }
   },
 
@@ -67,13 +67,12 @@ export const authService = {
     return response.data;
   },
 
-  // NEW: Google Login
-  googleLogin: async (idToken) => {
+  googleAuth: async (idToken, intent) => {
     try {
-      const response = await apiClient.post('/auth/google', { id_token: idToken });
+      const response = await apiClient.post('/auth/google', { id_token: idToken, intent });
       return response.data;
     } catch (error) {
-      throw new Error(error.response?.data?.error || 'Google login failed');
+      throw new Error(error.response?.data?.error || error.response?.data || `Google ${intent} failed`);
     }
   },
 

@@ -103,6 +103,7 @@ func (w *ADWithdrawalSubmissionWorker) failNotStarted(withdrawal repository.ADWi
 }
 
 func (w *ADWithdrawalSubmissionWorker) processWithdrawal(ctx context.Context, withdrawal repository.ADWithdrawalSubmission) {
+	log.Printf("[AFTER DARK PAYOUT WORKER] Starting provider submission withdrawal=%s provider=%s", withdrawal.ID, withdrawal.Provider)
 	callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	providerReference, conversationID, err := w.submit(callCtx, withdrawal)
 	cancel()
@@ -121,12 +122,17 @@ func (w *ADWithdrawalSubmissionWorker) processWithdrawal(ctx context.Context, wi
 		conversationID,
 	); err != nil {
 		log.Printf("[AFTER DARK PAYOUT WORKER] Provider accepted withdrawal %s but reference tracking failed: %v", withdrawal.ID, err)
-		if markErr := w.Repo.MarkWithdrawalSubmissionUnknown(persistCtx, withdrawal.ID); markErr != nil {
+		reason := "The provider accepted the payout, but its tracking reference could not be saved. Funds remain reserved; the payout will not be resubmitted."
+		if markErr := w.Repo.MarkWithdrawalSubmissionUnknown(persistCtx, withdrawal.ID, reason); markErr != nil {
 			log.Printf("[AFTER DARK PAYOUT WORKER] Could not mark withdrawal %s for reconciliation: %v", withdrawal.ID, markErr)
 		}
 		w.notify(persistCtx, withdrawal, "submission_unknown", "The payout provider is still confirming this request. Your funds remain reserved; the transfer will not be submitted a second time.")
 		return
 	}
+	log.Printf(
+		"[AFTER DARK PAYOUT WORKER] Provider accepted withdrawal=%s provider=%s provider_reference=%s conversation_id=%s",
+		withdrawal.ID, withdrawal.Provider, providerReference, conversationID,
+	)
 
 	status, err := w.Repo.GetWithdrawalStatus(persistCtx, withdrawal.ID)
 	if err != nil {
@@ -203,11 +209,17 @@ func (w *ADWithdrawalSubmissionWorker) recordSubmissionError(
 ) {
 	persistCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
+	definitive := services.PayoutFailureIsDefinitive(submissionErr)
+	log.Printf(
+		"[AFTER DARK PAYOUT WORKER] Provider submission failed withdrawal=%s provider=%s definitive=%t error=%v",
+		withdrawal.ID, withdrawal.Provider, definitive, submissionErr,
+	)
 
-	if services.PayoutFailureIsDefinitive(submissionErr) {
+	if definitive {
 		if err := w.Repo.FailWithdrawalBeforeSubmission(persistCtx, withdrawal.ID, submissionErr.Error()); err != nil {
 			log.Printf("[AFTER DARK PAYOUT WORKER] Could not reverse rejected withdrawal %s: %v (submission error: %v)", withdrawal.ID, err, submissionErr)
-			if markErr := w.Repo.MarkWithdrawalSubmissionUnknown(persistCtx, withdrawal.ID); markErr != nil {
+			reason := "The provider rejected the payout, but the account update failed. Funds remain reserved pending reconciliation."
+			if markErr := w.Repo.MarkWithdrawalSubmissionUnknown(persistCtx, withdrawal.ID, reason); markErr != nil {
 				log.Printf("[AFTER DARK PAYOUT WORKER] Could not mark withdrawal %s for reconciliation: %v", withdrawal.ID, markErr)
 			}
 			w.notify(persistCtx, withdrawal, "submission_unknown", withdrawalStatusMessage("submission_unknown"))
@@ -218,7 +230,7 @@ func (w *ADWithdrawalSubmissionWorker) recordSubmissionError(
 	}
 
 	log.Printf("[AFTER DARK PAYOUT WORKER] Submission outcome is unknown for withdrawal %s; funds remain reserved: %v", withdrawal.ID, submissionErr)
-	if err := w.Repo.MarkWithdrawalSubmissionUnknown(persistCtx, withdrawal.ID); err != nil {
+	if err := w.Repo.MarkWithdrawalSubmissionUnknown(persistCtx, withdrawal.ID, submissionErr.Error()); err != nil {
 		log.Printf("[AFTER DARK PAYOUT WORKER] Could not mark withdrawal %s for reconciliation: %v", withdrawal.ID, err)
 	}
 	w.notify(persistCtx, withdrawal, "submission_unknown", withdrawalStatusMessage("submission_unknown"))

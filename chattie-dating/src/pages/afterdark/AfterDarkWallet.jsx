@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { 
   Wallet, ArrowUpRight, ArrowDownLeft, RefreshCcw, 
   History, CreditCard, Smartphone, ShieldCheck, 
@@ -23,6 +23,24 @@ const normalizeTransaction = tx => ({
   desc: tx.desc || tx.description || tx.category || 'Wallet transaction',
   ref: tx.ref || tx.reference || tx.transaction_reference || '',
 });
+
+const payoutStatusLabels = {
+  requested: 'afterDarkUiPayoutQueued',
+  submitting: 'afterDarkUiPayoutSubmitting',
+  processing: 'afterDarkUiPayoutProcessing',
+  submission_unknown: 'afterDarkUiPayoutUnknown',
+  paid: 'afterDarkUiPayoutPaid',
+  failed: 'afterDarkUiPayoutFailed',
+};
+
+const payoutStatusColors = {
+  requested: 'border-zinc-700 text-zinc-300',
+  submitting: 'border-blue-700 text-blue-300',
+  processing: 'border-amber-700 text-amber-300',
+  submission_unknown: 'border-amber-700 text-amber-300',
+  paid: 'border-emerald-700 text-emerald-300',
+  failed: 'border-red-700 text-red-300',
+};
 
 // ============================================================================
 // INLINE COMPONENT: TRANSACTION ROW
@@ -78,6 +96,7 @@ export default function AfterDarkWallet() {
   const [pendingBalance, setPendingBalance] = useState(0);
   const [transactions, setTransactions] = useState([]);
   const [withdrawals, setWithdrawals] = useState([]);
+  const previousWithdrawalStatuses = useRef(new Map());
   const [payoutMethods, setPayoutMethods] = useState([]);
   const [payoutMethodId, setPayoutMethodId] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -98,6 +117,22 @@ export default function AfterDarkWallet() {
   const hasUnresolvedWithdrawal = withdrawals.some(withdrawal =>
     ['requested', 'submitting', 'submission_unknown', 'processing'].includes(String(withdrawal.status).toLowerCase())
   );
+
+  const applyWithdrawalRecords = useCallback((records, announceChanges = false) => {
+    const nextStatuses = new Map();
+    records.forEach(withdrawal => {
+      const status = String(withdrawal.status || '').toLowerCase();
+      const previousStatus = previousWithdrawalStatuses.current.get(withdrawal.id);
+      if (announceChanges && previousStatus && previousStatus !== status) {
+        if (status === 'paid') toast.success(t('afterDarkUiPayoutPaid'));
+        if (status === 'failed') toast.error(t('afterDarkUiPayoutFailed'));
+        if (status === 'submission_unknown') toast.info(t('afterDarkUiPayoutUnknown'));
+      }
+      nextStatuses.set(withdrawal.id, status);
+    });
+    previousWithdrawalStatuses.current = nextStatuses;
+    setWithdrawals(records);
+  }, [t]);
 
   const loadWallet = useCallback(async () => {
     const [walletResponse, transactionResponse, methodsResponse, withdrawalsResponse] = await Promise.all([
@@ -125,8 +160,8 @@ export default function AfterDarkWallet() {
     setPayoutMethodId(current => current || methods[0]?.id || methods[0]?.payout_method_id || '');
     const payoutRecords = Array.isArray(withdrawalsResponse) ? withdrawalsResponse : withdrawalsResponse?.withdrawals || [];
     if (!Array.isArray(payoutRecords)) throw new Error(t('afterDarkUiWithdrawalHistoryInvalid'));
-    setWithdrawals(payoutRecords);
-  }, [activeFilter, isCreator, setWalletBalance, t, updateUser]);
+    applyWithdrawalRecords(payoutRecords);
+  }, [activeFilter, applyWithdrawalRecords, isCreator, setWalletBalance, t, updateUser]);
 
   const refreshWithdrawalStatus = useCallback(async () => {
     const [walletResponse, withdrawalsResponse] = await Promise.all([
@@ -145,8 +180,8 @@ export default function AfterDarkWallet() {
       ? withdrawalsResponse
       : withdrawalsResponse?.withdrawals || [];
     if (!Array.isArray(payoutRecords)) throw new Error(t('afterDarkUiWithdrawalHistoryInvalid'));
-    setWithdrawals(payoutRecords);
-  }, [setWalletBalance, t, updateUser]);
+    applyWithdrawalRecords(payoutRecords, true);
+  }, [applyWithdrawalRecords, setWalletBalance, t, updateUser]);
 
   useEffect(() => {
     let active = true;
@@ -354,9 +389,15 @@ export default function AfterDarkWallet() {
                   {withdrawals.map(withdrawal => (
                     <div key={withdrawal.id} className="flex flex-col justify-between gap-2 border-2 border-zinc-800 bg-black p-4 sm:flex-row sm:items-center">
                       <div>
-                        <p className="text-[10px] font-black uppercase tracking-widest text-white">{withdrawal.provider || 'Payout'} · {withdrawal.status}</p>
+                        <p className={`inline-flex border px-2 py-1 text-[9px] font-black uppercase tracking-widest ${payoutStatusColors[String(withdrawal.status).toLowerCase()] || 'border-zinc-700 text-zinc-300'}`}>
+                          {withdrawal.provider || 'Payout'} · {payoutStatusLabels[String(withdrawal.status).toLowerCase()] ? t(payoutStatusLabels[String(withdrawal.status).toLowerCase()]) : withdrawal.status}
+                        </p>
                         <p className="mt-1 text-[9px] font-bold uppercase tracking-widest text-zinc-500">{new Date(withdrawal.created_at).toLocaleString()}</p>
-                        {withdrawal.failure_reason && <p className="mt-1 text-[9px] font-bold text-red-400">{withdrawal.failure_reason}</p>}
+                        {withdrawal.id && <p className="mt-1 break-all text-[9px] text-zinc-500">{t('afterDarkUiPayoutRequestId')}: {withdrawal.id}</p>}
+                        {withdrawal.provider_reference && <p className="mt-1 break-all text-[9px] text-zinc-500">{t('afterDarkUiPayoutProviderReference')}: {withdrawal.provider_reference}</p>}
+                        {withdrawal.provider_conversation_id && <p className="mt-1 break-all text-[9px] text-zinc-500">{t('afterDarkUiPayoutConversationId')}: {withdrawal.provider_conversation_id}</p>}
+                        {withdrawal.updated_at && <p className="mt-1 text-[9px] text-zinc-500">{t('afterDarkUiPayoutLastUpdated', { time: new Date(withdrawal.updated_at).toLocaleString() })}</p>}
+                        {withdrawal.failure_reason && <p className="mt-2 text-[9px] font-bold text-amber-300">{t('afterDarkUiPayoutProviderDetail')}: {withdrawal.failure_reason}</p>}
                       </div>
                       <span className="text-xs font-black uppercase tracking-widest text-zinc-300">
                         KES {(Number(withdrawal.amount_cents || 0) / 100).toLocaleString()}

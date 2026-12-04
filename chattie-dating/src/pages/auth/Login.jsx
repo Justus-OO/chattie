@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Flame, Lock, Mail, Loader2, Eye, EyeOff, Globe } from 'lucide-react';
+import { Flame, Lock, Mail, Loader2, Eye, EyeOff } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom'; 
 import { useAppStore } from '../../store/useAppStore';
 import { useForm } from 'react-hook-form';
@@ -8,7 +8,7 @@ import * as z from 'zod';
 import { toast } from 'sonner';
 
 // Social Login Imports
-import { useGoogleLogin } from '@react-oauth/google';
+import { GoogleLogin } from '@react-oauth/google';
 // import AppleSignin from 'react-apple-signin-auth'; // PAUSED FOR NOW
 
 // Import our authenticated API client
@@ -20,8 +20,9 @@ import ChattieBrand from '../../components/ChattieBrand';
 
 const createLoginSchema = (t) => z.object({
   email: z.string().min(1, t('emailRequired')).email(t('invalidEmail')),
-  password: z.string().min(8, t('passwordLength')),
+  password: z.string().min(1, t('invalidCredentials')),
 });
+const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim();
 
 export default function Login() {
   const navigate = useNavigate();
@@ -101,19 +102,17 @@ export default function Login() {
     }
   };
 
-  const handleGoogleLogin = useGoogleLogin({
-    onSuccess: async (tokenResponse) => {
-      setSocialLoading('Google');
-      try {
-        const response = await authService.googleLogin(tokenResponse.access_token);
-        if (!handleAuthResponse(response)) processAuthSuccess(response);
-      } catch (error) {
-        toast.error(error.message || t('googleLoginFailed'));
-        setSocialLoading(null);
-      }
-    },
-    onError: () => toast.error(t('googleLoginCancelled')),
-  });
+  const handleGoogleLogin = async (credentialResponse) => {
+    setSocialLoading('Google');
+    try {
+      if (!credentialResponse.credential) throw new Error(t('googleLoginFailed'));
+      const response = await authService.googleAuth(credentialResponse.credential, 'login');
+      if (!handleAuthResponse(response)) processAuthSuccess(response);
+    } catch (error) {
+      toast.error(error.message || t('googleLoginFailed'));
+      setSocialLoading(null);
+    }
+  };
 
   return (
     <div className="min-h-dvh flex bg-black font-mono text-zinc-300 overflow-x-hidden rounded-none">
@@ -152,15 +151,23 @@ export default function Login() {
 
           {!twoFactorChallenge && <div className="flex flex-col gap-4 mb-8">
             {/* GOOGLE BUTTON (Now takes full width) */}
-            <button 
-              type="button"
-              onClick={() => handleGoogleLogin()}
-              disabled={isLoading || socialLoading !== null}
-              className="w-full py-3 px-4 bg-black border-2 border-zinc-800 hover:border-zinc-500 hover:bg-zinc-950 text-zinc-300 hover:text-white text-[10px] font-bold uppercase tracking-widest transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
-            >
-              {socialLoading === 'Google' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Globe className="w-4 h-4" />}
-              {t('loginWithGoogle')}
-            </button>
+            <div className={socialLoading ? 'pointer-events-none opacity-50' : ''}>
+              {googleClientId ? (
+                <GoogleLogin
+                  onSuccess={handleGoogleLogin}
+                  onError={() => toast.error(t('googleLoginCancelled'))}
+                  theme="filled_black"
+                  shape="rectangular"
+                  size="large"
+                  text="signin_with"
+                  width="400"
+                />
+              ) : (
+                <button type="button" disabled title="Set VITE_GOOGLE_CLIENT_ID to enable Google sign-in" className="w-full py-3 px-4 bg-black border-2 border-zinc-800 text-zinc-500 text-[10px] font-bold uppercase tracking-widest">
+                  Google unavailable
+                </button>
+              )}
+            </div>
 
             {/* APPLE BUTTON - PAUSED FOR NOW */}
             {/* 
