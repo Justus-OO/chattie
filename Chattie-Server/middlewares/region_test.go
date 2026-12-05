@@ -54,3 +54,23 @@ func TestClientIPFromRequestTrustsForwardingOnlyBehindTrustedProxy(t *testing.T)
 		t.Fatalf("trusted proxy client IP = %v, want 198.51.100.10", got)
 	}
 }
+
+func TestAivenLoopbackProxyUsesForwardedIPAndCountry(t *testing.T) {
+	t.Setenv("TRUSTED_PROXY_CIDRS", "")
+	proxies, err := configuredTrustedProxyCIDRs()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	request := httptest.NewRequest("GET", "/", nil)
+	request.RemoteAddr = "127.0.0.1:8080"
+	request.Header.Set("X-Forwarded-For", "203.0.113.8")
+	request.Header.Set("CF-IPCountry", "KE")
+
+	if got := clientIPFromRequest(request, proxies); !got.Equal(net.ParseIP("203.0.113.8")) {
+		t.Fatalf("client IP behind Aiven loopback proxy = %v, want 203.0.113.8", got)
+	}
+	if got := trustedCountryCode(request, proxies); got != "KE" {
+		t.Fatalf("country behind Aiven loopback proxy = %q, want KE", got)
+	}
+}

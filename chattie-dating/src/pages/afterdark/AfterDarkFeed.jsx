@@ -1118,15 +1118,15 @@ const LiveStudioModal = ({ isOpen, onClose, creator, initialLiveSession, onLiveS
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 font-mono sm:p-6">
+    <div className="fixed inset-0 z-50 flex items-stretch justify-stretch p-0 font-mono">
       <div className="absolute inset-0 bg-black/90" onClick={onClose} />
       <section 
         role="dialog" 
         aria-modal="true" 
         aria-labelledby="live-studio-title" 
-        className="relative flex max-h-[94dvh] w-full max-w-5xl flex-col overflow-hidden border-2 border-yellow-400 bg-black shadow-[8px_8px_0px_rgba(var(--warning-rgb), 0.2)] rounded-none animate-in zoom-in-95 duration-200 z-10"
+        className="afterdark-live-studio relative z-10 flex h-[100dvh] w-screen max-h-[100dvh] max-w-none flex-col overflow-hidden border-2 border-[var(--accent)] bg-[var(--surface)] shadow-[8px_8px_0px_rgba(var(--accent-rgb),0.2)]"
       >
-        <div className="p-4 border-b-2 border-zinc-800 flex justify-between items-center bg-zinc-950 shrink-0">
+        <div className="flex shrink-0 items-center justify-between border-b-2 border-[var(--border)] bg-[var(--surface-alt)] p-3 sm:p-4">
           <div className="flex items-center gap-3">
             <div className="p-1.5 border-2 border-yellow-400 bg-black">
               <Radio className="w-4 h-4 text-yellow-400" />
@@ -1143,9 +1143,9 @@ const LiveStudioModal = ({ isOpen, onClose, creator, initialLiveSession, onLiveS
           </button>
         </div>
 
-        <div className="min-h-0 overflow-y-auto p-4 md:p-6 flex flex-col md:flex-row gap-6 bg-black">
-          <div className="flex-1 flex flex-col gap-4">
-            <div className="relative aspect-video overflow-hidden border-2 border-zinc-800 bg-zinc-950 flex items-center justify-center rounded-none">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-[var(--app-bg)] p-2 sm:p-4 md:flex-row md:overflow-hidden">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+            <div className="relative h-[45dvh] min-h-64 overflow-hidden border-2 border-[var(--border)] bg-black md:h-auto md:min-h-[60dvh] md:flex-1">
               {localStream?.getVideoTracks().length > 0 ? (
                 <video ref={videoRef} autoPlay muted playsInline className={`h-full w-full object-cover rounded-none ${isCameraEnabled ? '' : 'hidden'}`} />
               ) : null}
@@ -1289,8 +1289,8 @@ const LiveStudioModal = ({ isOpen, onClose, creator, initialLiveSession, onLiveS
             )}
           </div>
 
-          <div className="flex w-full min-h-0 flex-col gap-4 md:w-[clamp(14rem,22vw,18rem)]">
-            <div className="flex h-[35dvh] min-h-0 flex-col overflow-hidden border-2 border-zinc-800 bg-zinc-950 p-4 rounded-none md:h-auto md:flex-1">
+          <div className="flex w-full min-h-0 flex-col gap-3 md:w-[clamp(14rem,22vw,18rem)]">
+            <div className="flex h-[35dvh] min-h-0 flex-col overflow-hidden border-2 border-[var(--border)] bg-[var(--surface)] p-3 md:h-auto md:flex-1">
               <div className="mb-3 flex items-center justify-between border-b-2 border-zinc-800 pb-2">
                 <h3 className="text-[10px] font-bold text-white uppercase tracking-widest">{t('afterDarkUiLiveChat')}</h3>
                 <span className="text-[9px] font-bold text-zinc-500 uppercase flex items-center gap-1">
@@ -1789,20 +1789,22 @@ export default function AfterDarkFeed() {
   };
 
   const handlePaymentSuccess = async (payment) => {
-    if (payment?.payment_type === 'live_tip') {
-      toast.success(t('afterDarkUiLiveTipSentSimple', { amount: (payment.amount_cents / 100).toLocaleString() }));
+    const completedPaymentType = payment?.payment_type || selectedPaymentPost?.paymentType;
+    if (completedPaymentType === 'live_tip') {
+      const tipAmount = Number(payment?.amount_cents ?? selectedPaymentPost?.amountCents ?? 0) / 100;
+      toast.success(t('afterDarkUiLiveTipSentSimple', { amount: tipAmount.toLocaleString() }));
       setIsPaymentModalOpen(false);
       setSelectedPaymentPost(null);
       return;
     }
-    if (selectedLiveCreator && (payment?.payment_type === 'subscription' || payment === `live-subscription-${selectedLiveCreator.id}`)) {
+    if (selectedLiveCreator && (completedPaymentType === 'subscription' || payment === `live-subscription-${selectedLiveCreator.id}`)) {
       grantAfterDarkSubscription(selectedLiveCreator.id);
       setIsPaymentModalOpen(false);
       setSelectedPaymentPost(null);
       return;
     }
     if (selectedLiveCreator?.liveSession?.sessionId
-      && (payment?.payment_type === 'live_pass' || payment === `live-pass-${selectedLiveCreator.id}-${selectedLiveCreator.liveSession.sessionId}`)) {
+      && (completedPaymentType === 'live_pass' || payment === `live-pass-${selectedLiveCreator.id}-${selectedLiveCreator.liveSession.sessionId}`)) {
       grantAfterDarkLivePass(selectedLiveCreator.id, selectedLiveCreator.liveSession.sessionId);
       setIsPaymentModalOpen(false);
       setSelectedPaymentPost(null);
@@ -2321,6 +2323,7 @@ export default function AfterDarkFeed() {
           selectedLiveCreator.id === liveCreatorId
           || afterDarkSubscriptions[selectedLiveCreator.id]
           || afterDarkLivePasses[livePassEntitlementKey(selectedLiveCreator.id, selectedLiveCreator.liveSession?.sessionId)]
+          || afterDarkLivePasses[`${selectedLiveCreator.id}:${selectedLiveCreator.liveSession?.sessionId}`]
           || Number(selectedLiveCreator.liveSession?.price_cents ?? selectedLiveCreator.liveSession?.priceCents ?? 0) <= 0
         ))}
         walletBalance={availableWalletBalance}

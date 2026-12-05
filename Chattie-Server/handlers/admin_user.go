@@ -82,15 +82,15 @@ func (h *AdminClientHandler) ToggleBan(w http.ResponseWriter, r *http.Request) {
 		if h.Events != nil && h.Events.NotifService != nil {
 			h.Events.NotifService.DisconnectUser(clientID)
 		}
-		// FIX: Detach the context so the goroutine survives after the HTTP response is sent
-		detachedCtx := context.WithoutCancel(r.Context())
-
-		go h.Events.ProcessEvent(detachedCtx, services.AppEvent{
-			RecipientID:   clientID,
-			WSEventType:   "USER_BANNED",
-			WSPayload:     map[string]interface{}{"reason": "Account violation"},
-			EmailTemplate: "account_banned",
-		})
+		if h.Events != nil {
+			detachedCtx := context.WithoutCancel(r.Context())
+			go h.Events.ProcessEvent(detachedCtx, services.AppEvent{
+				RecipientID:   clientID,
+				WSEventType:   "USER_BANNED",
+				WSPayload:     map[string]interface{}{"reason": "Account violation"},
+				EmailTemplate: "account_banned",
+			})
+		}
 	}
 
 	sendAdminJSON(w, http.StatusOK, map[string]string{"message": localized(r.Context(), "MsgBanStatusUpdated", "Ban status updated")})

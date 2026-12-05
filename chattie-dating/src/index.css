@@ -821,6 +821,89 @@ body[data-global-actions-suppressed="true"] .app-global-actions {
 	gap: clamp(0.25rem, 0.7vw, 0.5rem);
 }
 
+img.grayscale {
+	--tw-grayscale: grayscale(0) !important;
+}
+
+[role="dialog"],
+[role="alertdialog"] {
+	border-radius: 0 !important;
+}
+
+.afterdark-payment-modal,
+.afterdark-live-studio {
+	color: var(--text-primary);
+}
+
+.afterdark-payment-modal .bg-black,
+.afterdark-live-studio .bg-black {
+	background-color: var(--surface) !important;
+}
+
+.afterdark-payment-modal .bg-zinc-950,
+.afterdark-live-studio .bg-zinc-950 {
+	background-color: var(--surface-alt) !important;
+}
+
+.afterdark-payment-modal .bg-zinc-900,
+.afterdark-live-studio .bg-zinc-900 {
+	background-color: var(--surface-muted) !important;
+}
+
+.afterdark-payment-modal .text-white,
+.afterdark-live-studio .text-white {
+	color: var(--text-primary) !important;
+}
+
+.afterdark-payment-modal .text-zinc-300,
+.afterdark-live-studio .text-zinc-300 {
+	color: var(--text-secondary) !important;
+}
+
+.afterdark-payment-modal .text-zinc-400,
+.afterdark-payment-modal .text-zinc-500,
+.afterdark-live-studio .text-zinc-400,
+.afterdark-live-studio .text-zinc-500 {
+	color: var(--text-muted) !important;
+}
+
+.afterdark-payment-modal .border-zinc-700,
+.afterdark-payment-modal .border-zinc-800,
+.afterdark-live-studio .border-zinc-700,
+.afterdark-live-studio .border-zinc-800 {
+	border-color: var(--border) !important;
+}
+
+.after-dark-live-viewer .bg-zinc-950 {
+	background-color: var(--surface) !important;
+}
+
+.after-dark-live-viewer .bg-zinc-900 {
+	background-color: var(--surface-alt) !important;
+}
+
+.after-dark-live-viewer .bg-zinc-950 .text-white {
+	color: var(--text-primary) !important;
+}
+
+.after-dark-live-viewer .text-zinc-300 {
+	color: var(--text-secondary) !important;
+}
+
+.after-dark-live-viewer .text-zinc-400,
+.after-dark-live-viewer .text-zinc-500 {
+	color: var(--text-muted) !important;
+}
+
+.after-dark-live-viewer .border-zinc-700,
+.after-dark-live-viewer .border-zinc-800 {
+	border-color: var(--border) !important;
+}
+
+.afterdark-live-studio [role="dialog"] {
+	border-radius: 0 !important;
+}
+
 .app-global-actions[data-open="false"] .app-global-actions__items {
 	display: none;
 }

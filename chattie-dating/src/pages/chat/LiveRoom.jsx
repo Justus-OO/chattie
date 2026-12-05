@@ -11,6 +11,15 @@ import {
 import { toast } from 'sonner';
 import ChattieLoader from '../../components/ChattieLoader';
 
+const absoluteRoomInviteLink = (inviteLink) => {
+  if (!inviteLink) return '';
+  try {
+    return new URL(inviteLink, window.location.origin).toString();
+  } catch {
+    return '';
+  }
+};
+
 // ============================================================================
 // LIVEKIT WEBRTC IMPORTS
 // ============================================================================
@@ -238,6 +247,7 @@ export default function LiveRoom() {
   translateRef.current = t;
   const { roomId } = useParams();
   const location = useLocation();
+  const inviteCode = new URLSearchParams(location.search).get('invite')?.trim() || '';
   
   const [selectedRoom, setSelectedRoom] = useState(
     location.state?.selectedRoom || { name: t('coreUiConnecting'), active: 0, icon: '🐾' }
@@ -400,6 +410,13 @@ export default function LiveRoom() {
 
         if (res.isMember) {
           setMembershipStatus('member');
+        } else if (inviteCode) {
+          const joinedRoom = await chatService.joinRoomByCode(inviteCode);
+          const joinedRoomId = joinedRoom?.id || joinedRoom?.room_id || joinedRoom?.roomId;
+          if (!joinedRoomId || String(joinedRoomId) !== String(roomId)) {
+            throw new Error('This invite link does not match the room.');
+          }
+          if (active) setMembershipStatus('member');
         } else if (res.hasPendingRequest) {
           setMembershipStatus('pending');
         } else if (res.isPrivate) {
@@ -417,7 +434,7 @@ export default function LiveRoom() {
     };
     initializeRoomAccess();
     return () => { active = false; };
-  }, [roomId, appToken, authenticatedUser?.id]);
+  }, [roomId, appToken, authenticatedUser?.id, inviteCode]);
 
   useEffect(() => {
     if (membershipStatus !== 'member') return undefined;
@@ -808,12 +825,21 @@ export default function LiveRoom() {
     }
   };
 
-  const copyInviteLink = () => {
-    if (!roomAdminData?.inviteLink) return;
-    navigator.clipboard.writeText(roomAdminData.inviteLink);
-    setCopiedLink(true);
-    toast.success(t('inviteCopied'));
-    setTimeout(() => setCopiedLink(false), 2000);
+  const copyInviteLink = async () => {
+    const inviteLink = absoluteRoomInviteLink(roomAdminData?.inviteLink);
+    if (!inviteLink) {
+      toast.error(t('roomAccessFailed'));
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setCopiedLink(true);
+      toast.success(t('inviteCopied'));
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch (error) {
+      console.error('Could not copy the room invite link.', error);
+      toast.error(t('roomAccessFailed'));
+    }
   };
 
   const handleUpdateRoomDetails = async () => {
@@ -1942,7 +1968,7 @@ export default function LiveRoom() {
                      <div className="bg-zinc-950 p-4 border-2 border-zinc-800">
                         <h3 className="text-[9px] font-black text-zinc-500 uppercase tracking-widest mb-2">{t('coreUiShareableInviteLink')}</h3>
                         <div className="flex items-center gap-2">
-                           <input type="text" readOnly value={roomAdminData.inviteLink || 'Generating link...'} className="flex-1 bg-black border-2 border-zinc-800 px-3 py-2 text-xs text-white font-bold outline-none" />
+                           <input type="text" readOnly value={absoluteRoomInviteLink(roomAdminData.inviteLink) || 'Generating link...'} className="flex-1 bg-black border-2 border-zinc-800 px-3 py-2 text-xs text-white font-bold outline-none" />
                            <button onClick={copyInviteLink} className="px-4 py-2 bg-white text-black font-black uppercase text-[10px] border-2 border-white hover:bg-zinc-200">
                            {copiedLink ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                            </button>

@@ -393,8 +393,7 @@ export default function LiveViewer({
     setConnectionEnded(true);
     setJoinState('ended');
     toast.info(t('afterDarkUiLiveSessionEnded'));
-    onClose?.();
-  }, [onClose, t]);
+  }, [t]);
 
   const verifyHostDeparture = useCallback(async () => {
     if (hostStatusCheckRef.current) return;
@@ -443,8 +442,8 @@ export default function LiveViewer({
       if (reason === DisconnectReason.ROOM_DELETED) {
         closeEndedSession();
       } else {
-        setConnectionEnded(true);
-        setJoinState('ended');
+        setJoinError('You were removed from this live session.');
+        setJoinState('failed');
       }
       return;
     }
@@ -728,6 +727,11 @@ export default function LiveViewer({
           {joinState === 'failed' && (
             <button type="button" onClick={retryJoin} className="rounded-full bg-[var(--accent)] px-5 py-2.5 text-sm font-bold text-[var(--text-on-accent)]">
               Retry connection
+            </button>
+          )}
+          {joinState === 'ended' && (
+            <button type="button" onClick={onClose} className="border-2 border-[var(--border)] bg-[var(--surface)] px-5 py-2.5 text-sm font-bold text-[var(--text-primary)]">
+              Close
             </button>
           )}
         </div>

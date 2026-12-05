@@ -39,7 +39,7 @@ func (h *AdminAfterDarkHandler) ListPosts(w http.ResponseWriter, r *http.Request
 		status = "all"
 	}
 	switch status {
-	case "all", "draft", "processing", "published", "scheduled", "rejected", "deleted":
+	case "all", "reported", "draft", "processing", "published", "scheduled", "rejected", "deleted":
 	default:
 		sendAdminError(w, http.StatusBadRequest, localized(r.Context(), "ErrUnsupportedAfterDarkPostStatus", "Unsupported After Dark post status"))
 		return

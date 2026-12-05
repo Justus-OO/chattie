@@ -2,14 +2,14 @@ package middlewares
 
 import (
 	"database/sql"
+	"errors"
 	"log"
 	"net/http"
-	"os"
 )
 
 // IPBanMiddleware blocks any requests originating from a blacklisted IP address.
 func IPBanMiddleware(db *sql.DB) func(http.Handler) http.Handler {
-	trustedProxies, err := parseTrustedProxyCIDRs(os.Getenv("TRUSTED_PROXY_CIDRS"))
+	trustedProxies, err := configuredTrustedProxyCIDRs()
 	if err != nil {
 		log.Printf("Invalid TRUSTED_PROXY_CIDRS configuration; IP forwarding headers will not be trusted: %v", err)
 		trustedProxies = nil
@@ -19,7 +19,9 @@ func IPBanMiddleware(db *sql.DB) func(http.Handler) http.Handler {
 			var ruleActive bool
 			if err := db.QueryRowContext(r.Context(), `
 				SELECT is_active FROM firewall_rules WHERE id = 'RUL_1'
-			`).Scan(&ruleActive); err != nil && err != sql.ErrNoRows {
+			`).Scan(&ruleActive); errors.Is(err, sql.ErrNoRows) {
+				ruleActive = true
+			} else if err != nil {
 				log.Printf("Could not load banned-IP firewall rule: %v", err)
 				http.Error(w, "Firewall policy is unavailable", http.StatusServiceUnavailable)
 				return

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -29,18 +30,32 @@ func (r *AdminRepository) ListAfterDarkPosts(ctx context.Context, status string,
 		       COALESCE(p.caption, ''), p.status, p.access_type, p.price_cents, p.is_explicit,
 		       a.status, a.moderation_status, a.mime_type,
 		       COALESCE(report_counts.pending_count, 0)::int,
+		       COALESCE(report_counts.report_details, '[]'::jsonb),
 		       p.ai_safety_score, COALESCE(p.ai_safety_reason, ''), p.ai_safety_scored_at,
 		       p.created_at
 		FROM ad_posts p
 		JOIN ad_assets a ON a.id = p.asset_id
 		LEFT JOIN users u ON u.id = p.creator_id
 		LEFT JOIN (
-			SELECT target_id, COUNT(*) AS pending_count
-			FROM ad_reports
-			WHERE target_type = 'post' AND status = 'pending'
-			GROUP BY target_id
+			SELECT report.target_id, COUNT(*) AS pending_count,
+			       jsonb_agg(jsonb_build_object(
+			           'id', report.id::text,
+			           'reporter', COALESCE(NULLIF(reporter.username, ''), 'Deleted user'),
+			           'reason', report.reason,
+			           'details', COALESCE(report.details, ''),
+			           'created_at', report.created_at
+			       ) ORDER BY report.created_at DESC)
+			       FILTER (WHERE report.position <= 20) AS report_details
+			FROM (
+				SELECT id, reporter_id, target_id, reason, details, created_at,
+				       ROW_NUMBER() OVER (PARTITION BY target_id ORDER BY created_at DESC, id DESC) AS position
+				FROM ad_reports
+				WHERE target_type = 'post' AND status = 'pending'
+			) report
+			LEFT JOIN users reporter ON reporter.id = report.reporter_id
+			GROUP BY report.target_id
 		) report_counts ON report_counts.target_id = p.id
-		WHERE ($1 = 'all' OR p.status = $1)
+		WHERE ($1 = 'all' OR p.status = $1 OR ($1 = 'reported' AND COALESCE(report_counts.pending_count, 0) > 0))
 		ORDER BY
 			COALESCE(report_counts.pending_count, 0) DESC,
 			CASE WHEN p.status IN ('published', 'scheduled') THEN 1 ELSE 0 END,
@@ -57,13 +72,17 @@ func (r *AdminRepository) ListAfterDarkPosts(ctx context.Context, status string,
 		var post models.AdminAfterDarkPost
 		var safetyScore sql.NullInt64
 		var safetyScoredAt sql.NullTime
+		var reportDetails []byte
 		if err := rows.Scan(
 			&post.ID, &post.CreatorID, &post.CreatorName, &post.Caption, &post.Status,
 			&post.AccessType, &post.PriceCents, &post.IsExplicit, &post.AssetStatus,
-			&post.ModerationStatus, &post.MediaType, &post.PendingReportCount,
+			&post.ModerationStatus, &post.MediaType, &post.PendingReportCount, &reportDetails,
 			&safetyScore, &post.AISafetyReason, &safetyScoredAt, &post.CreatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan After Dark admin post: %w", err)
+		}
+		if err := json.Unmarshal(reportDetails, &post.Reports); err != nil {
+			return nil, fmt.Errorf("decode After Dark post reports: %w", err)
 		}
 		if safetyScore.Valid {
 			score := int(safetyScore.Int64)

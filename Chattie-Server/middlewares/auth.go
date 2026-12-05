@@ -92,7 +92,7 @@ func authMiddleware(next http.Handler, db *sql.DB) http.Handler {
 					http.Error(w, "Unauthorized: Session expired", http.StatusUnauthorized)
 					return
 				}
-				if accountStatus == "banned" && r.URL.Path != "/api/account-review" {
+				if isAccountBanned(accountStatus) && r.URL.Path != "/api/account-review" {
 					http.Error(w, "Account restricted: review required", http.StatusForbidden)
 					return
 				}
@@ -222,7 +222,7 @@ func ParseAuthTokenWithDB(ctx context.Context, tokenString string, db *sql.DB) (
 	if int64(tokenVersion) != currentVersion {
 		return "", "", errors.New("session expired")
 	}
-	if accountStatus == "banned" {
+	if isAccountBanned(accountStatus) {
 		return "", "", errors.New("account restricted")
 	}
 
@@ -242,6 +242,10 @@ func ParseAuthTokenWithDB(ctx context.Context, tokenString string, db *sql.DB) (
 		}
 	}
 	return userID, role, nil
+}
+
+func isAccountBanned(status string) bool {
+	return strings.EqualFold(strings.TrimSpace(status), "banned")
 }
 
 func configuredJWTSecret() ([]byte, error) {

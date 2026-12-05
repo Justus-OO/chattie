@@ -165,7 +165,7 @@ const CreatorGridCard = ({ creator, onQuickView, onNavigate }) => {
         {/* Quick View Button */}
         <button 
           onClick={(e) => { e.stopPropagation(); onQuickView(creator); }}
-          className="absolute -top-5 right-4 w-10 h-10 bg-black border-2 border-zinc-700 flex items-center justify-center text-zinc-400 hover:text-white hover:border-white transition-colors z-10 opacity-0 group-hover:opacity-100"
+          className="absolute -top-5 right-4 z-10 flex h-10 w-10 items-center justify-center border-2 border-zinc-700 bg-black text-zinc-400 transition-colors hover:border-white hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
           title={t('afterDarkUiQuickView')}
         >
           <Eye className="w-4 h-4" />
@@ -266,7 +266,7 @@ const CreatorListRow = ({ creator, onQuickView, onNavigate }) => {
       <div className="flex shrink-0 items-center justify-end gap-3 sm:ml-4">
         <button 
           onClick={(e) => { e.stopPropagation(); onQuickView(creator); }}
-          className="p-3 bg-zinc-950 border-2 border-zinc-800 text-zinc-400 hover:text-white hover:border-white transition-colors opacity-0 group-hover:opacity-100 hidden sm:block"
+          className="p-2 border-2 border-zinc-800 bg-zinc-950 text-zinc-400 transition-colors hover:border-white hover:text-white sm:opacity-0 sm:group-hover:opacity-100"
           title={t('afterDarkUiQuickView')}
         >
           <Eye className="w-4 h-4" />

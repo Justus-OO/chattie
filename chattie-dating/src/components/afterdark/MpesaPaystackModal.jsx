@@ -454,17 +454,17 @@ export default function CheckoutModal({
   // RENDER BLOCKS
   // ==========================================
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 md:p-12">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-6 md:p-12">
       <div 
         className="absolute inset-0 bg-black/90 backdrop-blur-md transition-opacity duration-300" 
         onClick={() => (step === 'checkout' || step === 'failed' || step === 'success' || (step === 'polling' && countdown === 0)) && handleClose()}
       />
       
-      <div className="relative flex h-[90dvh] min-h-0 w-full max-w-4xl flex-col border-2 border-zinc-700 bg-black font-mono shadow-[12px_12px_0px_rgba(var(--highlight-rgb), 0.05)] animate-in fade-in zoom-in-95 duration-200 md:flex-row">
+      <div className="afterdark-payment-modal relative flex h-[min(90dvh,56rem)] min-h-0 w-full max-w-4xl flex-col border-2 border-[var(--border)] bg-[var(--surface)] font-mono shadow-[12px_12px_0px_rgba(var(--accent-rgb),0.08)] animate-in fade-in zoom-in-95 duration-200 md:flex-row">
         
         {/* LEFT PANEL: ORDER SUMMARY */}
-        <div className="w-full md:w-[40%] bg-zinc-950 border-b-2 md:border-b-0 md:border-r-2 border-zinc-800 flex flex-col">
-          <div className="p-6 border-b-2 border-zinc-800 flex justify-between items-center bg-black">
+        <div className="flex max-h-[28dvh] min-h-0 w-full flex-col border-b-2 border-zinc-800 bg-zinc-950 md:h-full md:max-h-none md:w-[40%] md:border-b-0 md:border-r-2">
+          <div className="flex shrink-0 items-center justify-between border-b-2 border-zinc-800 bg-black p-3 sm:p-6">
             <h2 className="text-sm font-black text-white uppercase tracking-widest flex items-center gap-2">
               <Receipt className="w-4 h-4 text-zinc-400" /> {t('afterDarkUiOrderSummary')}
             </h2>
@@ -473,7 +473,7 @@ export default function CheckoutModal({
             </button>
           </div>
           
-          <div className="p-6 flex-1 flex flex-col gap-6 overflow-y-auto custom-scrollbar">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 custom-scrollbar sm:gap-6 sm:p-6">
             
             {/* Item Card */}
             <div className="bg-black border-2 border-zinc-800 p-5 relative overflow-hidden group">
@@ -534,7 +534,7 @@ export default function CheckoutModal({
         </div>
 
         {/* RIGHT PANEL: PAYMENT INTERFACE */}
-        <div className="w-full md:w-[60%] flex flex-col bg-black relative">
+        <div className="relative flex min-h-0 w-full flex-1 flex-col bg-black md:w-[60%]">
           
           <div className="hidden md:block absolute top-4 right-4 z-20">
             <button 
@@ -547,7 +547,7 @@ export default function CheckoutModal({
           </div>
 
           {step === 'checkout' && (
-            <div className="flex-1 flex flex-col h-full overflow-y-auto custom-scrollbar">
+            <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto custom-scrollbar">
               
               <div className="px-8 pt-8 pb-4">
                 <h2 className="text-lg font-black text-white uppercase tracking-widest">{t('afterDarkUiSelectPaymentMethod')}</h2>

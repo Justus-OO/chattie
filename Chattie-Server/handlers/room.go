@@ -227,8 +227,7 @@ func (h *RoomHandler) JoinRoom(w http.ResponseWriter, r *http.Request) {
 
 	room, err := h.Repo.JoinRoomByCode(r.Context(), userID, payload.RoomCode)
 	if err != nil {
-		w.WriteHeader(http.StatusForbidden)
-		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		writeRoomError(w, err)
 		return
 	}
 

@@ -9,7 +9,7 @@ import { useAppDialogs } from '../../components/modals/useAppDialogs';
 import { useI18n } from '../../i18n';
 
 const pageSize = 50;
-const statusOptions = ['all', 'draft', 'processing', 'published', 'scheduled', 'rejected', 'deleted'];
+const statusOptions = ['reported', 'all', 'draft', 'processing', 'published', 'scheduled', 'rejected', 'deleted'];
 
 const errorMessage = (error, fallback) => error?.response?.data?.error
   || (typeof error?.response?.data === 'string' ? error.response.data.trim() : '')
@@ -56,6 +56,7 @@ export default function AdminAfterDarkPosts() {
     if (!query) return posts;
     return posts.filter((post) => [
       post.creator_name, post.creator_id, post.caption, post.id, post.status,
+      ...(post.reports || []).flatMap((report) => [report.reporter, report.reason, report.details]),
     ].some((value) => String(value || '').toLowerCase().includes(query)));
   }, [posts, search]);
 
@@ -292,6 +293,25 @@ export default function AdminAfterDarkPosts() {
                           </p>
                           <p className="mt-1 text-[10px] text-zinc-400">{post.ai_safety_reason}</p>
                         </aside>
+                      )}
+                      {post.reports?.length > 0 && (
+                        <section className="mt-4 space-y-2 border-2 border-red-950 bg-red-950/20 p-3" aria-label={t('adminUiPendingPostReports', { count: post.pending_report_count })}>
+                          <h3 className="text-[9px] font-black uppercase tracking-widest text-red-300">
+                            {t('adminUiPendingPostReports', { count: post.pending_report_count })}
+                          </h3>
+                          {post.reports.map((report) => (
+                            <article key={report.id} className="border border-red-950/80 bg-black/50 p-2">
+                              <div className="flex flex-wrap justify-between gap-2 text-[9px] font-bold text-zinc-400">
+                                <span>{report.reporter} · {report.reason}</span>
+                                <time dateTime={report.created_at}>{new Date(report.created_at).toLocaleString()}</time>
+                              </div>
+                              {report.details && <p className="mt-1 whitespace-pre-wrap break-words text-xs text-zinc-300">{report.details}</p>}
+                            </article>
+                          ))}
+                          {post.pending_report_count > post.reports.length && (
+                            <p className="text-[9px] text-zinc-500">Showing the latest {post.reports.length} reports.</p>
+                          )}
+                        </section>
                       )}
                       <h2 className="mt-3 break-all text-sm font-black text-white">{post.creator_name}</h2>
                       <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-zinc-300">                      {post.caption || t('adminUiNoCaption')}</p>

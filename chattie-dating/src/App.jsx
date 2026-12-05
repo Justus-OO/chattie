@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { lazy as reactLazy, Suspense, useEffect, useRef, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, NavLink, useLocation, useParams, useNavigate } from 'react-router-dom';
 import { toast, Toaster } from 'sonner';
 import { Globe, SunMedium, Moon, MoreHorizontal, X } from 'lucide-react';
@@ -14,6 +14,23 @@ import ChattieLoader from './components/ChattieLoader';
 // Layout & Security
 import ProtectedRoute from './components/ProtectedRoute';
 import LanguageModal from './components/modals/LanguageModal';
+
+const lazy = (loadModule) => reactLazy(() => loadModule().catch((error) => {
+  const failedUrl = error instanceof Error
+    ? error.message.match(/https?:\/\/[^\s]+/)?.[0]
+    : null;
+  const reloadKey = `chattie:chunk-reload:${failedUrl || window.location.pathname}`;
+  try {
+    if (sessionStorage.getItem(reloadKey)) throw error;
+    sessionStorage.setItem(reloadKey, '1');
+  } catch (storageError) {
+    if (storageError === error) throw error;
+    console.error('Could not recover a failed application chunk.', storageError);
+    throw error;
+  }
+  window.location.reload();
+  return new Promise(() => {});
+}));
 
 const Login = lazy(() => import('./pages/auth/Login'));
 const PublicHome = lazy(() => import('./pages/PublicHome'));
@@ -54,6 +71,7 @@ const AdminIdentityVerifications = lazy(() => import('./pages/admin/AdminIdentit
 const AdminSupportInbox = lazy(() => import('./pages/admin/AdminSupportInbox'));
 const AdminCreatorApplications = lazy(() => import('./pages/admin/AdminCreatorApplications'));
 const AdminReports = lazy(() => import('./pages/admin/AdminReports'));
+const AdminSystemInfo = lazy(() => import('./pages/admin/AdminSystemInfo'));
 const AfterDarkFeed = lazy(() => import('./pages/afterdark/AfterDarkFeed'));
 const AfterDarkChatHub = lazy(() => import('./pages/afterdark/AfterDarkChatHub'));
 const AfterDarkDirectory = lazy(() => import('./pages/afterdark/AfterDarkDirectory'));
@@ -484,6 +502,7 @@ export default function App() {
                 
                 {/* Overview */}
                 <Route path="dashboard" element={<RoutePage component={AdminDashboard} />} />
+                <Route path="system" element={<RoutePage component={AdminSystemInfo} />} />
                 
                 {/* Operators & Accounts */}
                 <Route path="creators" element={<RoutePage component={AdminCreators} />} />

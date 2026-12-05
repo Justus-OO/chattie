@@ -110,7 +110,7 @@ export const useAppStore = create(
       grantAfterDarkLivePass: (creatorId, sessionId) => set((state) => ({
         afterDarkLivePasses: {
           ...state.afterDarkLivePasses,
-          [`${creatorId}:${sessionId}`]: true,
+          [`live-pass:${creatorId}:${sessionId}`]: true,
         },
       })),
       sendAfterDarkMessage: (conversationId, message) => set((state) => ({

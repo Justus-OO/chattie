@@ -227,6 +227,8 @@ func main() {
 	adminTSHandler.Storage = uploadService
 	adminTSHandler.Gemini = geminiService
 	adminAfterDarkHandler := handlers.NewAdminAfterDarkHandler(adminTSRepo, uploadService, geminiService)
+	requestMetrics := middlewares.NewHTTPMetrics()
+	adminSystemHandler := handlers.NewAdminSystemHandler(db, requestMetrics, uploadService, services.NewSystemBackupService(db, uploadService, cfg.DBUrl))
 
 	// =======================================================
 	// 6. SETUP ROUTER & MIDDLEWARES
@@ -235,6 +237,7 @@ func main() {
 
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+	r.Use(requestMetrics.Middleware)
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{"*"},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
@@ -515,6 +518,12 @@ func main() {
 			})
 
 			r.Get("/dashboard", adminTSHandler.GetDashboardTelemetry)
+			r.Get("/system", adminSystemHandler.GetSystemInfo)
+			r.Get("/system/backups", adminSystemHandler.ListBackups)
+			r.Post("/system/backups", adminSystemHandler.CreateBackup)
+			r.Post("/system/restores", adminSystemHandler.CreateRestore)
+			r.Get("/system/jobs/active", adminSystemHandler.GetActiveBackupJob)
+			r.Get("/system/jobs/{jobID}", adminSystemHandler.GetBackupJob)
 			r.Get("/settings/moderation-terms", adminTSHandler.GetModerationTerms)
 			r.Post("/settings/moderation-terms", adminTSHandler.CreateModerationTerm)
 			r.Delete("/settings/moderation-terms/{id}", adminTSHandler.DeleteModerationTerm)

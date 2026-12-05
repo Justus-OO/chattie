@@ -475,17 +475,18 @@ func (r *RoomRepository) GetMyRooms(ctx context.Context, userID string) ([]model
 // =====================================================================
 
 func (r *RoomRepository) JoinRoomByCode(ctx context.Context, userID, roomCode string) (*models.Room, error) {
-	var roomID string
-	if err := r.DB.QueryRowContext(ctx, `SELECT id FROM rooms WHERE room_code = $1`, strings.ToUpper(strings.TrimSpace(roomCode))).Scan(&roomID); err != nil {
-		if err == sql.ErrNoRows {
-			return nil, ErrInvalidRoomCode
-		}
-		return nil, err
+	roomCode = strings.ToUpper(strings.TrimSpace(roomCode))
+	if roomCode == "" {
+		return nil, ErrInvalidRoomCode
 	}
-	return r.JoinRoom(ctx, userID, roomID)
+	return r.joinRoom(ctx, userID, "", roomCode)
 }
 
 func (r *RoomRepository) JoinRoom(ctx context.Context, userID, roomID string) (*models.Room, error) {
+	return r.joinRoom(ctx, userID, roomID, "")
+}
+
+func (r *RoomRepository) joinRoom(ctx context.Context, userID, roomID, inviteCode string) (*models.Room, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
@@ -498,13 +499,20 @@ func (r *RoomRepository) JoinRoom(ctx context.Context, userID, roomID string) (*
 	var room models.Room
 	var tagsJSON []byte
 	var createdBy sql.NullString
-	err = tx.QueryRowContext(ctx, `
+	roomLookupColumn := "id"
+	roomLookup := roomID
+	if inviteCode != "" {
+		roomLookupColumn = "room_code"
+		roomLookup = inviteCode
+	}
+	roomQuery := fmt.Sprintf(`
 		SELECT id, name, COALESCE(icon, ''), COALESCE(category, ''),
 		       COALESCE(description, ''), COALESCE(tags, '[]'::jsonb), is_private,
 		       created_by, active_count, created_at, is_voice_room, rules, content_mode,
 		       allow_media, allow_links, slow_mode_seconds, is_read_only, updated_at
-		FROM rooms WHERE id = $1 AND status = 'ACTIVE'
-	`, roomID).Scan(
+		FROM rooms WHERE status = 'ACTIVE' AND %s = $1
+	`, roomLookupColumn)
+	err = tx.QueryRowContext(ctx, roomQuery, roomLookup).Scan(
 		&room.ID, &room.Name, &room.Icon, &room.Category, &room.Description, &tagsJSON,
 		&room.IsPrivate, &createdBy, &room.ActiveCount, &room.CreatedAt, &room.IsVoiceRoom,
 		&room.Rules, &room.ContentMode, &room.AllowMedia, &room.AllowLinks,
@@ -512,6 +520,9 @@ func (r *RoomRepository) JoinRoom(ctx context.Context, userID, roomID string) (*
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
+			if inviteCode != "" {
+				return nil, ErrInvalidRoomCode
+			}
 			return nil, ErrRoomNotFound
 		}
 		return nil, err
@@ -544,7 +555,7 @@ func (r *RoomRepository) JoinRoom(ctx context.Context, userID, roomID string) (*
 			return nil, ErrRoomAgeRestricted
 		}
 	}
-	if room.IsPrivate {
+	if room.IsPrivate && inviteCode == "" {
 		var approved bool
 		if err := tx.QueryRowContext(ctx, `
 			SELECT EXISTS (

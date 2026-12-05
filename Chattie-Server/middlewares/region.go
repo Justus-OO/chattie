@@ -19,7 +19,7 @@ func CountryCodeFromContext(ctx context.Context) string {
 }
 
 func RegionalAccessMiddleware(db *sql.DB) func(http.Handler) http.Handler {
-	trustedProxies, err := parseTrustedProxyCIDRs(os.Getenv("TRUSTED_PROXY_CIDRS"))
+	trustedProxies, err := configuredTrustedProxyCIDRs()
 	if err != nil {
 		log.Printf("Invalid TRUSTED_PROXY_CIDRS configuration; country headers will not be trusted: %v", err)
 		trustedProxies = nil
@@ -66,29 +66,29 @@ func RegionalUserMiddleware(db *sql.DB) func(http.Handler) http.Handler {
 					ON CONFLICT (user_id) DO UPDATE SET
 						country_code = EXCLUDED.country_code,
 						last_updated = CURRENT_TIMESTAMP
-					WHERE (user_locations.latitude IS NULL OR user_locations.longitude IS NULL)
-					  AND user_locations.country_code IS DISTINCT FROM EXCLUDED.country_code
+					WHERE user_locations.country_code IS DISTINCT FROM EXCLUDED.country_code
 				`, userID, countryCode)
 				if err != nil {
 					log.Printf("Could not save country for user %s: %v", userID, err)
 					writeRegionError(w, http.StatusInternalServerError, "Could not save regional settings")
 					return
 				}
-			}
-			var storedCountryCode string
-			if err := db.QueryRowContext(r.Context(), `
-				SELECT COALESCE(country_code, '')
-				FROM user_locations
-				WHERE user_id = $1
-			`, userID).Scan(&storedCountryCode); err != nil && err != sql.ErrNoRows {
-				log.Printf("Could not load country for user %s: %v", userID, err)
-				writeRegionError(w, http.StatusInternalServerError, "Could not load regional settings")
-				return
-			}
-			if storedCountryCode != "" {
-				countryCode = storedCountryCode
+			} else {
+				if err := db.QueryRowContext(r.Context(), `
+					SELECT COALESCE(country_code, '')
+					FROM user_locations
+					WHERE user_id = $1
+				`, userID).Scan(&countryCode); err != nil && err != sql.ErrNoRows {
+					log.Printf("Could not load country for user %s: %v", userID, err)
+					writeRegionError(w, http.StatusInternalServerError, "Could not load regional settings")
+					return
+				}
 			}
 
+			countryCode = strings.ToUpper(strings.TrimSpace(countryCode))
+			if !validCountryCode(countryCode) {
+				countryCode = ""
+			}
 			if countryCode != "" {
 				blocked, err := isCountryBlocked(r.Context(), db, countryCode)
 				if err != nil {
@@ -121,6 +121,14 @@ func writeRegionError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+}
+
+func configuredTrustedProxyCIDRs() ([]*net.IPNet, error) {
+	value := strings.TrimSpace(os.Getenv("TRUSTED_PROXY_CIDRS"))
+	if value == "" {
+		value = "127.0.0.1/32,::1/128"
+	}
+	return parseTrustedProxyCIDRs(value)
 }
 
 func parseTrustedProxyCIDRs(value string) ([]*net.IPNet, error) {

@@ -5,6 +5,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net"
+	"strings"
 )
 
 type AdminRepository struct {
@@ -173,19 +175,25 @@ func (r *AdminRepository) ResolveIncident(ctx context.Context, adminID string, r
 			// Extract the user's latest IP address from the action logs
 			var userIP string
 			err := tx.QueryRowContext(ctx, `
-             SELECT ip_address FROM user_action_logs 
-             WHERE user_id = $1 AND ip_address IS NOT NULL 
-             ORDER BY created_at DESC LIMIT 1
-          `, req.TargetID).Scan(&userIP)
+				SELECT COALESCE(
+					(SELECT ip_address FROM user_action_logs
+					 WHERE user_id = $1 AND NULLIF(BTRIM(ip_address), '') IS NOT NULL
+					   AND LOWER(BTRIM(ip_address)) <> 'unknown'
+					 ORDER BY created_at DESC LIMIT 1),
+					(SELECT NULLIF(BTRIM(last_ip), '') FROM client_security
+					 WHERE user_id = $1 AND LOWER(BTRIM(last_ip)) <> 'unknown'),
+					''
+				)
+			`, req.TargetID).Scan(&userIP)
 
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			if err != nil {
 				return err
 			}
-			if err == nil && userIP != "" {
+			if ip := net.ParseIP(strings.TrimSpace(userIP)); ip != nil {
 				if _, err := tx.ExecContext(ctx, `
-                INSERT INTO banned_ips (ip_address, reason) 
-                VALUES ($1, $2) ON CONFLICT DO NOTHING
-             `, userIP, req.Note); err != nil {
+					INSERT INTO banned_ips (ip_address, reason)
+					VALUES ($1, $2) ON CONFLICT DO NOTHING
+				`, ip.String(), req.Note); err != nil {
 					return err
 				}
 			}

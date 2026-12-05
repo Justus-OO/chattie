@@ -3,7 +3,7 @@ import { NavLink, Link, useNavigate } from 'react-router-dom';
 import { 
   Activity, BadgeCheck, Users, UserCheck,
   MessageSquare, Image, DollarSign, Flag, 
-  CreditCard, Settings, Lock, Bell, Wallet, Flame, LifeBuoy, ClipboardCheck, FileText, LogOut
+  CreditCard, Settings, Lock, Bell, Wallet, Flame, LifeBuoy, ClipboardCheck, FileText, LogOut, Server
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { getUserRole } from '../../utils/roles';
@@ -55,6 +55,10 @@ export default function AdminSidebar() {
             <NavLink to="/admin/dashboard" className={({isActive}) => `flex items-center gap-3 p-3 border transition-colors rounded-none ${isActive ? 'bg-white text-black border-white' : 'hover:border-zinc-700'}`} style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}>
               <Activity className="w-4 h-4" style={{ color: 'var(--accent)' }} />
               <span className="text-xs font-bold uppercase tracking-widest">{t('dashboard')}</span>
+            </NavLink>
+            <NavLink to="/admin/system" className={({isActive}) => `flex items-center gap-3 p-3 border transition-colors rounded-none ${isActive ? 'bg-white text-black border-white' : 'hover:border-zinc-700'}`} style={{ backgroundColor: 'var(--surface-strong)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}>
+              <Server className="w-4 h-4" style={{ color: 'var(--accent-strong)' }} />
+              <span className="text-xs font-bold uppercase tracking-widest">{t('adminUiAdminSystem')}</span>
             </NavLink>
           </div>
 

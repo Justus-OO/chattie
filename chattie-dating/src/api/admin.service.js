@@ -11,6 +11,33 @@ export const adminService = {
     const res = await apiClient.get('/admin/dashboard');
     return res.data;
   },
+  getSystemInfo: async () => {
+    const res = await apiClient.get('/admin/system');
+    return res.data;
+  },
+  getSystemBackups: async () => {
+    const res = await apiClient.get('/admin/system/backups');
+    return res.data;
+  },
+  createSystemBackup: async () => {
+    const res = await apiClient.post('/admin/system/backups');
+    return res.data;
+  },
+  createSystemRestore: async (databaseKey, databaseName) => {
+    const res = await apiClient.post('/admin/system/restores', {
+      database_key: databaseKey,
+      database_name: databaseName,
+    });
+    return res.data;
+  },
+  getSystemBackupJob: async (jobId) => {
+    const res = await apiClient.get(`/admin/system/jobs/${encodeURIComponent(jobId)}`);
+    return res.data;
+  },
+  getActiveSystemBackupJob: async () => {
+    const res = await apiClient.get('/admin/system/jobs/active');
+    return res.data;
+  },
 
   getModerationTerms: async () => {
     const res = await apiClient.get('/admin/settings/moderation-terms');
